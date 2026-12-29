@@ -124,7 +124,8 @@ void TONE3000Processor::restoreScenes(const juce::ValueTree& tree) {
   if (from != to && stored(from) && stored(to)) {
     buildMorph(from, to);
     // The blocks are already where this put them.
-    recalledKnobs.emplace_back(morphParam, juce::jlimit(0.0f, 1.0f, static_cast<float>(
-                                               tree.getProperty("morphPosition", 0.0f))));
+    const float position = tree.getProperty("morphPosition", 0.0f);
+    recalledKnobs.emplace_back(morphParam,
+                               std::isfinite(position) ? juce::jlimit(0.0f, 1.0f, position) : 0.0f);
   }
 }
