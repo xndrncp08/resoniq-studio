@@ -47,14 +47,11 @@ struct Glide {
   static float rateFor(double sampleRate) noexcept { return static_cast<float>(1.0 - std::exp(-1.0 / (0.005 * sampleRate))); }
 };
 
-// Left and right gains for pan -1..1. Constant power, 1 in the centre.
+// Left and right gains for pan -1..1. Constant power, exactly 1 in the centre.
 struct Pan {
   float left, right;
-  explicit Pan(float pan) noexcept {
-    const float angle = (bounded(pan, -1.0f, 1.0f) + 1.0f) * 0.78539816f;
-    left = 1.41421356f * std::cos(angle);
-    right = 1.41421356f * std::sin(angle);
-  }
+  explicit Pan(float pan) noexcept
+      : left(std::sqrt(1.0f - bounded(pan, -1.0f, 1.0f))), right(std::sqrt(1.0f + bounded(pan, -1.0f, 1.0f))) {}
 };
 
 // Adds one stereo sample: channels 1 and 2, or the average on a mono output.
