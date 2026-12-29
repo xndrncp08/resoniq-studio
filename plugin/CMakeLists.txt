@@ -13,12 +13,16 @@ if(T3K_IOS)
         set(CMAKE_OSX_DEPLOYMENT_TARGET "16.0" CACHE STRING "Minimum iOS version" FORCE)
     endif()
 elseif(NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET OR CMAKE_OSX_DEPLOYMENT_TARGET STREQUAL "")
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS version" FORCE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version" FORCE)
 endif()
 
 # Required by JUCE
-set(PLUGIN_NAME "TONE3000")            # Name of the plugin (used in the UI)
-set(PLUGIN_CODE T3K0)                # Unique 4-letter code for the plugin
+# Resoniq Studio's own identity: with its own codes, bundle id and data folder
+# it installs beside the official TONE3000 plugin and shares nothing with it.
+# The CMake target keeps upstream's name (TONE3000) so merges stay simple.
+# Never change the codes, URI or CLAP id once released: sessions key on them.
+set(PLUGIN_NAME "Resoniq Studio")
+set(PLUGIN_CODE Rstu)
 
 # Version comes from the repo-root VERSION file (single source of truth).
 # Read here too so this directory still configures standalone. The file may
@@ -42,8 +46,8 @@ option(HEADLESS "Disable GUI (headless/embedded build)" OFF)
 # --selftest, --bench) as part of this build; registers its self-tests with
 # ctest. Also configurable on its own: cmake -S plugin/ui/testbed -B build-ui.
 option(T3K_BUILD_UI_TESTBED "Build the UI testbed (UiTestbed) and register its self-tests" OFF)
-option(BUILD_AAX "Build AAX (Avid) format" ON)
-option(BUILD_LV2 "Build LV2 format (native Linux plugin standard)" ON)
+option(BUILD_AAX "Build AAX (Avid) format" OFF)
+option(BUILD_LV2 "Build LV2 format (native Linux plugin standard)" OFF)
 option(BUILD_CLAP "Build CLAP format (via clap-juce-extensions)" ON)
 set(_plugin_formats "VST3") # Default plugin format
 
@@ -218,7 +222,7 @@ endif()
 #   own container.
 # The microphone and Bluetooth permission strings the plugin already declares
 # are the same keys iOS wants, so they are left in the shared block below.
-set(_t3k_ios_args "")
+set(_t3k_ios_args BUNDLE_ID "com.resoniq.studio")
 if (T3K_IOS)
     set(T3K_IOS_BUNDLE_ID "com.TONE3000.TONE3000" CACHE STRING
         "Bundle identifier for the iOS app (override to sign under a personal team)")
@@ -256,8 +260,8 @@ else()
 endif()
 
 juce_add_plugin(${PROJECT_NAME}
-    COMPANY_NAME TONE3000
-    PLUGIN_NAME ${PLUGIN_NAME}
+    COMPANY_NAME "Resoniq"
+    PLUGIN_NAME "${PLUGIN_NAME}"
     IS_SYNTH FALSE
     # Pro Tools insert folders. Unset is None ("Other"). Harmonic is where
     # amp sims live; Effect is the generic folder. JUCE ORs the bits so the
@@ -267,20 +271,20 @@ juce_add_plugin(${PROJECT_NAME}
     # hosts route their MIDI to us, standalone merges enabled MIDI inputs.
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
-    PLUGIN_MANUFACTURER_CODE TFTF
+    PLUGIN_MANUFACTURER_CODE Rsnq
     PLUGIN_CODE ${PLUGIN_CODE}
     FORMATS ${_plugin_formats}
     # The LV2 URI is the plugin's permanent identity in LV2 hosts (it keys
     # sessions and presets). Never change it once released.
-    LV2URI "https://www.tone3000.com/plugin"
-    PRODUCT_NAME ${PROJECT_NAME}
+    LV2URI "urn:resoniq:studio"
+    PRODUCT_NAME "${PLUGIN_NAME}"
     VST3_AUTO_MANIFEST ${VST3_MANIFEST}
     MICROPHONE_PERMISSION_ENABLED TRUE
-    MICROPHONE_PERMISSION_TEXT "TONE3000 needs microphone access for audio input processing."
+    MICROPHONE_PERMISSION_TEXT "Resoniq Studio listens to your guitar or bass through the audio input you choose."
     # Without this Info.plist key, macOS TCC kills the app the moment the
     # Bluetooth MIDI pairing dialog touches CoreBluetooth.
     BLUETOOTH_PERMISSION_ENABLED TRUE
-    BLUETOOTH_PERMISSION_TEXT "TONE3000 uses Bluetooth to find and pair Bluetooth MIDI controllers."
+    BLUETOOTH_PERMISSION_TEXT "Resoniq Studio uses Bluetooth to pair wireless MIDI footswitches."
     # Publish the launch floor in Info.plist too. The Mach-O slices already
     # carry their minimums (10.15 Intel, 11.0 arm64), but Launch Services and
     # Finder's Get Info read LSMinimumSystemVersion, and without it the app
@@ -660,7 +664,7 @@ if (NOT HEADLESS AND BUILD_CLAP)
         EXCLUDE_FROM_ALL YES
     )
     clap_juce_extensions_plugin(TARGET ${PROJECT_NAME}
-        CLAP_ID "com.tone3000.plugin"
+        CLAP_ID "com.resoniq.studio"
         CLAP_FEATURES audio-effect distortion)
 endif()
 

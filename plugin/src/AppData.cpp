@@ -4,7 +4,7 @@ namespace t3k::appdata {
 
 namespace {
 
-constexpr const char* kFolderName = "TONE3000";
+constexpr const char* kFolderName = "Resoniq Studio";
 
 #if JUCE_IOS
 

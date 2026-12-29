@@ -1,13 +1,13 @@
-// The plugin's per-user data folder: the "TONE3000" folder under the OS's
+// The plugin's per-user data folder: the "Resoniq Studio" folder under the OS's
 // app-data root, where the presets, the local-model stash, the machine-wide
 // settings and the UI preferences all live. One place computes it so every
 // store lands in the same folder, which is what lets a DAW, the standalone
 // app and (on iOS) the AUv3 extension work from one set of files.
 //
-//   macOS    ~/Library/Application Support/TONE3000
-//   Windows  %APPDATA%/TONE3000
-//   Linux    $XDG_CONFIG_HOME/TONE3000 (~/.config/TONE3000)
-//   iOS      <App Group container>/Library/TONE3000, else ~/Library/TONE3000
+//   macOS    ~/Library/Application Support/Resoniq Studio
+//   Windows  %APPDATA%/Resoniq Studio
+//   Linux    $XDG_CONFIG_HOME/Resoniq Studio
+//   iOS      <App Group container>/Library/Resoniq Studio, else ~/Library/Resoniq Studio
 //
 // iOS is the only platform where the choice is not fixed. The app and its
 // AUv3 are separate processes with separate sandboxes, so the folder sits in

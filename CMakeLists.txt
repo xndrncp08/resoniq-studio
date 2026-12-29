@@ -3,12 +3,11 @@ cmake_minimum_required(VERSION 3.22.1)
 # Minimum macOS version the binaries will run on. Must be set BEFORE project(),
 # otherwise CMake defaults it to the build machine's own macOS version and the
 # app refuses to launch on anything older ("compatibility" dialog, e.g. built
-# on macOS 15 -> won't open on Ventura 13). JUCE 9 supports back to 10.11;
-# 10.15 covers the Intel slice, the arm64 slice is floored at 11.0 by the
-# toolchain (Apple Silicon minimum). Overridable with
+# on macOS 15 -> won't open on Ventura 13). Studio targets Apple Silicon on
+# macOS 13 and later (upstream's floor is 10.15). Overridable with
 # -DCMAKE_OSX_DEPLOYMENT_TARGET=... ; harmless on non-Apple platforms.
 # iOS builds share CMAKE_OSX_DEPLOYMENT_TARGET with macOS but need an iOS
-# version number, so the 10.15 floor below would be nonsense there. T3K_IOS is
+# version number, so the macOS floor below would be nonsense there. T3K_IOS is
 # the single switch the rest of the build reads; CMAKE_SYSTEM_NAME is set on
 # the command line (-DCMAKE_SYSTEM_NAME=iOS) so it is already visible here,
 # before project().
@@ -23,7 +22,7 @@ if(T3K_IOS)
         set(CMAKE_OSX_DEPLOYMENT_TARGET "16.0" CACHE STRING "Minimum iOS version" FORCE)
     endif()
 elseif(NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET OR CMAKE_OSX_DEPLOYMENT_TARGET STREQUAL "")
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS version" FORCE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version" FORCE)
 endif()
 
 # Single source of truth for the plugin version (also read by

@@ -262,7 +262,7 @@ juce::var stashLocalBytes(const juce::String& filename, juce::MemoryOutputStream
     // what it can; a folder that stays unwritable gets its own message so
     // the report names the disease, not the symptom.
     if (!TONE3000Processor::ensureWritableDir(stash.getParentDirectory()))
-      return fail("TONE3000's data folder isn't writable");
+      return fail("Studio's data folder isn't writable");
     if (!stash.replaceWithData(decoded.getData(), decoded.getDataSize()))
       return fail("Couldn't store the dropped file");
   } else {

@@ -46,7 +46,7 @@ TONE3000Processor::TONE3000Processor()
   // model loads it queues) runs before prepareToPlay, and its diagnostics
   // would vanish with no logger attached.
   if (!juce::Logger::getCurrentLogger()) {
-    juce::Logger::setCurrentLogger(new juce::FileLogger(getLogFile(), "TONE3000 JUCE Log"));
+    juce::Logger::setCurrentLogger(new juce::FileLogger(getLogFile(), "Resoniq Studio log"));
   }
 
   // Heal the per-user app-data folder before anything writes to it: a
@@ -585,7 +585,7 @@ TONE3000Processor::~TONE3000Processor() {
 // JUCE SETTINGS
 // #############
 const juce::String TONE3000Processor::getName() const {
-  return "TONE3000";
+  return "Resoniq Studio";
 }
 
 bool TONE3000Processor::acceptsMidi() const {
@@ -2557,6 +2557,6 @@ juce::var TONE3000Processor::pollAutoOffset() {
 // UI's copy/reveal actions always target the same file.
 juce::File TONE3000Processor::getLogFile() {
   return juce::FileLogger::getSystemLogFileFolder()
-      .getChildFile("TONE3000")
-      .getChildFile("TONE3000.log");
+      .getChildFile("Resoniq Studio")
+      .getChildFile("Resoniq Studio.log");
 }

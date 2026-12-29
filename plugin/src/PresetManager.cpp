@@ -61,7 +61,7 @@ juce::File PresetManager::defaultSystemFactoryDir() {
     bundle = bundle.getParentDirectory().getParentDirectory();
   return bundle.getChildFile("FactoryPresets");
 #elif JUCE_MAC
-  return juce::File("/Library/Application Support/TONE3000/Presets/Factory");
+  return juce::File("/Library/Application Support/Resoniq Studio/Presets/Factory");
 #elif JUCE_WINDOWS
   // ProgramData; matches the Inno Setup {commonappdata} destination.
   return juce::File::getSpecialLocation(juce::File::commonApplicationDataDirectory)

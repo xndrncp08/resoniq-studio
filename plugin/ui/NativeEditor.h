@@ -75,7 +75,7 @@ private:
   // (each DAW, the standalone) UiPrefs merges under the lock and saves each
   // write itself, so the file never autosaves.
   struct PrefsFile {
-    juce::InterProcessLock lock{"TONE3000.ui-preferences"};
+    juce::InterProcessLock lock{"ResoniqStudio.ui-preferences"};
     juce::PropertiesFile file{[this] {
       auto options = TONE3000Processor::uiPreferencesOptions();
       options.processLock = &lock;
