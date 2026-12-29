@@ -2,6 +2,9 @@
 
 #include <gtest/gtest.h>
 #include <juce_events/juce_events.h>
+#include <pthread.h>
+
+#include <atomic>
 
 // libsystem_malloc calls this for every allocation and free when it is set.
 extern "C" {
@@ -10,15 +13,17 @@ extern MallocLogger* malloc_logger;
 }
 
 namespace {
-thread_local bool watching = false;
-thread_local int seen = 0;
+// Not thread_local: its first use on a new thread allocates, which would call
+// the hook again until the stack ran out.
+std::atomic<pthread_t> watched{nullptr};
+std::atomic<int> seen{0};
 void onHeapCall(uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t) {
-  if (watching) ++seen;
+  if (pthread_equal(watched.load(), pthread_self())) ++seen;
 }
 }  // namespace
 
-RealtimeGuard::RealtimeGuard() { seen = 0; watching = true; }
-RealtimeGuard::~RealtimeGuard() { watching = false; }
+RealtimeGuard::RealtimeGuard() { seen = 0; watched = pthread_self(); }
+RealtimeGuard::~RealtimeGuard() { watched = nullptr; }
 int RealtimeGuard::count() const { return seen; }
 
 int main(int argc, char** argv) {
