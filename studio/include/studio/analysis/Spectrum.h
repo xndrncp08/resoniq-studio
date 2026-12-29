@@ -1,0 +1,81 @@
+// The one FFT behind every analysis tool, the frequency bands they share, and
+// the pitch and harmonics read from it. Not for the audio thread.
+#pragma once
+
+#include <juce_dsp/juce_dsp.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
+
+namespace resoniq {
+
+inline constexpr float kSilenceDb = -200.0f;  // how a level of zero reads
+
+inline float powerToDb(double power) noexcept {
+  return power > 1e-20 ? static_cast<float>(10.0 * std::log10(power)) : kSilenceDb;
+}
+inline float gainToDb(double gain) noexcept { return powerToDb(gain * gain); }
+inline float dbToGain(double db) noexcept { return static_cast<float>(std::pow(10.0, db / 20.0)); }
+
+// Hann-windowed power spectrum. A sine of amplitude A reads A squared, so a
+// full-scale sine is 0 dBFS whatever the size.
+class PowerSpectrum {
+public:
+  explicit PowerSpectrum(int order);
+  // 5.9 Hz between bins or finer: enough to part the harmonics of a low B.
+  static int orderFor(double sampleRate) noexcept;
+
+  int size() const noexcept { return length; }
+  int bins() const noexcept { return length / 2 + 1; }
+  void compute(const float* samples, float* power);
+
+  // Autocorrelation of the windowed signal behind `power`, corrected for the
+  // window, with r[0] = 1. Fills lags 0 to size()/4. False when silent.
+  bool autocorrelation(const float* power, float* r);
+
+private:
+  int length;
+  juce::dsp::FFT fft;
+  std::vector<float> window, work, windowCorrelation;
+  double scale{1.0};
+};
+
+// Mean square of the part of the signal between two frequencies. Counts
+// shares of bins, so narrow bands stay exact on average.
+double bandPower(const float* power, int bins, double binHz, double lowHz, double highHz) noexcept;
+
+// Third-octave bands, 20 Hz to 20 kHz. Band 17 is 1 kHz.
+inline constexpr int kNumThirds = 31;
+using Thirds = std::array<float, kNumThirds>;
+inline double thirdHz(int band) noexcept { return 1000.0 * std::exp2((band - 17) / 3.0); }
+inline int thirdAt(double hz) noexcept {
+  return std::clamp(static_cast<int>(std::lround(3.0 * std::log2(hz / 1000.0))) + 17, 0, kNumThirds - 1);
+}
+std::array<double, kNumThirds> thirdPowers(const float* power, int bins, double binHz) noexcept;
+
+// Broadband noise under whatever is sounding, as a mean square. Each stretch
+// of the spectrum is read at its quieter bins, which a few partials cannot
+// move. While a dense chord rings this is an upper limit, not the hiss alone,
+// and beside a loud steady tone it reaches about 70 dB down.
+double noisePower(const float* power, int bins, double binHz);
+
+struct Harmonics {
+  static constexpr int kMax = 16;
+  float fundamentalHz{0.0f};      // 0 = no steady pitch
+  float clarity{0.0f};            // 0..1, how periodic the signal is
+  int count{0};                   // harmonics that fit under the top of the band
+  std::array<float, kMax> hz{};   // measured, so a stiff string's stretch shows
+  std::array<float, kMax> db{};   // relative to the fundamental
+  float fundamentalDb{kSilenceDb};
+  // Root sum of harmonics 2 to 16 against the fundamental. It is distortion
+  // only when a pure tone went in; a guitar string has harmonics of its own.
+  float thdPercent{0.0f};
+  float oddEvenDb{0.0f};          // harmonics 3, 5, 7... against 2, 4, 6...
+};
+
+// `r` is scratch for size()/4 + 1 values.
+Harmonics findHarmonics(PowerSpectrum& spectrum, const float* power, double sampleRate, float* r);
+
+}  // namespace resoniq
