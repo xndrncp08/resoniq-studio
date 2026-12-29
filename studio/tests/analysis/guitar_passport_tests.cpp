@@ -64,6 +64,32 @@ TEST(GuitarPassport, WalksThroughAndMeasures) {
   }
 }
 
+// The gate threshold rests on this one, so it has to match the gate's ears.
+TEST(GuitarPassport, NoisePeakIsWhatTheGateHears) {
+  const auto peak = [](double rate, const Samples& quiet) {
+    GuitarPassport p;
+    p.start(rate, "");
+    feed(p, quiet);
+    EXPECT_EQ(p.stage(), Stage::soft) << p.problem();
+    return p.result().noisePeakDb;
+  };
+  for (const double rate : kRates) {
+    EXPECT_NEAR(peak(rate, sine(800, 0.001, rate, 4.1)), -60.1f, 0.2f) << rate;
+    EXPECT_NEAR(peak(rate, sine(40, 0.001, rate, 4.1)), -72.3f, 0.3f) << rate;  // 12.3 dB down, an octave under 80 Hz
+    // 6 dB per octave above 5 kHz, worked out from the filter itself
+    const double w = juce::MathConstants<double>::twoPi / rate, a = 1.0 - std::exp(-w * 5000.0);
+    const double gain = a / std::abs(1.0 - (1.0 - a) * std::polar(1.0, -w * 10000.0));
+    EXPECT_NEAR(peak(rate, sine(10000, 0.001, rate, 4.1)), -60.0 + 20.0 * std::log10(gain), 0.2) << rate;
+    // Hum at both mains frequencies is told apart
+    for (const int mains : {50, 60}) {
+      GuitarPassport p;
+      p.start(rate, "");
+      feed(p, rest(rate, 4.1, 0.001, mains));
+      EXPECT_EQ(p.result().humHz, mains) << rate;
+    }
+  }
+}
+
 TEST(GuitarPassport, AsksAgainWhenAReadingCannotBeTrue) {
   const double rate = 48000.0;
   GuitarPassport p;

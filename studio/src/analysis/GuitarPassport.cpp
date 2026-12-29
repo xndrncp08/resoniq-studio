@@ -208,15 +208,20 @@ void GuitarPassport::finishSilence() {
     }
   }
 
-  // What a gate would hear: 80 Hz to 5 kHz, peaks and not averages.
+  // What the rig's gate would hear, through the same two filters as its
+  // detector (NoiseGate.h): 12 dB/oct below 80 Hz, 6 dB/oct above 5 kHz.
   juce::AudioBuffer<float> gate(1, static_cast<int>(take.size()));
   gate.copyFrom(0, 0, take.data(), gate.getNumSamples());
   EqBands range{};
   range[0] = {EqBand::Type::lowCut, 80.0f, 0.0f, 0.7071f};
-  range[5] = {EqBand::Type::highCut, 5000.0f, 0.0f, 0.5f};
   applyEq(range, gate, rate);
-  const int settled = blockLength;
-  instrument.noisePeakDb = std::max(-120.0f, gainToDb(gate.getMagnitude(0, settled, gate.getNumSamples() - settled)));
+  const float step = 1.0f - std::exp(-juce::MathConstants<float>::twoPi * static_cast<float>(5000.0 / rate));
+  float low = 0.0f, highest = 0.0f;
+  for (int i = 0; i < gate.getNumSamples(); ++i) {
+    low += step * (gate.getSample(0, i) - low);
+    if (i >= blockLength) highest = std::max(highest, std::abs(low));  // once the filters have settled
+  }
+  instrument.noisePeakDb = std::max(-120.0f, gainToDb(highest));
   enter(Stage::soft);
 }
 
