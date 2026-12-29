@@ -161,12 +161,7 @@ BlockCard::~BlockCard() {
 // Construction
 void BlockCard::buildHeader() {
   pre_.setToggleable(true);
-  power_.onClick = [this] {
-    enabled_ = !enabled_;
-    services_.chain.setBlockParam(block_.blockId, "enabled", enabled_);
-    power_.setOn(enabled_);
-    body_.setOff(!enabled_);
-  };
+  power_.onClick = [this] { toggleEnabled(); };
   addAndMakeVisible(power_);
 
   calibration_ = std::make_unique<Indicator>();
@@ -220,8 +215,26 @@ void BlockCard::buildHeader() {
   addAndMakeVisible(remove_);
 }
 
+void BlockCard::toggleEnabled() {
+  enabled_ = !enabled_;
+  services_.chain.setBlockParam(block_.blockId, "enabled", enabled_);
+  power_.setOn(enabled_);
+  if (isPedal()) pedal_->setOn(enabled_);  // its lamp says so; the knobs stay in reach
+  else body_.setOff(!enabled_);
+}
+
 void BlockCard::buildBody() {
   addAndMakeVisible(body_);
+
+  if (block_.fx) {
+    pedal_ = std::make_unique<PedalPanel>(*block_.fx->spec);
+    pedal_->onChange = [this](const char* param, float value) {
+      services_.chain.setPedalParam(block_.blockId, param, static_cast<double>(value));
+    };
+    pedal_->onToggle = [this] { toggleEnabled(); };
+    body_.addAndMakeVisible(*pedal_);
+    swap_.setVisible(false);  // the engine swaps captures, not pedals
+  }
 
   body_.addAndMakeVisible(inMeter_);
   body_.addAndMakeVisible(outMeter_);
@@ -252,7 +265,7 @@ void BlockCard::buildBody() {
   imageFrame_.addChildComponent(loading_);
   retry_.onRetry = [this] { services_.modelLoads.retry(block_.blockId); };
   imageFrame_.addChildComponent(retry_);
-  body_.addAndMakeVisible(imageFrame_);
+  body_.addChildComponent(imageFrame_);
 
   meta_.onToggleFavorite = [this] { toggleFavorite(); };
   meta_.onHeightChanged = [this] { setSize(kWidth, preferredHeight()); };
@@ -261,7 +274,7 @@ void BlockCard::buildBody() {
   };
   meta_.info().onRetry = [this] { fetchInfo(/*background=*/false); };
   meta_.info().onOpenUrl = [](const juce::String& url) { juce::URL(url).launchInDefaultBrowser(); };
-  body_.addAndMakeVisible(meta_);
+  body_.addChildComponent(meta_);
 
   select_.onChange = [this](const juce::String& id) { switchModel(id); };
   // Opening retries a failed list fetch, so a transient failure never sticks.
@@ -269,7 +282,8 @@ void BlockCard::buildBody() {
     if (!modelsLoading_ && models_.empty()) fetchModels();
   };
   selectWrap_.addAndMakeVisible(select_);
-  body_.addAndMakeVisible(selectWrap_);
+  body_.addChildComponent(selectWrap_);
+  for (auto* c : std::initializer_list<juce::Component*>{&imageFrame_, &meta_, &selectWrap_}) c->setVisible(!isPedal());
 
   body_.addChildComponent(infoBusy_);
 }
@@ -315,21 +329,26 @@ void BlockCard::setBlock(const ChainItem& raw, bool namDownstream) {
 
 void BlockCard::syncFromBlock() {
   power_.setOn(enabled_);
-  body_.setOff(!enabled_);
+  if (isPedal()) {
+    pedal_->setOn(enabled_);
+    if (block_.fx) pedal_->setValues(block_.fx->values);
+  } else {
+    body_.setOff(!enabled_);
+  }
 
   in_.setValue(static_cast<float>(block_.params.inputGain));
   out_.setValue(static_cast<float>(block_.params.outputGain));
   mix_.setValue(static_cast<float>(block_.params.mix));
   out_.setHelpText(help::text(isNam() || block_.irLong ? help::Key::blockOut : help::Key::blockOutIr));
 
-  // Long (reverb-like) IRs load half wet; Alt-click reset on Mix must agree.
-  // (The knob's default is fixed at construction, so the reset hook covers
-  // the IR case.)
+  // Long (reverb-like) IRs load half wet and each pedal has a mix of its own;
+  // Alt-click reset on Mix must agree. (The knob's default is fixed at
+  // construction, so the reset hook covers these.)
   mix_.onReset = nullptr;
-  if (block_.irLong) {
-    mix_.onReset = [this] {
-      mix_.setValue(0.5f);
-      services_.chain.setBlockParam(block_.blockId, "mix", 0.5);
+  if (block_.irLong || block_.fx) {
+    mix_.onReset = [this, mix = block_.fx ? block_.fx->spec->defaultMix : 0.5f] {
+      mix_.setValue(mix);
+      services_.chain.setBlockParam(block_.blockId, "mix", static_cast<double>(mix));
     };
   }
 
@@ -562,13 +581,15 @@ void BlockCard::setShowInfo(bool show) {
 void BlockCard::setBodyView() {
   const auto view = body();
   if (eqEditor_) eqEditor_->setVisible(view == Body::eq);
-  for (auto* c : std::initializer_list<juce::Component*>{&inMeter_, &outMeter_, &in_, &out_, &mix_, &selectWrap_})
+  for (auto* c : std::initializer_list<juce::Component*>{&inMeter_, &outMeter_, &in_, &out_, &mix_})
     c->setVisible(view == Body::tone);
+  selectWrap_.setVisible(view == Body::tone && !isPedal());
+  if (isPedal()) pedal_->setVisible(view == Body::tone);
   normalizeWrap_.setVisible(showsNormalize());
   irImage_->setVisible(showsIrImage());
   outMeterR_.setVisible(view == Body::tone && irRunsStereo());
-  imageFrame_.setVisible(view != Body::eq);
-  meta_.setVisible(view != Body::eq);
+  imageFrame_.setVisible(view != Body::eq && !isPedal());
+  meta_.setVisible(view != Body::eq && !isPedal());
   syncHeader();
   syncMeta();
   setSize(kWidth, preferredHeight());
@@ -681,6 +702,7 @@ void BlockCard::layoutToneBody(juce::Rectangle<int> body) {
   // Centre column: artwork + meta on top, the picker spanning the bottom.
   const int centreX = x + knobW + kBodyGap;
   const int centreW = mixX - kBodyGap - centreX;
+  if (isPedal()) pedal_->setBounds(centreX, body.getY() + 4, centreW, body.getHeight() - 10);
   selectWrap_.setBounds(centreX, bottom - kSelectHeight, centreW, kSelectHeight);
   select_.setBounds(selectWrap_.getLocalBounds());
 
@@ -776,7 +798,7 @@ void BlockCard::keepFreshTone() {
 }
 
 void BlockCard::fetchModels() {
-  if (isLocal() || !authenticated()) return;
+  if (isLocal() || !inCatalog() || !authenticated()) return;
   modelsLoading_ = true;
   syncModelSelect();
   services_.session.listToneModels(

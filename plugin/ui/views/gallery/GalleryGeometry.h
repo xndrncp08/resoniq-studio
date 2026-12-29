@@ -9,22 +9,20 @@ namespace t3k::ui::gallery {
 
 inline constexpr int kTileSize = 224;
 // Stereo shows two lanes, so its tiles shrink to fit the fixed height.
-inline constexpr int kStereoTileSize = 160;
+inline constexpr int kStereoTileSize = 152;
 // Gap between tiles: the visible run of each connector line.
 inline constexpr int kTileGap = 24;
 // The gap at a branch or merge point, where the rails of three lanes meet.
 inline constexpr int kJunctionGap = 2 * kTileGap;
 // Vertical gap between the two stereo lanes.
-inline constexpr int kLaneGap = 24;
+inline constexpr int kLaneGap = 16;
 // Gutter inside the scroll area; tiles fade out under it while scrolling.
 inline constexpr int kEdgeFadeWidth = 32;
-// Connector lines, in the lanes and at the branch and merge points.
-inline constexpr float kLineWidth = 2.0f;
-inline constexpr float kTileCorner = 16.0f;
+inline constexpr float kTileCorner = 7.0f;
 // Add tile's dashed border, and the green one an OS file drag arms.
 inline constexpr float kAddTileBorderWidth = 2.0f;
-inline const juce::Colour kAddTileBorder = juce::Colour(141, 141, 147).withAlpha(0.65f);
-inline const juce::Colour kFileDropBorder = juce::Colour(0, 209, 59).withAlpha(0.5f);
+inline const juce::Colour kAddTileBorder = juce::Colour(153, 146, 138).withAlpha(0.65f);
+inline const juce::Colour kFileDropBorder = juce::Colour(255, 159, 46).withAlpha(0.6f);
 inline constexpr int kFileDropGlyphSize = 36;
 // Design-px of travel before a drag engages, so tap/click stays a click.
 inline constexpr int kDragDistance = 6;

@@ -12,8 +12,8 @@ namespace t3k::ui {
 
 namespace {
 // Bar colours from the centre outward.
-const juce::Colour kSideColours[pitch::kBarsPerSide] = {theme::kBrandBlue, theme::kBrandYellow, theme::kBrandYellow,
-                                                        theme::kBrandRed,  theme::kBrandRed,    theme::kBrandRed};
+const juce::Colour kSideColours[pitch::kBarsPerSide] = {theme::kInTune, theme::kAmber, theme::kAmber,
+                                                        theme::kAlert,  theme::kAlert,    theme::kAlert};
 constexpr int kBarsW = pitch::kBarsPerSide * TunerView::kBarW + (pitch::kBarsPerSide - 1) * TunerView::kBarGap;
 constexpr int kRowW = 2 * kBarsW + 2 * TunerView::kSideGap + TunerView::kCentreW;
 constexpr int kColumnH = 2 * TunerView::kTriangleH + 2 * TunerView::kCentreGap + static_cast<int>(TunerView::kNotePx);
@@ -65,7 +65,7 @@ public:
     } else {
       p.addTriangle(b.getX(), b.getY(), b.getRight(), b.getY(), b.getCentreX(), b.getBottom());
     }
-    g.setColour(theme::kBrandBlue);
+    g.setColour(theme::kInTune);
     g.fillPath(p);
   }
 

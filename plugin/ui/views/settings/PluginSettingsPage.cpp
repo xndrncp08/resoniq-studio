@@ -117,7 +117,7 @@ PluginSettingsPage::PluginSettingsPage(Services& services)
       dbu_(std::make_unique<DbuField>(dbuParam_, [this] { rememberMachineDefault(dbuParam_); })),
       calibrationHelp_(copy({TextRun::plain("Set the dBu level that matches your DAW's max digital level. Typical "
                                             "values: +12 dBu (professional gear), +4 dBu (semi-pro). "),
-                             TextRun::link("Learn More", kCalibrationDocsUrl, theme::kLinkBlue)})),
+                             TextRun::link("Learn More", kCalibrationDocsUrl, theme::kLink)})),
       calibrationTip_(copy({TextRun::plain("Captures that include calibration data show a "),
                             TextRun::inlineBox(inline_chrome::icon(Icon::Gauge)),
                             TextRun::plain(juce::String::fromUTF8(
@@ -135,7 +135,7 @@ PluginSettingsPage::PluginSettingsPage(Services& services)
       presets_("Presets",
                "Export your presets, with their NAM and IR files, to a ZIP file as a backup or to move them to "
                "another device. Import adds the presets in a ZIP, or preset files, to yours."),
-      openPresets_("Open presets folder", FormButton::text(form::kBodyPx, false, theme::kLinkBlue)),
+      openPresets_("Open presets folder", FormButton::text(form::kBodyPx, false, theme::kLink)),
       openPresetsBox_(openPresets_, static_cast<float>(openPresets_.preferredHeight())),
       exportPresets_("Export Presets", FormButton::cta()),
       importPresets_("Import Presets", FormButton::cta()),
@@ -143,7 +143,7 @@ PluginSettingsPage::PluginSettingsPage(Services& services)
       importPresetsBox_(importPresets_, static_cast<float>(importPresets_.preferredHeight())),
       diagnostics_("Diagnostics", "Copy recent diagnostic logs to the clipboard and paste them into a bug report."),
       copyLogs_("Copy Logs", FormButton::cta()),
-      revealLogs_("Reveal log file on disk", FormButton::text(form::kBodyPx, false, theme::kLinkBlue)),
+      revealLogs_("Reveal log file on disk", FormButton::text(form::kBodyPx, false, theme::kLink)),
       copyLogsBox_(copyLogs_, static_cast<float>(copyLogs_.preferredHeight())),
       revealLogsBox_(revealLogs_, static_cast<float>(revealLogs_.preferredHeight())),
       logStatus_(juce::String(), form::kSmallPx),
@@ -337,7 +337,7 @@ void PluginSettingsPage::exportPresets() {
   juce::Component::SafePointer<PluginSettingsPage> self(this);
   // Shared ownership holds the source ZIP through compression, the native
   // export picker and its callback, even if Settings/the editor is closed.
-  const auto name = "TONE3000-presets-" + juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S") + ".zip";
+  const auto name = "Resoniq Studio presets " + juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S") + ".zip";
   const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile(name, {});
   const auto temp = std::make_shared<juce::TemporaryFile>(file, file);
   services_.backend.exportPresetBackup(file, [self, temp](juce::Result result) {
@@ -419,7 +419,7 @@ void PluginSettingsPage::syncFooter() {
   const auto& version = services_.updates.localVersion();
   if (update) update_.setLabel("Update to v" + update->version);
   footer_.setShown(updateBox_, update.has_value());
-  version_.setText("TONE3000 v" + version);
+  version_.setText("Resoniq Studio " + version);
   footer_.setShown(version_, version.isNotEmpty());
   const bool footer = update.has_value() || version.isNotEmpty();
   setShown(footer_, footer);

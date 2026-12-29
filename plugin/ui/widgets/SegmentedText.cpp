@@ -44,7 +44,7 @@ private:
 };
 
 SegmentedText::Style SegmentedText::armed() {
-  return {theme::kBrandYellow, theme::kBlack, juce::Colours::transparentBlack, theme::kMuted, 12, std::nullopt,
+  return {theme::kAmber, theme::kBlack, juce::Colours::transparentBlack, theme::kMuted, 12, std::nullopt,
           theme::kIconBoxSize};
 }
 

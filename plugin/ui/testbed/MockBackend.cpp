@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "model/ChainState.h"
+
 namespace t3k::ui::testbed {
 
 namespace {
@@ -206,6 +208,82 @@ void MockBackend::setInputMode(const juce::String& mode) {
 void MockBackend::setNamSlimSizeDefault(double slimSize) {
   chain_.getDynamicObject()->setProperty("namSlimSizeDefault", slimSize);
   bumpChain();
+}
+
+// Pedals and snapshots take effect here as they do in the processor, so the
+// views that edit them can be tested without audio.
+std::string MockBackend::addFxBlock(const juce::String& kind, const std::string& targetInsertId) {
+  const auto fxKind = fxKindFromId(kind);
+  auto* lane = chain_["chain"].getArray();
+  if (!fxKind || lane == nullptr) return {};
+  const auto& spec = fxSpec(*fxKind);
+  int at = lane->size();
+  for (const auto* key : kLaneKeys)
+    if (auto* blocks = chain_[key].getArray())
+      for (int i = 0; i < blocks->size(); ++i)
+        if ((*blocks)[i]["blockId"].toString().toStdString() == targetInsertId) {
+          lane = blocks;
+          at = i;
+        }
+  const auto id = "blk-" + kind + "-" + juce::String(lane->size());
+  auto values = std::make_unique<juce::DynamicObject>();
+  for (int i = 0; i < spec.numParams; ++i)
+    values->setProperty(spec.params[static_cast<size_t>(i)].id, spec.params[static_cast<size_t>(i)].def);
+  lane->insert(at, obj({{"blockId", id},
+                        {"kind", "tone"},
+                        {"tone", obj({{"id", -1 - static_cast<int>(*fxKind)}, {"title", spec.name}, {"format", "fx"}, {"gear", "pedal"}, {"local", true}})},
+                        {"loaded", true},
+                        {"fx", obj({{"kind", kind}, {"values", juce::var(values.release())}})},
+                        {"params", obj({{"enabled", true}, {"inputGain", 0.5}, {"outputGain", 0.5}, {"mix", spec.defaultMix}})}}));
+  bumpChain();
+  return id.toStdString();
+}
+
+bool MockBackend::setBlockFxParam(const std::string& blockId, const juce::String& param, double value) {
+  for (const auto* key : kLaneKeys)
+    if (auto* blocks = chain_[key].getArray())
+      for (auto& block : *blocks)
+        if (auto* values = block["fx"]["values"].getDynamicObject();
+            values != nullptr && block["blockId"].toString().toStdString() == blockId && values->hasProperty(param)) {
+          values->setProperty(param, value);
+          bumpChain();
+          return true;
+        }
+  return false;
+}
+
+juce::DynamicObject& MockBackend::snapshots() {
+  if (!chain_["scenes"].isObject())
+    chain_.getDynamicObject()->setProperty("scenes", obj({{"active", 0}, {"names", juce::Array<juce::var>{"", "", "", ""}}}));
+  return *chain_["scenes"].getDynamicObject();
+}
+
+bool MockBackend::setBlockParam(const std::string& blockId, const juce::String& param, double value) {
+  if (param != "enabled") return true;
+  for (const auto* key : kLaneKeys)
+    if (auto* blocks = chain_[key].getArray())
+      for (auto& block : *blocks)
+        if (block["blockId"].toString().toStdString() == blockId) {
+          if (!block["params"].isObject()) block.getDynamicObject()->setProperty("params", new juce::DynamicObject());
+          block["params"].getDynamicObject()->setProperty(param, value > 0.5);
+          bumpChain();
+          return true;
+        }
+  return false;
+}
+
+bool MockBackend::selectSnapshot(int index) {
+  if (!juce::isPositiveAndBelow(index, kNumSnapshots)) return false;
+  snapshots().setProperty("active", index);
+  bumpChain();
+  return true;
+}
+
+bool MockBackend::renameSnapshot(int index, const juce::String& name) {
+  if (!juce::isPositiveAndBelow(index, kNumSnapshots)) return false;
+  snapshots().getProperty("names").getArray()->set(index, name.trim().substring(0, 24));
+  bumpChain();
+  return true;
 }
 
 // Written through like the processor does it, so the store's synchronous

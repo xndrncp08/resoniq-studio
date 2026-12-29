@@ -81,7 +81,7 @@ public:
   ~Led() override { meters_.removeListener(this); }
   void paint(juce::Graphics& g) override {
     const float c = meters_.correlation();
-    g.setColour(c < 0 ? theme::kBrandRed : c < 0.5f ? theme::kBrandYellow : theme::kSubtle);
+    g.setColour(c < 0 ? theme::kAlert : c < 0.5f ? theme::kAmber : theme::kSubtle);
     g.fillEllipse(getLocalBounds().toFloat());
   }
 

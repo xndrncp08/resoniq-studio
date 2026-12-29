@@ -23,7 +23,9 @@ enum class Key {
   alignOffset, alignWobble, alignWobblePower, alignCrossover, alignCrossoverPower,
   alignDiffuse, alignAdvert, alignPower, autoAlign,
   // Top bar
-  tuner, undo, redo, settings, account, monoMode, stereoMode,
+  tuner, undo, redo, settings, account, monoMode, stereoMode, viewRig, viewStage,
+  // Snapshots and Stage
+  snapshot, snapshotRename, stageBlock, leaveStage,
   // Presets
   presetPrev, presetNext, presetBrowse, presetSave, presetNew, presetRename, presetDelete,
   presetReorder, presetDrag, presetPcToggle, presetPc,

@@ -21,7 +21,7 @@ BlockLed::BlockLed(MeterStore& meters, juce::String id, int size)
 BlockLed::~BlockLed() { meters_.removeListener(this); }
 
 void BlockLed::paint(juce::Graphics& g) {
-  g.setColour(theme::kBrandRed);
+  g.setColour(theme::kAlert);
   g.fillEllipse(getLocalBounds().toFloat());
   if (hasKeyboardFocus(false)) clipA11y::paintFocus(g, getLocalBounds().toFloat());
 }

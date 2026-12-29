@@ -3,6 +3,7 @@
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
+#include "GlidingBiquad.h"
 
 /**
  * Six-band parametric EQ, one per chain block. Runs on the block's wet
@@ -14,19 +15,18 @@
  * plugin/ui/core/EqMath so the drawn curve is the audio truth),
  * processing, and (de)serialization.
  *
- * Threading model: setters run on the message thread while `chainMutex` is
- * held (the audio thread holds the same lock during processing), so plain
- * members are safe and all transcendental math happens off the audio thread.
- * process() does zero allocation.
+ * Threading model: setters run while `chainMutex` is held (the audio thread
+ * holds the same lock during processing), so plain members are safe. They
+ * run on the message thread, and on the audio thread for a macro or a morph.
+ * Neither they nor process() allocate.
  *
- * Flat-skip: every band precomputes an `active` flag when its params change.
- * Bell/shelf bands with ~0 dB gain are inert; cut bands are active by
- * their nature the moment that type is selected. When no band is active,
- * isActive() is false and callers skip process() entirely; a flat EQ costs
- * one branch per audio block.
+ * Glide: a change while the EQ sounds glides (GlidingBiquad.h).
  *
- * Bypass: `enabled` (the EQ power button) gates isActive() the same way, so a
- * bypassed EQ keeps its band settings but costs nothing on the audio thread.
+ * Flat-skip: a band that is flat (a bell or shelf at ~0 dB) or bypassed by
+ * `enabled` (the EQ power button) glides out of circuit and then costs
+ * nothing. Cut bands shape the signal the moment that type is selected. When
+ * every band is out, isActive() is false and callers skip process()
+ * entirely; a flat EQ costs one branch per audio block.
  */
 class BlockEq {
 public:
@@ -87,7 +87,10 @@ public:
   void setPre(bool shouldBePre);
   bool isPre() const { return pre; }
 
-  bool isActive() const { return enabled && anyBandActive; }
+  const Band& getBand(int index) const { return bands[static_cast<size_t>(index)]; }
+
+  /** Anything for process() to do: a band in circuit, or gliding out of it. */
+  bool isActive() const { return running; }
 
   /** Audio thread (under chainMutex). Processes up to 2 channels in place.
       Only call when isActive(). */
@@ -106,28 +109,17 @@ public:
   static BandType bandTypeFromString(const juce::String& s);
 
 private:
-  struct Biquad {
-    float b0{1.0f}, b1{0.0f}, b2{0.0f}, a1{0.0f}, a2{0.0f};  // normalized (a0 == 1)
-    float z1[2]{0.0f, 0.0f}, z2[2]{0.0f, 0.0f};              // TDF2 state per channel
-
-    inline float processSample(float x, int ch) noexcept {
-      const float y = b0 * x + z1[ch];
-      z1[ch] = b1 * x - a1 * y + z2[ch];
-      z2[ch] = b2 * x - a2 * y;
-      return y;
-    }
-    void resetState() { z1[0] = z1[1] = z2[0] = z2[1] = 0.0f; }
-  };
-
   static bool isBandActive(const Band& band);
   static Band clampBand(Band band);
-  void updateBand(int index);
-  void updateActivity();
+  GlidingBiquad::Coefficients design(const Band& band) const;
+  /** Point a band's filter at its settings: `glide` there, or be there at
+      once with clean history. */
+  void updateFilter(size_t index, bool glide);
+  void updateFilters(bool glide);
 
   std::array<Band, kNumBands> bands;
-  std::array<Biquad, kNumBands> filters;
-  std::array<bool, kNumBands> bandActive{};
-  bool anyBandActive{false};
+  std::array<GlidingBiquad, kNumBands> filters;
+  bool running{false};
   bool enabled{true};
   bool pre{false};
   double sampleRate{48000.0};

@@ -170,18 +170,11 @@ width. `Popover` adopts its anchor's scale relative to the overlay layer, so
 the filter menus opened from that body are 1x as well.
 
 ### 5.2 Fonts
-Roboto Mono (Regular, Bold) and Arimo (Regular, Bold, Italic, Bold Italic)
-are embedded (both Apache-2.0, `plugin/ui/assets/`). The design's
-`Arial, sans-serif` maps to the installed Arial on macOS, Windows and iOS.
-JUCE on Linux matches family names against the font files it scans, not
-fontconfig's aliases, so a machine without Arial would get a null typeface
-(height 0, NaN ascent: text at NaN positions, and the software renderer
-writing out of bounds; on x86 the NaN→`INT_MIN` conversion freezes the
-standalone's Settings screen). `Fonts::sans` therefore checks once per
-process whether Arial resolves and otherwise uses the embedded Arimo, whose
-metrics are Arial's, so line boxes and wrapping are identical. Weight
-600/700 → Bold. `Fonts::mono(px)` / `Fonts::sans(px, bold)` are the only
-constructors used; the embedded typefaces are built once and shared.
+Archivo (text; its expanded cut letters the hardware and headings) and Martian
+Mono (figures) are embedded from `plugin/ui/assets/fonts/`, both OFL 1.1, so
+text measures the same on every machine. `Fonts::sans(px, bold)`,
+`Fonts::panel(px)` and `Fonts::mono(px)` are the only constructors used; the
+typefaces are built once and shared.
 
 ### 5.3 Icons
 `script/gen-lucide-icons.mjs` reads the `__iconNode` arrays from a pinned

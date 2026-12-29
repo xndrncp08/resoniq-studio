@@ -1,7 +1,8 @@
-// Gallery view of a chain block (GalleryBlock.tsx): a square tone image
-// with quick actions (power / swap / trash) revealed along the top edge on
-// hover, the clip latch bottom-right and the inset energy glow. Loading
-// dots while the model downloads, a Retry badge if the download failed.
+// Gallery view of a chain block: the equipment it stands for on the bench
+// (widgets/Hardware.h) with the tone's name under it. Quick actions (power /
+// swap / trash) are revealed along the top edge on hover, and the clip latch
+// sits bottom-right. Loading dots while the model downloads, a Retry badge
+// if the download failed.
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -12,9 +13,9 @@
 #include "widgets/BlockLed.h"
 #include "widgets/ChromeIconButton.h"
 #include "widgets/EnergyGlow.h"
+#include "widgets/Hardware.h"
 #include "widgets/LoadingDots.h"
 #include "widgets/RetryLoadBadge.h"
-#include "widgets/ToneImage.h"
 
 namespace t3k::ui {
 
@@ -24,7 +25,7 @@ public:
   static constexpr int kChromePad = 4;
   static constexpr int kChromeGap = 16;
   static constexpr int kLedInset = 8;
-  static constexpr int kGlyphSize = 64;
+  static constexpr int kCaptionHeight = 34;
 
   ToneTile(Services& services, const ChainItem& block, int size);
   ~ToneTile() override;
@@ -77,12 +78,12 @@ private:
   bool enabled_ = true;  // optimistic; native converges via the resync
   bool hovered_ = false;
 
-  ToneImage image_;
+  HardwareImage image_;
   AlphaTween imageFade_{image_};
   LoadingDots dots_;
   RetryLoadBadge retry_;
-  // The translucent strip under the quick actions so they read on any art;
-  // strip + buttons fade together (opacity only, never a layout change).
+  // The dark bar under the quick actions so they read over tall equipment;
+  // bar + buttons fade together (opacity only, never a layout change).
   class Strip : public juce::Component {
   public:
     Strip() { setInterceptsMouseClicks(false, true); }

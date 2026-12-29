@@ -139,7 +139,7 @@ int SegmentedControl::preferredHeight() {
 
 void SegmentedControl::paint(juce::Graphics& g) {
   const auto box = getLocalBounds().toFloat();
-  paint::fill(g, box, 8.0f, juce::Colour(0xff0a0a0a));
+  paint::fill(g, box, 8.0f, juce::Colour(0xff0f0e0d));
   paint::border(g, box, 8.0f, form::kFieldBorder);
 }
 

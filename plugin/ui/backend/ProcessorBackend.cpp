@@ -126,6 +126,19 @@ void ProcessorBackend::persistParamAsMachineDefault(const juce::String& id) {
   processor_.persistParameterAsMachineDefault(id);
 }
 
+// Pedals and snapshots
+std::string ProcessorBackend::addFxBlock(const juce::String& kind, const std::string& targetInsertId) {
+  return processor_.addFxBlock(kind, targetInsertId);
+}
+bool ProcessorBackend::setBlockFxParam(const std::string& blockId, const juce::String& param,
+                                       double value) {
+  return processor_.setBlockFxParam(blockId, param, value);
+}
+bool ProcessorBackend::selectSnapshot(int index) { return processor_.selectScene(index); }
+bool ProcessorBackend::renameSnapshot(int index, const juce::String& name) {
+  return processor_.renameScene(index, name);
+}
+
 // Per-block params / EQ / spectrum
 bool ProcessorBackend::setBlockParam(const std::string& blockId, const juce::String& param,
                                      double value) {

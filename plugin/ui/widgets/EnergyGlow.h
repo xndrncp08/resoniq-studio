@@ -1,9 +1,7 @@
-// Realtime inset energy glow for gallery tiles (BlockLed.tsx
-// BlockEnergyBorder): blue→yellow→red by level, blur 2px→18px and alpha
-// 0→0.75 with presence, from the live meter only (no clip latch). The web
-// drew it as an inset box-shadow with `mix-blend-mode: screen`; here the
-// tile's artwork composites it the same way (ToneImage::setGlow), so bright
-// art is barely tinted and dark art lights up.
+// A meter's level as light: colour by level, strength by presence, from the
+// live meter only (no clip latch). The chain's cables and the pool under each
+// piece of equipment take the colour and alpha; the browser's cards draw it
+// as an inset glow screen-blended into their artwork.
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>

@@ -25,12 +25,7 @@ Already in the engine, keep and reuse:
 - TONE3000 OAuth (PKCE), tone browser and auditioning.
 - UI is native JUCE with no browser engine. `plugin/ui/testbed` renders every screen to PNG and runs UI tests.
 
-Gaps against the brief:
-
-- Local `.nam` import accepts A2 only. A1 has to be allowed.
-- No effect blocks: compressor, boost, overdrive, distortion, chorus, phaser, flanger, delay, reverb, wah.
-- No snapshots, performance mode, metronome, looper, backing player or multitrack recorder.
-- UI is laid out in a fixed 1024 x 578 design box that scales as one piece.
+The UI is laid out in a 1024 x 578 design box that scales as one piece; extra height stretches the column.
 
 ## Decisions
 
@@ -44,7 +39,7 @@ Gaps against the brief:
 
 ## Asset policy
 
-- Record source URL, author, licence and changes for every asset in `assets/ATTRIBUTION.md`.
+- Record source URL, author, licence and changes for every asset in `plugin/ui/assets/ATTRIBUTION.md`.
 - The repo is public: commit a source model only if its licence allows redistribution.
 - Reject non-commercial-unclear, no-derivatives, editorial-only and unlicensed assets.
 - No real brand names, logos or recognisable proprietary designs. Model original geometry when nothing suitable exists.
@@ -80,7 +75,9 @@ A box is ticked only when the feature works in the app and has tests.
 - [ ] 4 Recording: timeline, DI and wet, takes, loop recording, automation, fades, export, reamping,
   Reamp Room, Rig Timeline, Session Capsule, backing player, looper, metronome, drums
 - [ ] 5 Integration: offline library, MIDI and expression, GX-1 check, all formats, optional interop
-- [ ] Interface: equipment, design system, every view, performance mode
+- [ ] Interface
+  - [x] rendered equipment, lit cables, playable pedals, snapshots, Stage (performance view)
+  - [ ] pedal picker, inspector, library, launch, onboarding, menus, Cabinet Lab, Lab, Tracks
 - [ ] Release: before and after benchmarks, validators, install to /Applications, launch, report
 
 ## Workstreams
@@ -96,8 +93,18 @@ One branch and worktree each, under `~/Developer/resoniq-studio-worktrees/`. Onl
 | `ws/engine` | processor, chain, presets, their tests | `plugin/ui`, `studio` |
 | `main` (lead) | `plugin/ui`, `design`, wiring `studio/` into the processor, docs | |
 
+Never link a worktree's `libs` to the main checkout before configuring the plugin: a fresh configure
+deletes `libs/juce` and clones it again, through the link. Give it its own `libs` folder. (Happened on
+2026-12-28; the pinned JUCE 9.0.7 was cloned again and all tests passed.) `studio/` alone may use a link.
+
 `studio/README.md` holds the rules for new modules. CPU figures taken while other work is
 running do not count; the lead measures on an idle machine.
+
+## Interface tests
+
+`UiTestbed --selftest` drives real windows, so it needs keyboard focus. If the Mac is in use while it runs,
+focus and scroll checks fail at random. Rerun a failing suite alone (`T3K_UI_TEST_FILTER="Suite name"`)
+before believing it. On 2026-12-29 the untouched upstream build failed 10 scroll checks in one run and none in the next.
 
 ## Needs the physical guitar or GX-1
 

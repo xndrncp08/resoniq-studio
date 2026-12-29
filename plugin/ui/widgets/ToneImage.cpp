@@ -23,11 +23,9 @@ juce::String fileName(const juce::String& url) {
 }
 }  // namespace
 
-void ToneImage::setTone(const juce::String& imageUrl, const juce::String& gear, bool local,
-                        int glyphSize) {
+void ToneImage::setTone(const juce::String& imageUrl, const juce::String& gear, bool local) {
   gear_ = gear;
   local_ = local;
-  glyphSize_ = glyphSize;
   if (imageUrl != url_) {
     // A new URL (tone swap / model switch) gets a fresh chance to load. The
     // same picture at another address (TONE3000 serves artwork from more
@@ -53,40 +51,13 @@ void ToneImage::setTone(const juce::String& imageUrl, const juce::String& gear, 
 void ToneImage::setCornerRadius(float radius) {
   corner_ = radius;
   setOpaque(radius <= 0.0f);
-  composited_ = {};  // the glow follows the corners
   repaint();
-}
-
-void ToneImage::setGlow(const Glow& glow) {
-  if (glow == glow_) return;
-  // Only the border band changes (compositeInto leaves the interior alone),
-  // so dirty just that: four strips as wide as the wider of the old and new
-  // falloffs, rounded out a pixel. A meter tick then repaints ~1/3 of the
-  // tile instead of all of it, and everything stacked under the tile gets
-  // the same smaller clip. The glow follows the rounded corners in past a
-  // narrow band, so the top and bottom strips are at least a corner deep:
-  // that covers the corner squares in the same four rects (every extra
-  // dirty rect is its own paint pass on macOS, and costs more than the
-  // pixels it saves).
-  const int band = static_cast<int>(std::ceil(std::max(glow_.blur, glow.blur))) + 1;
-  const int cap = std::max(band, static_cast<int>(std::ceil(corner_)));
-  glow_ = glow;
-  auto box = getLocalBounds();
-  if (cap * 2 >= std::min(box.getWidth(), box.getHeight())) {
-    repaint();
-    return;
-  }
-  repaint(box.removeFromTop(cap));
-  repaint(box.removeFromBottom(cap));
-  repaint(box.removeFromLeft(band));
-  repaint(box.removeFromRight(band));
 }
 
 void ToneImage::rebuildBase(float scale) {
   const int w = getWidth(), h = getHeight();
   if (w <= 0 || h <= 0) return;
   baseScale_ = scale;
-  composited_ = {};
   if (image_.isValid()) {
     base_ = bitmap::cover(image_, w, h, scale);
     return;
@@ -98,8 +69,7 @@ void ToneImage::rebuildBase(float scale) {
   const auto box = getLocalBounds().toFloat();
   g.setColour(theme::kSurface);
   g.fillRect(box);
-  const float size = glyphSize_ > 0 ? static_cast<float>(glyphSize_)
-                                    : static_cast<float>(juce::roundToInt(box.getWidth() * 0.4f));
+  const auto size = static_cast<float>(juce::roundToInt(box.getWidth() * 0.4f));
   // A local file has a gear when it matches a TONE3000 tone or native could
   // infer one from it (see finishLocalToneLoad); otherwise the generic file
   // glyph, never svgFor's catalog default of an amp.
@@ -116,21 +86,7 @@ void ToneImage::paint(juce::Graphics& g) {
     clip.addRoundedRectangle(getLocalBounds().toFloat(), corner_);
     g.reduceClipRegion(clip);
   }
-  if (glow_.alpha <= 0.0f) {
-    bitmap::draw(g, base_, getLocalBounds());
-    return;
-  }
-  // Re-blend only when the glow moved; a repaint for any other reason
-  // (hover chrome, LED) reuses the last composite.
-  if (!composited_.isValid() || compositedGlow_ != glow_) {
-    // The buffer is reused across glow ticks; only the pixels are refreshed.
-    if (composited_.getBounds() != base_.getBounds())
-      composited_ = juce::Image(juce::Image::ARGB, base_.getWidth(), base_.getHeight(), false);
-    bitmap::copyPixels(composited_, base_);
-    glow_.compositeInto(composited_, scale, corner_);
-    compositedGlow_ = glow_;
-  }
-  bitmap::draw(g, composited_, getLocalBounds());
+  bitmap::draw(g, base_, getLocalBounds());
 }
 
 }  // namespace t3k::ui

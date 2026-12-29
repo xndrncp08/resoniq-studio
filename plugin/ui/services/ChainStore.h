@@ -44,6 +44,10 @@ public:
   juce::String loadLocalTonePath(const juce::File& source, const std::string& targetId);
   juce::String loadLocalToneUrls(const juce::Array<juce::URL>& sources, const std::string& targetId);
   bool swapTone(const std::string& blockId, const juce::String& toneJson);
+  // Add a pedal; the new blockId, "" on failure.
+  std::string addPedal(const juce::String& kind, const std::string& targetInsertId = {});
+  bool selectSnapshot(int index);
+  bool renameSnapshot(int index, const juce::String& name);
   // Audition a tone at an insert slot or tone block, keep it, or put the
   // chain back (ToneAudition drives these).
   bool beginAudition(const juce::String& toneJson, const std::string& targetId);
@@ -76,6 +80,7 @@ public:
   void setBlockParam(const std::string& blockId, const juce::String& param, bool value) {
     setBlockParam(blockId, param, value ? 1.0 : 0.0);
   }
+  void setPedalParam(const std::string& blockId, const juce::String& param, double value);
   void setBlockEqBand(const std::string& blockId, int bandIndex, const EqBand& band);
   bool setBlockEqEnabled(const std::string& blockId, bool enabled);
   bool setBlockEqPre(const std::string& blockId, bool pre);

@@ -76,8 +76,8 @@ private:
 AccountSection::AccountSection(Services& services)
     : FieldRow("Account"),
       services_(services),
-      profile_(std::make_unique<LinkRow>("Profile & Tones", std::nullopt, theme::kLinkBlue)),
-      deleteAccount_(std::make_unique<LinkRow>("Delete Account", Icon::Trash2, theme::kBrandRed)),
+      profile_(std::make_unique<LinkRow>("Profile & Tones", std::nullopt, theme::kLink)),
+      deleteAccount_(std::make_unique<LinkRow>("Delete Account", Icon::Trash2, theme::kAlert)),
       profileBox_(*profile_, LinkRow::kHeight),
       deleteAccountBox_(*deleteAccount_, LinkRow::kHeight) {
   setInlineLabel();

@@ -145,3 +145,61 @@ TEST_F(SceneTest, AFootswitchSelectsThem) {
     juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
   EXPECT_EQ(active(), 2);
 }
+
+TEST_F(SceneTest, FootswitchesWalkThem) {
+  auto& midi = proc.midiMapper;
+  ASSERT_TRUE(midi.setCcMapping("sceneNext", 80));
+  ASSERT_TRUE(midi.setCcMapping("scenePrevious", 81));
+  const auto stomp = [&](int number) {
+    juce::MidiBuffer events;
+    events.addEvent(juce::MidiMessage::controllerEvent(1, number, 127), 0);
+    events.addEvent(juce::MidiMessage::controllerEvent(1, number, 0), 1);
+    midi.processMidi(events);
+  };
+  const auto pump = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil(20); };
+  stomp(80);
+  pump();
+  EXPECT_EQ(active(), 1);
+  stomp(81);
+  stomp(81);
+  pump();
+  EXPECT_EQ(active(), 3) << "two quick ones are two steps, round the end";
+  stomp(80);
+  pump();
+  EXPECT_EQ(active(), 0);
+}
+
+TEST_F(SceneTest, TappingSetsTheDelays) {
+  const std::string second = proc.addFxBlock("delay");
+  const auto time = [&] { return value(1, "time"); };
+  const double before = time();
+  EXPECT_DOUBLE_EQ(proc.tapTempo(1000.0), 0.0);
+  EXPECT_DOUBLE_EQ(time(), before) << "one tap is no tempo";
+  EXPECT_DOUBLE_EQ(proc.tapTempo(1500.0), 500.0);
+  EXPECT_DOUBLE_EQ(time(), 500.0);
+  EXPECT_DOUBLE_EQ(value(2, "time"), 500.0) << "every delay";
+  EXPECT_DOUBLE_EQ(proc.tapTempo(1530.0), 0.0) << "a switch that bounces";
+  EXPECT_DOUBLE_EQ(proc.tapTempo(1980.0), 490.0) << "the mean evens a foot out";
+  // Clearly another tempo: it doesn't drag the old one along.
+  EXPECT_DOUBLE_EQ(proc.tapTempo(2280.0), 300.0);
+  EXPECT_DOUBLE_EQ(proc.tapTempo(9000.0), 0.0) << "after a pause, from the start";
+  EXPECT_DOUBLE_EQ(time(), 300.0);
+  EXPECT_DOUBLE_EQ(value(0, "drive"), 4.0);
+
+  // The run of taps is one undo step.
+  ASSERT_TRUE(proc.undoChain());
+  EXPECT_DOUBLE_EQ(time(), before);
+
+  // Two stomps through the mapper, as far apart as they were played.
+  ASSERT_TRUE(proc.midiMapper.setCcMapping("tapTempo", 90));
+  juce::MidiBuffer stomp;
+  stomp.addEvent(juce::MidiMessage::controllerEvent(1, 90, 127), 0);
+  stomp.addEvent(juce::MidiMessage::controllerEvent(1, 90, 0), 1);
+  const double first = juce::Time::getMillisecondCounterHiRes();
+  proc.midiMapper.processMidi(stomp);
+  juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
+  const double apart = juce::Time::getMillisecondCounterHiRes() - first;
+  proc.midiMapper.processMidi(stomp);
+  juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+  EXPECT_NEAR(time(), apart, 5.0);
+}

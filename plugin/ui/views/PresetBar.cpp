@@ -166,7 +166,7 @@ public:
     // Outline pill: border rgba(235,235,245,0.6), label white / muted.
     const bool enabled = name_.text().trim().isNotEmpty();
     const auto b = saveButton_.getBounds().toFloat();
-    paint::border(g, b, b.getHeight() / 2, juce::Colour(235, 235, 245).withAlpha(0.6f));
+    paint::border(g, b, b.getHeight() / 2, juce::Colour(240, 230, 212).withAlpha(0.6f));
     paint::text(g, "Save", saveButton_.getBounds(), Fonts::sans(13),
                 enabled ? theme::kWhite : kMutedText, juce::Justification::centred);
   }
@@ -594,7 +594,7 @@ void PresetBar::BrowsePanel::rebuild() {
     }
   };
   addSection("Your Presets", false);
-  addSection("TONE3000", true);
+  addSection("Factory", true);
   if (filtered.empty())
     items_.push_back(std::make_unique<Label>(
         presets.empty() ? "No presets yet. Save one to get started." : "No matches.", Fonts::sans(13),

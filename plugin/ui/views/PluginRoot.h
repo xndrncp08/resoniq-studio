@@ -42,6 +42,7 @@
 #include "MainScreen.h"
 #include "PluginHeader.h"
 #include "SignInScreen.h"
+#include "StageView.h"
 #include "ToastView.h"
 #include "TunerView.h"
 #include "browser/ToneBrowser.h"
@@ -106,6 +107,15 @@ public:
   void openSettings(SettingsScreen::Tab tab = SettingsScreen::Tab::system);
   void closeSettings();
   SettingsScreen* settings() { return settings_.get(); }
+
+  // The studio's views (the header's tabs). Stage covers the header and the
+  // strips too, under the overlay layer; any screen opened later covers it.
+  void showView(StudioView view);
+  StudioView view() const { return stage_ != nullptr ? StudioView::stage : StudioView::rig; }
+
+  // Escape's close: the screen in front, by its Back / Close path. False
+  // when none is open.
+  bool closeFrontScreen();
 
   void paint(juce::Graphics& g) override;
   void resized() override;
@@ -176,9 +186,6 @@ private:
   // Focus is in a text field, a menu or deck, or a dialog is up: a key that
   // bubbles out of it is not the screen's.
   bool keysBelongElsewhere(const juce::Component& focused) const;
-  // Escape's close: the screen in front, by its Back / Close path. False
-  // when none is open.
-  bool closeFrontScreen();
   // The banner's copy as its description and its buttons', so it can be
   // read again after the one-time announcement.
   void describeBanner(const BannerSpec& spec);
@@ -196,6 +203,7 @@ private:
   std::unique_ptr<ToneBrowser> browser_;
   std::unique_ptr<SignInScreen> signIn_;
   std::unique_ptr<TunerView> tuner_;
+  std::unique_ptr<StageView> stage_;
   std::unique_ptr<SettingsScreen> settings_;
   Faceplate faceplate_;
   AppBanner banner_;

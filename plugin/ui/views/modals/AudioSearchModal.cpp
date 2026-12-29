@@ -45,13 +45,13 @@ constexpr int kClipMaxWidth = 300, kClipPadX = 12, kClipPadY = 8, kClipGap = 12,
 constexpr int kStatusTop = 8, kStatusIcon = 14, kStatusGap = 6;
 constexpr int kButtonTop = 20;
 
-const juce::Colour kZoneFill{0xff1c1c1e};
-const juce::Colour kZoneBorder = juce::Colour(235, 235, 245).withAlpha(0.30f);
-const juce::Colour kZoneOver{0xff00e676};
-const juce::Colour kProblem{0xffef4444};
-const juce::Colour kDone{0xff00d13b};
-const juce::Colour kRaised{0xff2c2c2e};
-const juce::Colour kWaveBar{0xff8d8d93};
+const juce::Colour kZoneFill{0xff201e1b};
+const juce::Colour kZoneBorder = juce::Colour(240, 230, 212).withAlpha(0.30f);
+const juce::Colour kZoneOver{0xffff9f2e};
+const juce::Colour kProblem{0xfff0563a};
+const juce::Colour kDone{0xffff9f2e};
+const juce::Colour kRaised{0xff2b2824};
+const juce::Colour kWaveBar{0xff99928a};
 }  // namespace
 
 // The dialog's card: paints itself from the modal's state and hosts its

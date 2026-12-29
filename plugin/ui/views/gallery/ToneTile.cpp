@@ -1,8 +1,10 @@
 #include "ToneTile.h"
 
 #include "GalleryGeometry.h"
+#include "core/Fonts.h"
 #include "core/Help.h"
 #include "core/Icons.h"
+#include "core/Labels.h"
 #include "core/Paint.h"
 #include "core/Theme.h"
 
@@ -11,24 +13,21 @@ namespace t3k::ui {
 namespace {
 constexpr int kImageFadeMs = 200;
 constexpr float kDimmedImage = 0.35f;
-const juce::Colour kStrip = juce::Colours::black.withAlpha(0.35f);
+constexpr float kTitleSize = 13.0f, kGearSize = 11.0f;
 }  // namespace
 
 void ToneTile::Strip::paint(juce::Graphics& g) {
-  g.setColour(kStrip);
-  g.fillRect(getLocalBounds().withHeight(kChromeHeight));
+  paint::fill(g, getLocalBounds().toFloat(), gallery::kTileCorner, theme::kBlack.withAlpha(0.72f));
 }
 
 ToneTile::ToneTile(Services& services, const ChainItem& block, int size)
     : GalleryTile(services, block.blockId, size),
       block_(block),
-      image_(services.images),
       power_(Icon::Power, ChromeIconButton::Tone::power, help::Key::blockPower),
       swap_(Icon::ArrowLeftRight, ChromeIconButton::Tone::plain, help::Key::swapTone),
       remove_(Icon::Trash2, ChromeIconButton::Tone::plain, help::Key::removeBlock),
       glow_(services.meters, MeterStore::blockOutId(block.blockId)),
       led_(services.meters, MeterStore::blockOutId(block.blockId)) {
-  image_.setCornerRadius(gallery::kTileCorner);
   image_.setGlow(glow_.glow());
   glow_.onChange = [this] { image_.setGlow(glow_.glow()); };
   addAndMakeVisible(image_);
@@ -69,8 +68,9 @@ void ToneTile::setBlock(const ChainItem& block) {
   setTitle(tone.title);
   power_.setTitle("Enable " + tone.title);
   swap_.setTitle("Replace " + tone.title);
+  swap_.setVisible(!block_.fx);  // the engine swaps captures, not pedals
   remove_.setTitle("Remove " + tone.title);
-  image_.setTone(tone.artwork(), tone.gear, tone.local, kGlyphSize);
+  image_.setBlock(block_);
   syncState();
 }
 
@@ -91,13 +91,16 @@ void ToneTile::syncState() {
   chrome_.setVisible(!armed);
   ledSlot_.setVisible(!armed);
   power_.setOn(enabled_);
+  image_.setOn(enabled_);
   repaint();
 }
 
 void ToneTile::togglePower() {
   enabled_ = !enabled_;
   power_.setOn(enabled_);
+  image_.setOn(enabled_);
   imageFade_.animateTo(enabled_ ? 1.0f : kDimmedImage, kImageFadeMs);
+  repaint();
   this->services().chain.setBlockParam(blockId(), "enabled", enabled_);
 }
 
@@ -131,13 +134,14 @@ void ToneTile::setHovered(bool hovered) {
 }
 
 void ToneTile::resized() {
-  const auto box = getLocalBounds();
+  const auto box = getLocalBounds().withTrimmedBottom(kCaptionHeight);
   image_.setBounds(box);
+  image_.setCableY(getHeight() / 2.0f);
   dots_.setBounds(box.withSizeKeepingCentre(LoadingDots::kWidth, LoadingDots::kDot + 2 * LoadingDots::kMargin));
   retry_.setBounds(box.withSizeKeepingCentre(retry_.getWidth(), retry_.getHeight()));
 
   chrome_.setBounds(box.withHeight(kChromeHeight));
-  const int y = kChromePad;
+  const int y = (kChromeHeight - theme::kIconBoxSize) / 2;
   power_.setBounds(kChromePad, y, theme::kIconBoxSize, theme::kIconBoxSize);
   remove_.setBounds(getWidth() - kChromePad - theme::kIconBoxSize, y, theme::kIconBoxSize,
                     theme::kIconBoxSize);
@@ -149,11 +153,20 @@ void ToneTile::resized() {
 }
 
 void ToneTile::paint(juce::Graphics& g) {
-  paint::fill(g, getLocalBounds().toFloat(), gallery::kTileCorner, theme::kSurface);
   if (dropArmed()) {
+    paint::fill(g, getLocalBounds().toFloat(), gallery::kTileCorner, theme::kSurface);
     const float s = gallery::kFileDropGlyphSize;
     Icons::draw(g, Icon::Upload, getLocalBounds().toFloat().withSizeKeepingCentre(s, s), theme::kGray);
+    return;
   }
+  auto caption = getLocalBounds().removeFromBottom(kCaptionHeight).reduced(BlockLed::kSize + kLedInset, 0);
+  g.setColour(enabled_ ? theme::kWhite : theme::kGray);
+  g.setFont(Fonts::sans(kTitleSize, /*bold=*/true));
+  g.drawText(block_.tone.title, caption.removeFromTop(kCaptionHeight / 2), juce::Justification::centred, true);
+  g.setColour(theme::kGray);
+  g.setFont(Fonts::sans(kGearSize));
+  const auto gear = !enabled_ ? juce::String("Bypassed") : block_.fx ? juce::String("Pedal") : labels::gear(block_.tone.gear);
+  g.drawText(gear, caption.withTrimmedBottom(2), juce::Justification::centred, true);
 }
 
 void ToneTile::paintOverChildren(juce::Graphics& g) {

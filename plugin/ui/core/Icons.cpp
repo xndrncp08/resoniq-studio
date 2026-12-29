@@ -38,7 +38,7 @@ const juce::Drawable* cached(const char* svg, juce::Colour colour, float strokeW
   // plain path data (DrawablePath / DrawableComposite), nothing GPU-backed.
   // If this cache ever holds rasterised juce::Images, typefaces or anything
   // else Direct2D/DirectWrite-backed, it must become an editor-scoped
-  // SharedResourcePointer resource like KnobFaceCache / Fonts::Cache: on
+  // SharedResourcePointer resource like equipment::Hold / Fonts::Cache: on
   // Windows the CRT destroys statics inside DllMain when the host unloads
   // the module, and releasing Direct2D resources there deadlocks the host
   // (see KnobFace.h).

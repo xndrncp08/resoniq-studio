@@ -538,9 +538,10 @@ source). The CLAP build uses **clap-juce-extensions** and the **CLAP** SDK
   (108th AES Convention, 2000) and C. Knapp & G. Carter, "The Generalized
   Correlation Method for Estimation of Time Delay" (IEEE TASSP, 1976): the
   sweep probe and GCC-PHAT estimator behind auto-align.
-- [Roboto Mono](https://fonts.google.com/specimen/Roboto+Mono) and
-  [Arimo](https://fonts.google.com/specimen/Arimo) (Apache-2.0), embedded in
-  the UI; Arimo stands in for Arial where it isn't installed.
+- [Archivo](https://github.com/Omnibus-Type/Archivo) and
+  [Martian Mono](https://github.com/evilmartians/mono) (OFL 1.1), embedded in
+  the UI. Every bundled asset is listed in
+  [ATTRIBUTION.md](plugin/ui/assets/ATTRIBUTION.md).
 - [lucide](https://lucide.dev) icons (ISC), embedded as SVG paths in
   `plugin/ui/core/LucideIcons.h`.
 
