@@ -12,14 +12,14 @@
 namespace t3k::ui {
 
 namespace {
-const juce::Colour kChipFill{0xff323236};
-const juce::Colour kButtonText{0xffd4d4d8};
-const juce::Colour kRemoveGlyph{0xffa1a1aa};
-const juce::Colour kFailedFill = juce::Colour(239, 68, 68).withAlpha(0.16f);
-const juce::Colour kFailedText{0xfffee2e2};
-const juce::Colour kFailedIcon{0xffef4444};
-const juce::Colour kFailedRemove{0xfffca5a5};
-const juce::Colour kFieldBorder{0xff333336};
+const juce::Colour kChipFill{0xff302d29};
+const juce::Colour kButtonText{0xffd9d1c3};
+const juce::Colour kRemoveGlyph{0xffa89f94};
+const juce::Colour kFailedFill = juce::Colour(240, 86, 58).withAlpha(0.16f);
+const juce::Colour kFailedText{0xfff9ddd2};
+const juce::Colour kFailedIcon{0xfff0563a};
+const juce::Colour kFailedRemove{0xfff5a68f};
+const juce::Colour kFieldBorder{0xff34312c};
 
 // The Audio button
 constexpr int kButtonPadX = 11, kButtonIcon = 14, kButtonGap = 6;

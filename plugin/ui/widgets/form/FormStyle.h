@@ -13,7 +13,7 @@
 namespace t3k::ui::form {
 
 // FIELD_BORDER: zinc-700.
-inline const juce::Colour kFieldBorder{0xff3f3f46};
+inline const juce::Colour kFieldBorder{0xff3d3933};
 // Vertical gap between top-level settings sections.
 inline constexpr int kSectionGap = 48;
 // Help line → control, and control → caption.
@@ -38,8 +38,8 @@ inline constexpr float kBodyLineHeight = 1.45f;
 inline constexpr float kSmallPx = 12;
 
 // PillToggle track colours.
-inline const juce::Colour kToggleOn{0xff00d13b};
-inline const juce::Colour kToggleOff{0xff71717a};
+inline const juce::Colour kToggleOn{0xffff9f2e};
+inline const juce::Colour kToggleOff{0xff6f685f};
 // Row hover fill on selectable lists (channel rows, MIDI inputs).
 inline const juce::Colour kRowHover = juce::Colours::white.withAlpha(0.06f);
 // Selected / hovered option fill in a dropdown.

@@ -41,7 +41,7 @@ constexpr size_t kSearchMinOptions = 2;
 constexpr int kCheck = 14;  // the active row's check, kGap after the name
 constexpr int kScrollFade = 16;  // rows slide under the viewport's edges (paint::scrollFades)
 constexpr int kDotsRowHeight = 10 + LoadingDots::kDot + 2 * LoadingDots::kMargin + 10;
-const juce::Colour kListBg{0xff39393d};
+const juce::Colour kListBg{0xff2b2824};
 // The track's grey as it shows on the card (kSegmentedTrack over the black
 // page), made solid so the field reads the same over the list's lighter fill.
 const juce::Colour kSearchBg = theme::kBlack.overlaidWith(theme::kSegmentedTrack);

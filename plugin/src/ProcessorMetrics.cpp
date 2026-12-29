@@ -114,9 +114,8 @@ void TONE3000Processor::guardOutput(juce::AudioBuffer<float>& buffer) {
 
   // Every block checked out, so it is one of the stages after them.
   dcBlocker.reset();
-  bassFilter.reset();
-  midFilter.reset();
-  trebleFilter.reset();
+  for (auto& filter : toneFilters)
+    filter.resetState();
   spread.forceIdle();
   stereoOffset.forceIdle();
   juce::ScopedTryLock lock(chainMutex);  // held: the next callback tries again

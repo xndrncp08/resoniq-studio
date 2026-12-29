@@ -45,6 +45,8 @@ juce::ValueTree TONE3000Processor::captureChainSnapshot(bool includeModelData) c
   }
   if (const auto stored = serializeScenes(); stored.isValid())
     snapshot.appendChild(stored, nullptr);
+  if (const auto stored = serializeMacros(); stored.isValid())
+    snapshot.appendChild(stored, nullptr);
 
   return snapshot;
 }
@@ -275,6 +277,7 @@ TONE3000Processor::Lane TONE3000Processor::restoreChainSnapshot(const juce::Valu
   }
   for (const ChainSide side : kChainSides)
     reconcileChainFromTree(snapshot.getChildWithName(chainSideTreeName(side)), lane(side), live);
+  restoreMacros(snapshot.getChildWithName("Macros"));
   restoreScenes(snapshot.getChildWithName("Scenes"));
   // Whatever is still parked was removed by this restore; the caller
   // destroys those after releasing chainMutex (engine teardown is heavy).
@@ -327,6 +330,7 @@ bool TONE3000Processor::undoChain() {
   // any structural edit. Constructed before the lock: the audio thread
   // needs chainMutex to run the fade down.
   ChainEditFade editFade(*this);
+  const ControlHold hold(*this);
 
   Lane retired;  // destroyed after the lock; see restoreChainSnapshot
   {
@@ -356,6 +360,7 @@ bool TONE3000Processor::redoChain() {
 
   // See undoChain: mute-splice the restore.
   ChainEditFade editFade(*this);
+  const ControlHold hold(*this);
 
   Lane retired;  // destroyed after the lock; see restoreChainSnapshot
   {

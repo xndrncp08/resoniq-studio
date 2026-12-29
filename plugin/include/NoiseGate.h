@@ -76,6 +76,7 @@ public:
     detectorRiseCoeff = onePoleCoeff(kDetectorRiseMs);
     detectorFallCoeff = onePoleCoeff(kDetectorFallMs);
     attackCoeff = onePoleCoeff(kAttackMs);
+    switchOffCoeff = onePoleCoeff(kSwitchOffMs);
     applyThreshold();
     applyRelease();
     applyHold();
@@ -97,13 +98,29 @@ public:
     reset();
   }
 
-  /** Clears all envelope/filter/gain state (gate starts closed). Also call on
-      the enabled->disabled->enabled transition so a stale envelope never
-      decides the first block. */
+  /** Clears all envelope/filter/gain state (gate starts closed). */
   void reset() {
     for (auto& channel : channels)
       channel = {};
   }
+
+  /** Audio thread, once per block. Switching mid-note is not to click: a gate
+      switched on starts open, with a clean detector, and closes by its own
+      rules; one switched off opens gently and then isRunning() no more. */
+  void setEnabled(bool shouldBeEnabled) {
+    if (enabled == shouldBeEnabled)
+      return;
+    enabled = shouldBeEnabled;
+    for (auto& channel : channels) {
+      const float gain = running ? channel.gain : 1.0f;
+      if (enabled)
+        channel = {};
+      channel.gain = gain;
+      channel.state = State::open;
+    }
+    running = true;
+  }
+  bool isRunning() const { return running; }
 
   /** Audio thread, once per block. Each field early-outs when unchanged, so
       the transcendentals only run on actual knob moves. */
@@ -130,6 +147,19 @@ public:
   void process(juce::AudioBuffer<float>& buffer) {
     const int numChannels = juce::jmin(buffer.getNumChannels(), kMaxChannels);
     const int numSamples = buffer.getNumSamples();
+    if (!enabled) {
+      running = false;
+      for (int ch = 0; ch < numChannels; ++ch) {
+        auto& c = channels[static_cast<size_t>(ch)];
+        auto* samples = buffer.getWritePointer(ch);
+        for (int i = 0; i < numSamples; ++i) {
+          c.gain += switchOffCoeff * (1.0f - c.gain);
+          samples[i] *= c.gain;
+        }
+        running = running || c.gain < 0.9999f;
+      }
+      return;
+    }
     for (int ch = 0; ch < numChannels; ++ch)
       processChannel(channels[static_cast<size_t>(ch)], buffer.getWritePointer(ch), numSamples);
   }
@@ -141,6 +171,7 @@ private:
   static constexpr float kDetectorRiseMs = 0.2f;
   static constexpr float kDetectorFallMs = 25.0f;
   static constexpr float kAttackMs = 0.2f;
+  static constexpr float kSwitchOffMs = 5.0f;
   static constexpr float kHysteresisDb = 5.0f;
 
   // The open threshold is the knob value; the close threshold sits
@@ -231,7 +262,9 @@ private:
   // Detector/gain coefficients (recomputed in prepare() and, per field, on
   // setParams() changes).
   float detectorRiseCoeff = 1.0f, detectorFallCoeff = 0.01f;
-  float attackCoeff = 1.0f, releaseCoeff = 0.01f;
+  float attackCoeff = 1.0f, releaseCoeff = 0.01f, switchOffCoeff = 0.01f;
+  bool enabled = true;
+  bool running = true;  // gating, or still on its way to unity
   int holdSamples = 0;
   float floorGain = 1.0e-4f;
   float svfK = 1.0f, svfA1 = 1.0f, svfA2 = 0.0f, svfA3 = 0.0f;

@@ -172,6 +172,14 @@ ChainItem parseItem(const juce::var& v) {
   item.inputLevelDbu = optNum(v, "inputLevelDbu");
   item.outputLevelDbu = optNum(v, "outputLevelDbu");
   item.params = parseParams(v["params"]);
+  if (const auto kind = fxKindFromId(str(v["fx"], "kind"))) {
+    FxControls fx{&fxSpec(*kind), fxSpec(*kind).defaults()};
+    for (int i = 0; i < fx.spec->numParams; ++i) {
+      auto& value = fx.values[static_cast<size_t>(i)];
+      value = fx.spec->sanitize(i, static_cast<float>(num(v["fx"]["values"], fx.spec->params[static_cast<size_t>(i)].id, value)));
+    }
+    item.fx = fx;
+  }
   return item;
 }
 
@@ -191,6 +199,10 @@ ChainState ChainState::parse(const juce::var& v) {
   s.auditionBlockId = str(v, "auditionBlockId").toStdString();
   if (v["preset"].isObject())
     s.preset = ActivePreset{str(v["preset"], "id"), str(v["preset"], "name")};
+  s.activeSnapshot = juce::jlimit(0, kNumSnapshots - 1, integer(v["scenes"], "active"));
+  if (const auto* names = v["scenes"]["names"].getArray())
+    for (int i = 0; i < juce::jmin(kNumSnapshots, names->size()); ++i)
+      s.snapshotNames[static_cast<size_t>(i)] = (*names)[i].toString();
   s.stereoEnabled = boolean(v, "stereoEnabled");
   s.activeSide = chainSideFromString(str(v, "activeSide", "left"));
   s.stereoInput = boolean(v, "stereoInput");
@@ -291,6 +303,7 @@ MeterLevels MeterLevels::parse(const juce::var& v) {
               static_cast<float>(num(prop.value, "out", -60))};
       b.outLR[0] = b.outLR[1] = b.out;  // a payload without the pair
       pair(prop.value, "outLR", b.outLR);
+      b.reduction = static_cast<float>(num(prop.value, "reduction", 0));
       m.blocks.push_back(std::move(b));
     }
   }

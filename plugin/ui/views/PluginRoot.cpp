@@ -36,9 +36,7 @@ PluginRoot::PluginRoot(Services& services)
   setDescription("With a control focused, period and comma move to the next and previous group of controls.");
 
   header_.onToggleTuner = [this](bool show) { setTunerShown(show); };
-  header_.onStereoToggle = [this](bool stereo) {
-    closeTunerThen([&] { services_.chain.setStereoMode(stereo); });
-  };
+  header_.views().onSelect = [this](StudioView view) { showView(view); };
   header_.onUndo = [this] { closeTunerThen([&] { services_.chain.undo(); }); };
   header_.onRedo = [this] { closeTunerThen([&] { services_.chain.redo(); }); };
   header_.presetBar().beforeSave = [this] { closeTunerThen({}); };
@@ -481,7 +479,7 @@ SettingsScreen* PluginRoot::settingsInFront() const {
 DragScroller* PluginRoot::frontScroller() {
   if (frontModal() != nullptr) return nullptr;  // behind a scrim: nothing moves
   if (settings_ != nullptr) return &settings_->scroller();
-  if (tunerShown() || signInShown()) return nullptr;  // neither screen scrolls
+  if (stage_ != nullptr || tunerShown() || signInShown()) return nullptr;  // none of them scrolls
   if (browserShown()) return &browser_->scroller();
   return &main_.chainScreen().scroller();
 }
@@ -536,6 +534,10 @@ bool PluginRoot::keyPressed(const juce::KeyPress& key) {
 bool PluginRoot::closeFrontScreen() {
   if (settings_ != nullptr) {
     closeSettings();  // returns focus to settingsOpener_
+    return true;
+  }
+  if (stage_ != nullptr) {
+    showView(StudioView::rig);
     return true;
   }
   if (tunerShown()) {
@@ -603,8 +605,35 @@ void PluginRoot::setTunerShown(bool shown) {
   else header_.focusTunerButton();
 }
 
-// The MIDI-mapped tuner control.
+void PluginRoot::showView(StudioView view) {
+  if (view == this->view()) return;
+  if (view == StudioView::stage) {
+    showChainThen({});
+    stage_ = std::make_unique<StageView>(services_);
+    stage_->onExit = [this] {
+      // From the button inside the view: once its click has unwound.
+      juce::MessageManager::callAsync([self = juce::Component::SafePointer<PluginRoot>(this)] {
+        if (self != nullptr) self->showView(StudioView::rig);
+      });
+    };
+    stage_->onStep = [this](int direction) { header_.presetBar().step(direction); };
+    addAndMakeVisible(*stage_);
+    stage_->toBehind(&overlay_);
+    services_.hints.setHover({});
+  } else {
+    stage_.reset();
+  }
+  header_.views().setView(view);
+  syncTakeovers();
+  resized();
+  // A page-turner pedal types arrows, so on its own the app takes the keys
+  // for Stage; in a host they stay the host's until a control has focus.
+  if (stage_ != nullptr && services_.chain.state().standalone) stage_->grabKeyboardFocus();
+}
+
+// The MIDI-mapped tuner control. Stage's own tuner is always on.
 void PluginRoot::tunerToggleRequested() {
+  if (stage_ != nullptr) return;
   // Settings covers the whole window: close it so the tuner shows.
   if (!tunerShown()) closeSettings();
   setTunerShown(!tunerShown());
@@ -656,8 +685,10 @@ void PluginRoot::setBrowserShown(bool shown) {
 void PluginRoot::syncTakeovers() {
   const bool tuner = tunerShown(), browser = browserShown(), signIn = signInShown();
   const bool column = browser || signIn;  // something covers the whole column
-  main_.setVisible(!tuner && !column);
-  faceplate_.setVisible(tuner || !column);
+  const bool stage = stage_ != nullptr;
+  header_.setVisible(!stage);
+  main_.setVisible(!stage && !tuner && !column);
+  faceplate_.setVisible(!stage && (tuner || !column));
   if (browser_) browser_->setVisible(!tuner && !signIn);
   if (signIn_) signIn_->setVisible(!tuner);
 }
@@ -735,6 +766,7 @@ void PluginRoot::resized() {
   const int hintH = hintsVisible_ ? design::kHintHeight : 0;
   const int coreH = design::kHeight + stretch_;
   auto column = juce::Rectangle<int>(0, slotH, design::kWidth, coreH + hintH);
+  if (stage_) stage_->setBounds(column);
   if (hintsVisible_) hintBar_.setBounds(column.removeFromBottom(hintH));
   header_.setBounds(column.removeFromTop(PluginHeader::kHeight));
   if (browser_) browser_->setBounds(column);  // the rest, faceplate included

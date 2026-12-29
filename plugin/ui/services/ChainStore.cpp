@@ -94,6 +94,18 @@ bool ChainStore::swapTone(const std::string& blockId, const juce::String& toneJs
   return run([&] { return backend_.swapTone(blockId, toneJson); });
 }
 
+std::string ChainStore::addPedal(const juce::String& kind, const std::string& targetInsertId) {
+  return run([&] { return backend_.addFxBlock(kind, targetInsertId); });
+}
+
+bool ChainStore::selectSnapshot(int index) {
+  return run([&] { return backend_.selectSnapshot(index); });
+}
+
+bool ChainStore::renameSnapshot(int index, const juce::String& name) {
+  return run([&] { return backend_.renameSnapshot(index, name); });
+}
+
 bool ChainStore::beginAudition(const juce::String& toneJson, const std::string& targetId) {
   return run([&] { return backend_.beginAudition(toneJson, targetId); });
 }
@@ -214,6 +226,10 @@ bool ChainStore::clearMerge() {
 
 void ChainStore::setBlockParam(const std::string& blockId, const juce::String& param, double value) {
   backend_.setBlockParam(blockId, param, value);
+}
+
+void ChainStore::setPedalParam(const std::string& blockId, const juce::String& param, double value) {
+  backend_.setBlockFxParam(blockId, param, value);
 }
 
 void ChainStore::setBlockEqBand(const std::string& blockId, int bandIndex, const EqBand& band) {

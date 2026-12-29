@@ -50,6 +50,13 @@ public:
   virtual juce::var loadLocalToneUrls(const juce::Array<juce::URL>& sources,
                                       const std::string& targetInsertId) = 0;
   virtual bool swapTone(const std::string& blockId, const juce::String& toneJson) = 0;
+  // A pedal by its FxSpec id, at an insert slot or at the end of the chain.
+  // Returns the new block id, "" on failure.
+  virtual std::string addFxBlock(const juce::String& kind, const std::string& targetInsertId) = 0;
+  // One of a pedal's controls, in its own unit.
+  virtual bool setBlockFxParam(const std::string& blockId, const juce::String& param, double value) = 0;
+  virtual bool selectSnapshot(int index) = 0;
+  virtual bool renameSnapshot(int index, const juce::String& name) = 0;
   // Audition (see ToneAudition): play a tone at `targetId` (an insert slot
   // or a tone block) without making it part of the chain, then keep it or
   // put the chain back. Each says whether it applied.

@@ -23,8 +23,4 @@ juce::Image cover(const juce::Image& image, int w, int h, float scale);
 // Draws a bitmap rasterised at `pixelScale` back into its logical `bounds`.
 void draw(juce::Graphics& g, const juce::Image& bitmap, juce::Rectangle<int> bounds);
 
-// Overwrites `dst` with `src`'s pixels (same size and format) without
-// allocating: the way to refresh a reused composite buffer.
-void copyPixels(juce::Image& dst, const juce::Image& src);
-
 }  // namespace t3k::ui::bitmap

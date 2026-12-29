@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 
 namespace t3k::ui::bitmap {
 
@@ -42,14 +41,6 @@ void draw(juce::Graphics& g, const juce::Image& bitmap, juce::Rectangle<int> bou
   g.drawImageTransformed(bitmap, juce::AffineTransform::scale(bounds.getWidth() / static_cast<float>(bitmap.getWidth()),
                                                              bounds.getHeight() / static_cast<float>(bitmap.getHeight()))
                                      .translated(bounds.getPosition().toFloat()));
-}
-
-void copyPixels(juce::Image& dst, const juce::Image& src) {
-  jassert(dst.getBounds() == src.getBounds() && dst.getFormat() == src.getFormat());
-  const juce::Image::BitmapData from(src, juce::Image::BitmapData::readOnly);
-  juce::Image::BitmapData to(dst, juce::Image::BitmapData::writeOnly);
-  const auto rowBytes = static_cast<size_t>(from.width) * static_cast<size_t>(from.pixelStride);
-  for (int y = 0; y < from.height; ++y) std::memcpy(to.getLinePointer(y), from.getLinePointer(y), rowBytes);
 }
 
 }  // namespace t3k::ui::bitmap

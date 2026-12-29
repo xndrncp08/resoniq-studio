@@ -129,8 +129,7 @@ struct HtmlTests : juce::UnitTest {
   }
 };
 
-// The body typeface resolves on this machine (Arial, or the embedded Arimo
-// where Arial is missing) and its metrics are numbers. A Font with no
+// The body typeface resolves and its metrics are numbers. A Font with no
 // typeface has height 0 and NaN ascent/descent; text laid out from those
 // lands at NaN positions and the software renderer writes out of bounds.
 struct FontTests : juce::UnitTest {
@@ -698,7 +697,7 @@ struct LoopbackServerTests : juce::UnitTest {
       juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
     fetcher.join();
     expectEquals(status.load(), 200);
-    expect(page.contains("signed in.") && page.contains("return to the TONE3000 Plugin"));
+    expect(page.contains("signed in.") && page.contains("return to Resoniq Studio"));
     expectEquals(query, juce::String("code=abc&state=xyz"));
 
     beginTest("one redirect per flow: the listener is gone afterwards");
@@ -2864,11 +2863,11 @@ struct GroupNavigationTests : juce::UnitTest {
       expect(visited.contains(name), juce::String("visits ") + name + ": " + visited.joinIntoString(", "));
     expect(visited.indexOf("Toolbar") < visited.indexOf("Input"));
     expect(visited.indexOf("Input") < visited.indexOf("Output"));
-    expectEquals(groupOfFocus(root), juce::String("Presets"), "wraps to the first group");
+    expectEquals(groupOfFocus(root), juce::String("Presets"), "wraps round to where it began");
+    expect(press(live, ','));
+    expectEquals(groupOfFocus(root), juce::String("Views"), "the first group");
     expect(press(live, ','));
     expectEquals(groupOfFocus(root), juce::String("Output"), ", from the first group wraps to the last");
-    expect(press(live, ','));
-    expectEquals(groupOfFocus(root), visited[visited.size() - 2]);
 
     beginTest("Shift and Ctrl leave the keys to the host");
     {
@@ -5558,10 +5557,11 @@ struct WindowFitTests : juce::UnitTest {
       expectEquals(hintsInRoot.getBottom(), root.getHeight());
       expectEquals(chain->getHeight(), design::kColumnHeight + kStretch);
 
-      beginTest("the gallery keeps its title in place and centres the lanes in the room");
+      beginTest("the gallery keeps its strip in place and centres the lanes in the room");
       const auto scroller = chain->scroller().getBounds();
-      expectEquals(scroller.getY(), ChainView::kPadY);  // the title's row stays under the header
-      expectEquals(scroller.getHeight(), design::kColumnHeight + kStretch - 2 * ChainView::kPadY);
+      constexpr int kLanesTop = ChainView::kPadY + RigStrip::kHeight;
+      expectEquals(scroller.getY(), kLanesTop);  // the strip stays under the header
+      expectEquals(scroller.getHeight(), design::kColumnHeight + kStretch - kLanesTop - ChainView::kPadY);
       // The chain's own lane (the shared lanes are hidden on an unrouted rig).
       auto* lane = dynamic_cast<GalleryLane*>(drive::find(root, [](juce::Component& c) {
         auto* l = dynamic_cast<GalleryLane*>(&c);
@@ -5571,7 +5571,7 @@ struct WindowFitTests : juce::UnitTest {
       if (lane == nullptr) return;
       const auto laneInChain = chain->getLocalArea(lane, lane->getLocalBounds());
       // Within a pixel of centre (integer halves on both sides).
-      expectWithinAbsoluteError(laneInChain.getCentreY(), chain->getHeight() / 2, 1);
+      expectWithinAbsoluteError(laneInChain.getCentreY(), scroller.getCentreY(), 1);
     }
 
     beginTest("without stretch nothing moves");
@@ -5586,7 +5586,7 @@ struct WindowFitTests : juce::UnitTest {
       expect(chain != nullptr);
       if (chain == nullptr) return;
       expectEquals(chain->getHeight(), design::kColumnHeight);
-      expectEquals(chain->scroller().getY(), ChainView::kPadY);
+      expectEquals(chain->scroller().getY(), ChainView::kPadY + RigStrip::kHeight);
     }
 
     beginTest("the block detail keeps its back link in place and centres the card below it");

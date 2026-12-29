@@ -72,7 +72,7 @@ private:
   bool focused_ = false;
   float radius_ = 10.0f;
   int padV_ = 9, padL_ = 12, padR_ = 12;
-  juce::Colour background_{0xff1c1c1e};
+  juce::Colour background_{0xff201e1b};
   std::optional<juce::Colour> border_;
   struct LeadingIcon {
     Icon icon;

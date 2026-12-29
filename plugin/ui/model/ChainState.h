@@ -4,10 +4,13 @@
 
 #include <juce_core/juce_core.h>
 
+#include <array>
 #include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "../../include/FxEngine.h"
 
 namespace t3k::ui {
 
@@ -132,7 +135,15 @@ struct ToneSummary {
   // catalog, or local files shown as the tone they match (ToneIdentity gives
   // them its id). `local` says where the models come from; this says what
   // the tone is.
-  bool inCatalog() const { return !local || id != 0; }
+  // Studio's own pedals have ids too, but no page.
+  bool inCatalog() const { return format != "fx" && (!local || id != 0); }
+};
+
+// A pedal's controls. `spec` names them and gives their ranges; the values are
+// in the units it states.
+struct FxControls {
+  const FxSpec* spec = nullptr;
+  FxValues values{};
 };
 
 struct ChainItem {
@@ -150,7 +161,9 @@ struct ChainItem {
   std::optional<double> inputLevelDbu;
   std::optional<double> outputLevelDbu;
   BlockParams params;
+  std::optional<FxControls> fx;  // set for pedals only
 
+  // Any block that makes sound: a capture, an IR or a pedal.
   bool isTone() const { return !isInsert; }
 };
 
@@ -171,6 +184,8 @@ struct ActivePreset {
 // signal at the merge (an amp in the tail, or a mono rig) instead of being
 // placed on a stereo bus by the pans.
 struct ChainBranch {};
+// Snapshots: settings of the same rig a preset holds ("scenes" in the engine).
+inline constexpr int kNumSnapshots = 4;
 struct ChainMerge {
   bool mono = false;
 };
@@ -185,6 +200,8 @@ struct ChainState {
   // like any other, but not part of the chain until it is kept.
   std::string auditionBlockId;
   std::optional<ActivePreset> preset;
+  int activeSnapshot = 0;
+  std::array<juce::String, kNumSnapshots> snapshotNames;  // empty until named
   bool stereoEnabled = false;
   ChainSide activeSide = ChainSide::left;
   bool stereoInput = false;
@@ -261,6 +278,7 @@ struct MeterLevels {
     std::string id;
     float in = -60, out = -60;
     float outLR[2] = {-60, -60};  // `out` per channel
+    float reduction = 0;          // compressors: gain reduction in dB
   };
   std::vector<Block> blocks;
   float cpu = 0;

@@ -49,8 +49,9 @@ public:
   //  panRight: mirrored half track, 0.5..1 = noon..hard right.
   enum class Variant { full, bipolar, panLeft, panRight };
   // Visual tone: primary = a section's headline knob, secondary = its
-  // darker, smaller companion trims.
-  enum class Thumb { primary, secondary };
+  // darker, smaller companion trims. pedal = a knob on a rendered enclosure,
+  // whose label is printed there: only the readout is drawn, over that label.
+  enum class Thumb { primary, secondary, pedal };
 
   struct Options {
     juce::String label;
@@ -85,6 +86,8 @@ public:
   ~Knob() override;
 
   int knobSize() const { return options_.size; }
+  // For a knob whose size follows its owner's layout.
+  void setFaceSize(int size) { options_.size = size; repaint(); }
   // The knob face's bounds within this component.
   juce::Rectangle<int> faceBounds() const;
 
@@ -106,6 +109,7 @@ public:
 
   void paint(juce::Graphics& g) override;
   void resized() override;
+  bool hitTest(int x, int y) override;
   void parentHierarchyChanged() override;
   void mouseDown(const juce::MouseEvent& e) override;
   void mouseDrag(const juce::MouseEvent& e) override;

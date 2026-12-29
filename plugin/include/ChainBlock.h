@@ -2,12 +2,14 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
+#include "BlockControls.h"
 #include "BlockEq.h"
 #include "BlockSpectrum.h"
 #include "CabBlend.h"
@@ -394,6 +396,14 @@ struct ChainBlock {
   juce::LinearSmoothedValue<float> outputGainSmoother;
   float mixNormalized{1.0f};  // 0 = dry, 1 = wet
   juce::LinearSmoothedValue<float> mixSmoother;
+
+  // Switches a macro or a morph has thrown that would click if they flipped
+  // under a sounding block (an EQ position, a ping-pong). swapWetMuteGain
+  // mutes the wet term while any wait; applyLiveControls flips them there.
+  // Guarded by chainMutex. Sized for every switch a block has.
+  std::array<std::pair<BlockControl, float>, 3 + BlockEq::kNumBands + kMaxFxParams>
+      pendingSwitches{};
+  int numPendingSwitches{0};
 
   // Per-block meter levels (dB, -60 floor). Written by the audio thread every
   // block, read by the UI via getMeterLevels(). Input is measured post

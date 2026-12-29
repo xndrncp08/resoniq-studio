@@ -37,7 +37,7 @@ public:
   static constexpr int kMaxThreadedBlock = kIrTailSplit / 2;
 
   explicit IrTail(std::unique_ptr<juce::dsp::Convolution> tailConvolver)
-      : juce::Thread("TONE3000 IR Tail"), convolver(std::move(tailConvolver)) {
+      : juce::Thread("Resoniq IR Tail"), convolver(std::move(tailConvolver)) {
     output.clear();
     if (!startRealtimeThread(RealtimeOptions{}.withPriority(5).withMaximumProcessingTimeMs(10.0)))
       startThread(Priority::high);

@@ -11,7 +11,7 @@ namespace t3k::ui {
 
 namespace {
 // zinc-400 (the web ToneCard badge colour), not a theme grey.
-const juce::Colour kChipBg{0xffa1a1aa};
+const juce::Colour kChipBg{0xffa89f94};
 // 12px mono line box (Roboto Mono's normal line-height ≈ 1.32) + 1px pads.
 constexpr int kChipHeight = 18;
 }  // namespace

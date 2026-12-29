@@ -9,7 +9,7 @@ namespace t3k::ui {
 enum class AlertVariant { error, warn, info };
 
 inline juce::Colour alertColour(AlertVariant v) {
-  return v == AlertVariant::error ? theme::kBrandRed : theme::kBrandYellow;
+  return v == AlertVariant::error ? theme::kAlert : theme::kAmber;
 }
 
 }  // namespace t3k::ui

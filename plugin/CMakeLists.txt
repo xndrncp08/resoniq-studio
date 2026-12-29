@@ -370,6 +370,7 @@ target_sources(${PROJECT_NAME}
         include/AppData.h
         src/AppData.cpp
         include/BlockEq.h
+        include/GlidingBiquad.h
         src/BlockEq.cpp
         include/BlockSpectrum.h
         src/BlockSpectrum.cpp
@@ -405,6 +406,12 @@ target_sources(${PROJECT_NAME}
         src/ProcessorPresets.cpp
         src/ProcessorScenes.cpp
         src/ProcessorSplit.cpp
+        src/BlockControls.cpp
+        src/ProcessorMacros.cpp
+        src/ProcessorGenetics.cpp
+        src/ProcessorMorph.cpp
+        include/RigGenetics.h
+        src/RigGenetics.cpp
         src/ProcessorState.cpp
         src/ProcessorModelLoader.cpp
         include/ChainDomain.h
@@ -556,12 +563,11 @@ set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:N
 
 # No browser engine anywhere in the plugin: the UI is drawn by JUCE, so
 # juce_gui_extra's WebBrowserComponent (and its WebKitGTK / WebView2 runtime
-# dependencies) stays out of the build. Likewise the vendored libwebp
-# (JUCE 9.0.3+): nothing here reads or writes WebP.
+# dependencies) stays out of the build. WebP is on for the rendered equipment.
 target_compile_definitions(${PROJECT_NAME}
     PUBLIC
         JUCE_WEB_BROWSER=0
-        JUCE_USE_WEBP=0
+        JUCE_USE_WEBP=1
         JUCE_VST3_CAN_REPLACE_VST2=0
 )
 

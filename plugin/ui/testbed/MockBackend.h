@@ -79,7 +79,12 @@ public:
   void persistParamAsMachineDefault(const juce::String& id) override { machineDefaults_.push_back(id); }
   const std::vector<juce::String>& machineDefaults() const { return machineDefaults_; }
 
-  bool setBlockParam(const std::string&, const juce::String&, double) override { return true; }
+  // Bypass is stored and published, as the processor does; knob values are not.
+  bool setBlockParam(const std::string& blockId, const juce::String& param, double value) override;
+  std::string addFxBlock(const juce::String& kind, const std::string& targetInsertId) override;
+  bool setBlockFxParam(const std::string& blockId, const juce::String& param, double value) override;
+  bool selectSnapshot(int index) override;
+  bool renameSnapshot(int index, const juce::String& name) override;
   bool setBlockSlimSize(const std::string& blockId, double slimSize) override;
   bool setBlockIrStereo(const std::string& blockId, bool stereo) override;
   bool setBlockEqBand(const std::string&, int, const juce::var&) override { return true; }
@@ -157,6 +162,7 @@ public:
 private:
   static juce::var okResult();
   void bumpChain();
+  juce::DynamicObject& snapshots();
   void notifyMidiMapChanged();
   // Set or clear the "branch" / "merge" routing.
   bool setRouting(const juce::String& routing, const juce::String& side, const std::string& after);

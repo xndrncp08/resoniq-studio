@@ -24,6 +24,7 @@
 #include "StereoPanRail.h"
 #include "services/ChainStore.h"
 #include "services/Services.h"
+#include "RigStrip.h"
 #include "widgets/DragScroller.h"
 #include "widgets/AccessibleGroup.h"
 
@@ -32,8 +33,7 @@ namespace t3k::ui {
 class ChainView : public juce::Component, public TileDragHost, private ChainStore::Listener {
 public:
   std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override { return a11y::ignoredHandler(*this); }
-  // Shared 24px under the header and above the faceplate (Plugin.tsx).
-  static constexpr int kPadY = 24;
+  static constexpr int kPadY = 12;
   static constexpr int kPadX = 24;
 
   explicit ChainView(Services& services);
@@ -53,7 +53,6 @@ public:
   // The lane: the main screen's scroller.
   DragScroller& scroller() { return *scroller_; }
 
-  void paint(juce::Graphics& g) override;
   void paintOverChildren(juce::Graphics& g) override;
   void resized() override;
   bool keyPressed(const juce::KeyPress& key) override;
@@ -121,6 +120,7 @@ private:
   void saveScroll();
 
   Services& services_;
+  RigStrip strip_;
   Lanes native_, lanes_;
   bool dragging_ = false;
   std::string activeId_;
