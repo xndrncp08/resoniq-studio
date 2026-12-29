@@ -56,6 +56,9 @@ const std::vector<juce::String>& TONE3000Processor::presetParameterIds() {
       "alignDiffuseEnabled",
       "chainPanLeft",   "chainPanRight",    "chainPanLinked",
       "chainInvertLeft", "chainInvertRight",
+      "macro1", "macro2", "macro3", "macro4",
+      "macro5", "macro6", "macro7", "macro8",
+      "morph",
   };
   return ids;
 }
@@ -325,6 +328,7 @@ void TONE3000Processor::applyPreset(const juce::String& presetId, const juce::Va
   // The whole chain is replaced and the faceplate parameters jump with it,
   // so the output is muted across the splice.
   ChainEditFade editFade(*this, kSwitchFadeSeconds);
+  const ControlHold hold(*this);
 
   Lane retired;  // destroyed after the lock; see restoreChainSnapshot
   {
@@ -438,7 +442,7 @@ void TONE3000Processor::presetsImported() {
 }
 
 bool TONE3000Processor::isChainAtDefault() const {
-  if (activePresetId.isNotEmpty() || stereoEnabled.load() || isSpreadPre())
+  if (activePresetId.isNotEmpty() || stereoEnabled.load() || isSpreadPre() || macrosInUse())
     return false;
   for (const auto& l : lanes)
     for (const auto& b : l)
@@ -465,6 +469,7 @@ bool TONE3000Processor::resetToDefault() {
 
   // The whole chain is replaced, so mute-splice the swap like a preset load.
   ChainEditFade editFade(*this);
+  const ControlHold hold(*this);
 
   Lane retired;  // destroyed after the lock; see restoreChainSnapshot
   {

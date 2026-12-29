@@ -1,4 +1,5 @@
 #include "BlockEq.h"
+#include <algorithm>
 #include <cmath>
 
 std::array<BlockEq::Band, BlockEq::kNumBands> BlockEq::defaultBands() {
@@ -20,17 +21,11 @@ BlockEq::BandType BlockEq::coerceTypeForBand(int index, BandType type) {
   return BandType::Bell;
 }
 
-BlockEq::BlockEq() : bands(defaultBands()) {
-  updateActivity();
-}
+BlockEq::BlockEq() : bands(defaultBands()) {}
 
 void BlockEq::prepare(double newSampleRate) {
   sampleRate = newSampleRate > 0.0 ? newSampleRate : 48000.0;
-  for (int i = 0; i < kNumBands; ++i) {
-    updateBand(i);
-    filters[static_cast<size_t>(i)].resetState();
-  }
-  updateActivity();
+  updateFilters(false);
 }
 
 bool BlockEq::setBand(int index, const Band& band) {
@@ -39,15 +34,7 @@ bool BlockEq::setBand(int index, const Band& band) {
   Band clamped = clampBand(band);
   clamped.type = coerceTypeForBand(index, clamped.type);
   bands[static_cast<size_t>(index)] = clamped;
-  updateBand(index);
-
-  const bool wasActive = anyBandActive;
-  updateActivity();
-  // Coming back from the flat-skip path: filter state is stale, clear it so
-  // the first processed block doesn't ring with old history.
-  if (!wasActive && anyBandActive)
-    for (auto& f : filters)
-      f.resetState();
+  updateFilter(static_cast<size_t>(index), true);
   return true;
 }
 
@@ -65,21 +52,13 @@ bool BlockEq::setBandFromVar(int index, const juce::var& bandVar) {
 void BlockEq::resetToDefault() {
   bands = defaultBands();
   enabled = true;
-  pre = false;
-  for (int i = 0; i < kNumBands; ++i) {
-    updateBand(i);
-    filters[static_cast<size_t>(i)].resetState();
-  }
-  updateActivity();
+  setPre(false);
+  updateFilters(true);
 }
 
 void BlockEq::setEnabled(bool shouldBeEnabled) {
-  // Re-engaging after a bypass: filter state is stale, clear it so the first
-  // processed block doesn't ring with old history.
-  if (!enabled && shouldBeEnabled)
-    for (auto& f : filters)
-      f.resetState();
   enabled = shouldBeEnabled;
+  updateFilters(true);
 }
 
 void BlockEq::setPre(bool shouldBePre) {
@@ -94,16 +73,14 @@ void BlockEq::setPre(bool shouldBePre) {
 void BlockEq::process(juce::AudioBuffer<float>& buffer) {
   const int numSamples = buffer.getNumSamples();
   const int numChannels = juce::jmin(buffer.getNumChannels(), 2);
+  auto* const* channels = buffer.getArrayOfWritePointers();
 
-  for (int b = 0; b < kNumBands; ++b) {
-    if (!bandActive[static_cast<size_t>(b)])
+  running = false;
+  for (auto& filter : filters) {
+    if (filter.isIdle())
       continue;
-    auto& filter = filters[static_cast<size_t>(b)];
-    for (int ch = 0; ch < numChannels; ++ch) {
-      auto* data = buffer.getWritePointer(ch);
-      for (int i = 0; i < numSamples; ++i)
-        data[i] = filter.processSample(data[i], ch);
-    }
+    filter.process(channels, numChannels, numSamples, sampleRate);
+    running = running || !filter.isIdle();
   }
 }
 
@@ -130,11 +107,7 @@ BlockEq::Band BlockEq::clampBand(Band band) {
 
 // RBJ Audio EQ Cookbook coefficients, A = 10^(dB/40). Keep in exact sync with
 // the editor's mirror in plugin/ui/core/EqMath.cpp.
-void BlockEq::updateBand(int index) {
-  const Band& band = bands[static_cast<size_t>(index)];
-  Biquad& f = filters[static_cast<size_t>(index)];
-  bandActive[static_cast<size_t>(index)] = isBandActive(band);
-
+GlidingBiquad::Coefficients BlockEq::design(const Band& band) const {
   const double freq = juce::jlimit(static_cast<double>(kMinFreqHz),
                                    juce::jmin(static_cast<double>(kMaxFreqHz), sampleRate * 0.49),
                                    static_cast<double>(band.freqHz));
@@ -191,17 +164,26 @@ void BlockEq::updateBand(int index) {
   }
 
   const double norm = 1.0 / a0;
-  f.b0 = static_cast<float>(b0 * norm);
-  f.b1 = static_cast<float>(b1 * norm);
-  f.b2 = static_cast<float>(b2 * norm);
-  f.a1 = static_cast<float>(a1 * norm);
-  f.a2 = static_cast<float>(a2 * norm);
+  const GlidingBiquad::Coefficients filter{
+      static_cast<float>(b0 * norm), static_cast<float>(b1 * norm), static_cast<float>(b2 * norm),
+      static_cast<float>(a1 * norm), static_cast<float>(a2 * norm)};
+  return enabled && isBandActive(band) ? filter : GlidingBiquad::bypassed(filter);
 }
 
-void BlockEq::updateActivity() {
-  anyBandActive = false;
-  for (bool active : bandActive)
-    anyBandActive = anyBandActive || active;
+void BlockEq::updateFilter(size_t index, bool glide) {
+  GlidingBiquad& f = filters[index];
+  const auto wanted = design(bands[index]);
+  if (glide)
+    f.glideTo(wanted);
+  else
+    f.snapTo(wanted);
+  running = std::any_of(filters.begin(), filters.end(),
+                        [](const GlidingBiquad& each) { return !each.isIdle(); });
+}
+
+void BlockEq::updateFilters(bool glide) {
+  for (size_t i = 0; i < filters.size(); ++i)
+    updateFilter(i, glide);
 }
 
 juce::var BlockEq::toVar() const {
@@ -237,7 +219,6 @@ juce::ValueTree BlockEq::toValueTree() const {
 }
 
 void BlockEq::restoreFromValueTree(const juce::ValueTree& tree, bool sounding) {
-  const bool wasRunning = isActive();
   const bool wasPre = pre;
   bands = defaultBands();
   enabled = true;
@@ -257,13 +238,7 @@ void BlockEq::restoreFromValueTree(const juce::ValueTree& tree, bool sounding) {
       bands[static_cast<size_t>(i)] = clampBand(band);
     }
   }
-  const bool keepHistory = sounding && wasRunning && wasPre == pre;
-  for (int i = 0; i < kNumBands; ++i) {
-    updateBand(i);
-    if (!keepHistory)
-      filters[static_cast<size_t>(i)].resetState();
-  }
-  updateActivity();
+  updateFilters(sounding && wasPre == pre);
 }
 
 juce::String BlockEq::bandTypeToString(BandType type) {

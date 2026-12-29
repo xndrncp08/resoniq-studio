@@ -535,6 +535,7 @@ std::string TONE3000Processor::duplicateChainBlock(const std::string& sourceBloc
   clone->applyDefaultMixOnLoad = false;  // the copied mix is a setting, not a default
 
   landToneBlock(std::move(clone), side, index);
+  copyMacroAssignments(sourceBlockId, newId);
   DBG("Duplicated block " << sourceBlockId << " -> " << newId << " (" << side << " @ " << index
                           << ")");
   return newId;
@@ -1276,6 +1277,10 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
   bool canPaste = false, atDefault = false, stereoIr = false;
   int sceneIndex = 0;
   std::array<juce::String, kNumScenes> sceneTitles;
+  std::array<Macro, kNumMacros> macroRows;
+  juce::Array<juce::var> lineages, variationRows;
+  int variationHeard = -1;
+  std::pair<int, int> morphEnds{-1, -1};
   std::string auditionBlockId;
   juce::String presetId, presetName, activeSide;
 
@@ -1395,6 +1400,16 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
     atDefault = isChainAtDefault();
     sceneIndex = activeScene;
     sceneTitles = sceneNames;
+    for (const auto& lineage : sceneLineage)
+      lineages.add(lineageVar(lineage));
+    for (const auto& variation : variations)
+      variationRows.add(lineageVar(variation.lineage));
+    variationHeard = auditioning;
+    macroRows = macros;
+    for (auto& macro : macroRows)
+      std::erase_if(macro.assignments, [this](const auto& a) { return !isLive(a); });
+    if (morph)
+      morphEnds = {morph->from, morph->to};
     presetId = activePresetId;
     presetName = activePresetName;
     if (merged)
@@ -1511,7 +1526,46 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
   juce::DynamicObject::Ptr sceneState = new juce::DynamicObject();
   sceneState->setProperty("active", sceneIndex);
   sceneState->setProperty("names", juce::Array<juce::var>(sceneTitles.begin(), kNumScenes));
+  // How a scene was bred, void for one that wasn't (see generateVariations).
+  sceneState->setProperty("lineage", lineages);
   state->setProperty("scenes", juce::var(sceneState.get()));
+  // Present while there are candidates to choose from.
+  if (!variationRows.isEmpty()) {
+    juce::DynamicObject::Ptr item = new juce::DynamicObject();
+    item->setProperty("items", variationRows);
+    item->setProperty("auditioning", variationHeard);
+    state->setProperty("variations", juce::var(item.get()));
+  }
+  // The macro knobs' names, positions and what each holds (see
+  // setMacroAssignment for the units).
+  juce::Array<juce::var> macroStates;
+  for (int i = 0; i < kNumMacros; ++i) {
+    const auto& macro = macroRows[static_cast<size_t>(i)];
+    juce::Array<juce::var> held;
+    for (const auto& a : macro.assignments) {
+      juce::DynamicObject::Ptr item = new juce::DynamicObject();
+      item->setProperty("blockId", juce::String(a.blockId));
+      item->setProperty("target", a.target);
+      item->setProperty("min", a.min);
+      item->setProperty("max", a.max);
+      item->setProperty("curve", controlCurveName(a.curve));
+      held.add(juce::var(item.get()));
+    }
+    juce::DynamicObject::Ptr item = new juce::DynamicObject();
+    item->setProperty("name", macro.name);
+    item->setProperty("value", macroParams[static_cast<size_t>(i)]->getValue());
+    item->setProperty("assignments", held);
+    macroStates.add(juce::var(item.get()));
+  }
+  state->setProperty("macros", macroStates);
+  // Present while a morph is on; its position is the "morph" parameter.
+  if (morphEnds.first >= 0) {
+    juce::DynamicObject::Ptr item = new juce::DynamicObject();
+    item->setProperty("from", morphEnds.first);
+    item->setProperty("to", morphEnds.second);
+    item->setProperty("position", morphParam->getValue());
+    state->setProperty("morph", juce::var(item.get()));
+  }
   state->setProperty("stereoEnabled", stereo);
   // The block playing an auditioned tone, while one is up (see
   // beginAudition): a tone block of the lanes below that is not part of the
@@ -1958,7 +2012,7 @@ bool TONE3000Processor::setBlockIrStereo(const std::string& blockId, bool stereo
   return true;
 }
 
-bool TONE3000Processor::toggleBlockPower(int position, bool rightLane) {
+bool TONE3000Processor::toggleBlockPower(int position, bool rightLane, std::optional<bool> to) {
   // The Right chain only processes in stereo mode; a mapped right-block
   // stomp outside it must not edit chain state the user can't see.
   if (rightLane && !isStereoMode())
@@ -1983,8 +2037,8 @@ bool TONE3000Processor::toggleBlockPower(int position, bool rightLane) {
       }
     }
   }
-  if (blockId.empty())
-    return false;  // path shorter than the mapped slot
+  if (blockId.empty() || to == enabled)
+    return false;  // path shorter than the mapped slot, or nothing to do
   return setBlockParam(blockId, "enabled", enabled ? 0.0 : 1.0);
 }
 
