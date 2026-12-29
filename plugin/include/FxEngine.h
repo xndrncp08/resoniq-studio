@@ -6,7 +6,7 @@
 //
 // Engines always run at kChainBaseSampleRate, inside the block's base-rate
 // island like IR convolution, so a pedal sounds the same and costs the same
-// at every oversampling factor. The two clipping pedals oversample themselves.
+// at every oversampling factor. The pedals that clip oversample themselves.
 //
 // Threading: construction allocates everything and happens off the audio
 // thread. process() and reset() never allocate, lock or throw.
@@ -68,6 +68,11 @@ std::optional<FxKind> fxKindFromId(const juce::String& id) noexcept;
 
 class FxEngine {
 public:
+  // Knobs are read and LFOs move once per this many samples of the stream, and
+  // glide in between. The grid runs on across process() calls, so a pedal
+  // sounds bit-identical at every host buffer size.
+  static constexpr int kControlBlock = 32;
+
   static std::unique_ptr<FxEngine> create(FxKind kind);
   virtual ~FxEngine() = default;
 
@@ -76,8 +81,8 @@ public:
   void process(float* const* channels, int numChannels, int numSamples, const FxValues& values,
                bool independent = false) noexcept;
 
-  // Drop all history. Constant time, safe on the audio thread.
-  virtual void reset() noexcept = 0;
+  // Drops all history. Constant time, safe on the audio thread.
+  void reset() noexcept;
 
   // How long the pedal rings after its input stops.
   virtual double tailSeconds(const FxValues&) const noexcept { return 0.0; }
@@ -86,12 +91,17 @@ public:
   float gainReductionDb() const noexcept { return gainReduction.load(std::memory_order_relaxed); }
 
 protected:
-  // Parameters are read once per this many samples and glide in between.
-  static constexpr int kControlBlock = 32;
-
-  // At most kControlBlock samples.
-  virtual void render(float* const* channels, int numChannels, int numSamples,
-                      const FxValues& values, bool independent) noexcept = 0;
+  virtual void clear() noexcept = 0;
+  // Starts a control block: whatever render() needs for the next kControlBlock
+  // samples, for both channels.
+  virtual void update(const FxValues& values, int numChannels, bool independent) noexcept = 0;
+  // The next numSamples of the current control block.
+  virtual void render(float* const* channels, int numChannels, int numSamples) noexcept = 0;
 
   std::atomic<float> gainReduction{0.0f};
+
+private:
+  int untilUpdate = 0;
+  int layoutChannels = 0;
+  bool layoutIndependent = false;
 };

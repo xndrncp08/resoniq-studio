@@ -62,6 +62,26 @@ Stereo noise(float amplitude, int n, int seed = 7) {
   return s;
 }
 
+// A plucked low string: decaying harmonics, the same in both channels.
+Stereo pluck(double hz, float amplitude, int n, double seconds = 3.0) {
+  Stereo s(n);
+  for (int h = 1; h <= 24 && hz * h < 12000.0; ++h) {
+    const double level = std::sin(0.5 * h) / std::pow(h, 0.8);
+    const double decay = std::log(0.001) * (1.0 + 0.1 * h) / (seconds * kRate);
+    for (int i = 0; i < n; ++i)
+      s.left[static_cast<size_t>(i)] += static_cast<float>(
+          level * std::exp(decay * i) *
+          std::sin(juce::MathConstants<double>::twoPi * hz * h * i / kRate + 0.7 * h * h));
+  }
+  float top = 0.0f;
+  for (const float x : s.left)
+    top = std::max(top, std::abs(x));
+  for (float& x : s.left)
+    x *= amplitude / top;
+  s.right = s.left;
+  return s;
+}
+
 double rms(const std::vector<float>& x, int from, int to) {
   double sum = 0.0;
   for (int i = from; i < to; ++i)
@@ -195,6 +215,47 @@ TEST_P(EveryFx, RunsOnOneChannel) {
   fx->process(channel, 1, audio.size(), fxSpec(kind()).defaults());
   EXPECT_TRUE(std::isfinite(peak(audio.left)));
   EXPECT_GT(rms(audio.left, 12000, 24000), 1.0e-4);
+}
+
+// Bit for bit: hosts change their buffer size, and a pedal must not care.
+TEST_P(EveryFx, SoundsTheSameAtAnyBlockSize) {
+  const FxSpec& spec = fxSpec(kind());
+  FxValues v = spec.defaults();
+  for (int p = 0; p < spec.numParams; ++p)
+    v[static_cast<size_t>(p)] = 0.5f * (v[static_cast<size_t>(p)] + spec.params[static_cast<size_t>(p)].max);
+  const Stereo note = pluck(110.0, 0.4f, 48000);
+  Stereo reference = note;
+  run(*fx, reference, v, 512);
+  for (const int blockSize : {1, 17, 100, 441}) {
+    fx->reset();
+    Stereo audio = note;
+    run(*fx, audio, v, blockSize);
+    ASSERT_EQ(audio.left, reference.left) << blockSize;
+    ASSERT_EQ(audio.right, reference.right) << blockSize;
+  }
+}
+
+// Two takes at once: neither may be heard in the other.
+TEST_P(EveryFx, IndependentChannelsStayApart) {
+  const FxValues v = fxSpec(kind()).defaults();
+  Stereo together = pluck(110.0, 0.4f, 48000);
+  const std::vector<float> note = together.left;
+  std::fill(together.right.begin(), together.right.end(), 0.0f);
+  run(*fx, together, v, 64, true);
+  EXPECT_LT(peak(together.right), 1.0e-6f);
+  EXPECT_GT(rms(together.left, 12000, 48000), 1.0e-4);
+}
+
+// Subnormal numbers cost many times a normal one and linger in every filter
+// that decays towards zero.
+TEST_P(EveryFx, LeavesNoSubnormalsBehind) {
+  Stereo audio = pluck(110.0, 0.4f, 48000 * 8);
+  std::fill(audio.left.begin() + 24000, audio.left.end(), 0.0f);
+  std::fill(audio.right.begin() + 24000, audio.right.end(), 0.0f);
+  run(*fx, audio, fxSpec(kind()).defaults());
+  for (const auto* channel : {&audio.left, &audio.right})
+    for (const float x : *channel)
+      ASSERT_NE(std::fpclassify(x), FP_SUBNORMAL);
 }
 
 INSTANTIATE_TEST_SUITE_P(FxEngine, EveryFx, ::testing::Range(0, kNumFxKinds), [](const auto& info) {

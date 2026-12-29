@@ -378,6 +378,7 @@ target_sources(${PROJECT_NAME}
         src/ContentHash.cpp
         include/ChainHistory.h
         include/FxEngine.h
+        include/fx/FxParts.h
         src/FxEngine.cpp
         include/ImageDeck.h
         include/Spread.h
