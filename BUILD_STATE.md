@@ -9,7 +9,7 @@ built on the MIT-licensed [TONE3000 plugin](https://github.com/tone-3000/tone300
 Target: Apple Silicon, developed on an M4 MacBook Air with 24 GB.
 
 - `origin`: public repo `resoniq-studio`. `upstream`: tone-3000/tone3000-plugin, full history kept for merges.
-- Forked from upstream `8e30b05` (v0.0.14).
+- Forked from upstream `39e0060` (tag v0.0.14).
 - Keep `LICENSE` and every third-party notice. JUCE is fetched into `libs/` at configure time and is not committed.
 - Never commit `.env`, tokens, or tone files downloaded from TONE3000.
 
@@ -46,6 +46,21 @@ Gaps against the brief:
 - The repo is public: commit a source model only if its licence allows redistribution.
 - Reject non-commercial-unclear, no-derivatives, editorial-only and unlicensed assets.
 - No real brand names, logos or recognisable proprietary designs. Model original geometry when nothing suitable exists.
+
+Search on 2026-12-28 (Poly Haven, Sketchfab, BlenderKit): almost every amp and pedal model
+copies a real brand or is not clearly redistributable. So: original geometry for all equipment,
+Poly Haven (CC0) for materials and studio lighting.
+
+## Identity
+
+Studio is its own product. Share no components, layouts, assets, colours or navigation with
+Resoniq Web or Resoniq Live.
+
+- Palette: graphite, titanium, warm ivory, restrained amber instrument light. No red accent.
+- Mark: two identical plates turned half a revolution, split by one slot (`design/studio/mark.svg`).
+  Redrawn from concept 02 of the owner's sheet; chosen by Claude, not yet confirmed by the owner.
+- Amber means live signal or an active state, never decoration.
+- Needs its own launch, onboarding, empty states and performance view, plus icon, installer and docs.
 
 ## Milestones
 

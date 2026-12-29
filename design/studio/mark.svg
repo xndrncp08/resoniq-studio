@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-220 -220 440 440">
+  <title>Resoniq Studio</title>
+  <!-- One plate, used twice: the second is the first turned half a revolution
+       about the centre. The slot between them is 12 units at every point. -->
+  <defs>
+    <path id="plate" d="M40-176C-60-179-190-118-190-21C-190 17-180 38-162 38C-150 38-140 36-130 33L100-36C62-45 40-75 40-125Z"/>
+  </defs>
+  <g fill="#0f0e0d">
+    <use href="#plate"/>
+    <use href="#plate" transform="rotate(180)"/>
+  </g>
+</svg>

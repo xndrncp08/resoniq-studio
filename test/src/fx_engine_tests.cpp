@@ -1,0 +1,377 @@
+// The effect pedals (FxEngine): each one's audible contract, and the safety
+// rules all of them share (bounded, finite, silent on silence, no allocation
+// while processing).
+#include <gtest/gtest.h>
+#include <juce_dsp/juce_dsp.h>
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdlib>
+#include <new>
+#include <vector>
+#include "FxEngine.h"
+
+namespace {
+thread_local bool countAllocations = false;
+std::atomic<int> allocations{0};
+}  // namespace
+
+void* operator new(std::size_t size) {
+  if (countAllocations)
+    allocations.fetch_add(1);
+  if (void* p = std::malloc(size > 0 ? size : 1))
+    return p;
+  throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+
+namespace {
+
+constexpr double kRate = 48000.0;
+
+struct Stereo {
+  std::vector<float> left, right;
+  explicit Stereo(int n) : left(static_cast<size_t>(n)), right(static_cast<size_t>(n)) {}
+  int size() const { return static_cast<int>(left.size()); }
+};
+
+void run(FxEngine& fx, Stereo& audio, const FxValues& values, int blockSize = 64,
+         bool independent = false) {
+  for (int start = 0; start < audio.size(); start += blockSize) {
+    float* channels[2]{audio.left.data() + start, audio.right.data() + start};
+    fx.process(channels, 2, std::min(blockSize, audio.size() - start), values, independent);
+  }
+}
+
+Stereo sine(double hz, float amplitude, int n) {
+  Stereo s(n);
+  for (int i = 0; i < n; ++i)
+    s.left[static_cast<size_t>(i)] = s.right[static_cast<size_t>(i)] =
+        amplitude * static_cast<float>(std::sin(juce::MathConstants<double>::twoPi * hz * i / kRate));
+  return s;
+}
+
+Stereo noise(float amplitude, int n, int seed = 7) {
+  Stereo s(n);
+  juce::Random random(seed);
+  for (int i = 0; i < n; ++i) {
+    s.left[static_cast<size_t>(i)] = amplitude * (2.0f * random.nextFloat() - 1.0f);
+    s.right[static_cast<size_t>(i)] = amplitude * (2.0f * random.nextFloat() - 1.0f);
+  }
+  return s;
+}
+
+double rms(const std::vector<float>& x, int from, int to) {
+  double sum = 0.0;
+  for (int i = from; i < to; ++i)
+    sum += static_cast<double>(x[static_cast<size_t>(i)]) * x[static_cast<size_t>(i)];
+  return std::sqrt(sum / (to - from));
+}
+
+double db(double gain) { return 20.0 * std::log10(std::max(gain, 1.0e-12)); }
+
+float peak(const std::vector<float>& x) {
+  float p = 0.0f;
+  for (const float v : x)
+    p = std::max(p, std::abs(v));
+  return p;
+}
+
+// Amplitude of one frequency over the last second (whole cycles for integer Hz).
+double toneLevel(const std::vector<float>& x, double hz) {
+  const int n = static_cast<int>(kRate);
+  const int from = static_cast<int>(x.size()) - n;
+  double re = 0.0, im = 0.0;
+  for (int i = 0; i < n; ++i) {
+    const double phase = juce::MathConstants<double>::twoPi * hz * i / kRate;
+    re += x[static_cast<size_t>(from + i)] * std::cos(phase);
+    im += x[static_cast<size_t>(from + i)] * std::sin(phase);
+  }
+  return 2.0 * std::sqrt(re * re + im * im) / n;
+}
+
+FxValues with(FxKind kind, std::initializer_list<std::pair<const char*, float>> changes) {
+  const FxSpec& spec = fxSpec(kind);
+  FxValues v = spec.defaults();
+  for (const auto& [id, value] : changes) {
+    const int index = spec.indexOf(id);
+    EXPECT_GE(index, 0) << id;
+    if (index >= 0)
+      v[static_cast<size_t>(index)] = value;
+  }
+  return v;
+}
+
+class EveryFx : public ::testing::TestWithParam<int> {
+protected:
+  FxKind kind() const { return static_cast<FxKind>(GetParam()); }
+  std::unique_ptr<FxEngine> fx = FxEngine::create(kind());
+};
+
+}  // namespace
+
+TEST(FxSpecTest, IdsRoundTripAndDefaultsAreInRange) {
+  for (int i = 0; i < kNumFxKinds; ++i) {
+    const FxSpec& spec = fxSpec(static_cast<FxKind>(i));
+    EXPECT_EQ(static_cast<int>(spec.kind), i);
+    EXPECT_EQ(fxKindFromId(spec.id), spec.kind);
+    for (int p = 0; p < spec.numParams; ++p) {
+      const auto& param = spec.params[static_cast<size_t>(p)];
+      EXPECT_EQ(spec.sanitize(p, param.def), param.def) << spec.id << "." << param.id;
+      EXPECT_EQ(spec.sanitize(p, 1.0e9f), param.max);
+      EXPECT_EQ(spec.sanitize(p, std::nanf("")), param.def);
+    }
+  }
+  EXPECT_FALSE(fxKindFromId("nonsense").has_value());
+}
+
+TEST_P(EveryFx, SilenceInSilenceOut) {
+  Stereo audio(48000);
+  run(*fx, audio, fxSpec(kind()).defaults());
+  EXPECT_LT(peak(audio.left), 1.0e-6f);
+  EXPECT_LT(peak(audio.right), 1.0e-6f);
+}
+
+// Every knob at both ends, fed far hotter than a real signal.
+TEST_P(EveryFx, StaysBoundedAtTheExtremes) {
+  const FxSpec& spec = fxSpec(kind());
+  for (int mask = 0; mask < (1 << spec.numParams); ++mask) {
+    FxValues v{};
+    for (int p = 0; p < spec.numParams; ++p) {
+      const auto& param = spec.params[static_cast<size_t>(p)];
+      v[static_cast<size_t>(p)] = (mask >> p & 1) != 0 ? param.max : param.min;
+    }
+    fx->reset();
+    Stereo audio = noise(2.0f, 48000);
+    run(*fx, audio, v);
+    for (const auto* channel : {&audio.left, &audio.right}) {
+      const float p = peak(*channel);
+      ASSERT_TRUE(std::isfinite(p)) << spec.id << " mask " << mask;
+      ASSERT_LT(p, 400.0f) << spec.id << " mask " << mask;  // +30 dB boost, +12 dB shelf
+    }
+  }
+}
+
+TEST_P(EveryFx, RecoversFromABadSample) {
+  Stereo audio = noise(0.2f, 48000);
+  audio.left[1000] = std::numeric_limits<float>::infinity();
+  audio.right[2000] = std::nanf("");
+  run(*fx, audio, fxSpec(kind()).defaults());
+  for (const auto* channel : {&audio.left, &audio.right})
+    for (const float x : *channel)
+      ASSERT_TRUE(std::isfinite(x));
+  EXPECT_GT(rms(audio.left, 40000, 48000), 1.0e-4);
+}
+
+TEST_P(EveryFx, ResetForgetsTheTail) {
+  Stereo loud = noise(0.5f, 48000);
+  const FxValues v = fxSpec(kind()).defaults();
+  run(*fx, loud, v);
+  fx->reset();
+  Stereo quiet(48000);
+  run(*fx, quiet, v);
+  EXPECT_LT(peak(quiet.left), 1.0e-6f);
+}
+
+TEST_P(EveryFx, NeverAllocatesWhileProcessing) {
+  Stereo audio = noise(0.5f, 9600);
+  const FxSpec& spec = fxSpec(kind());
+  FxValues v = spec.defaults();
+  allocations.store(0);
+  countAllocations = true;
+  run(*fx, audio, v);
+  for (int p = 0; p < spec.numParams; ++p)
+    v[static_cast<size_t>(p)] = spec.params[static_cast<size_t>(p)].max;
+  run(*fx, audio, v);
+  fx->reset();
+  countAllocations = false;
+  EXPECT_EQ(allocations.load(), 0);
+}
+
+TEST_P(EveryFx, RunsOnOneChannel) {
+  Stereo audio = noise(0.3f, 24000);
+  float* channel[1]{audio.left.data()};
+  fx->process(channel, 1, audio.size(), fxSpec(kind()).defaults());
+  EXPECT_TRUE(std::isfinite(peak(audio.left)));
+  EXPECT_GT(rms(audio.left, 12000, 24000), 1.0e-4);
+}
+
+INSTANTIATE_TEST_SUITE_P(FxEngine, EveryFx, ::testing::Range(0, kNumFxKinds), [](const auto& info) {
+  return std::string(fxSpec(static_cast<FxKind>(info.param)).id);
+});
+
+TEST(FxCompressorTest, FollowsItsRatio) {
+  auto fx = FxEngine::create(FxKind::Compressor);
+  Stereo audio = sine(1000, juce::Decibels::decibelsToGain(-6.0f), 96000);
+  run(*fx, audio,
+      with(FxKind::Compressor,
+           {{"threshold", -24.0f}, {"ratio", 4.0f}, {"attack", 0.1f}, {"release", 1000.0f}, {"makeup", 0.0f}}));
+  // 18 dB over at 4:1 leaves 4.5 dB over: a peak of -19.5 dB.
+  EXPECT_NEAR(db(toneLevel(audio.left, 1000)), -19.5, 0.7);
+  EXPECT_NEAR(fx->gainReductionDb(), 13.5f, 0.7f);
+}
+
+TEST(FxCompressorTest, LeavesQuietSignalsAlone) {
+  auto fx = FxEngine::create(FxKind::Compressor);
+  Stereo audio = sine(1000, 0.01f, 96000);
+  run(*fx, audio, with(FxKind::Compressor, {{"threshold", -20.0f}, {"makeup", 0.0f}}));
+  EXPECT_NEAR(db(toneLevel(audio.left, 1000) / 0.01), 0.0, 0.05);
+}
+
+TEST(FxCompressorTest, IndependentChannelsDoNotDuckEachOther) {
+  const FxValues v = with(FxKind::Compressor, {{"threshold", -40.0f}, {"makeup", 0.0f}});
+  for (const bool independent : {false, true}) {
+    auto fx = FxEngine::create(FxKind::Compressor);
+    Stereo audio = sine(1000, 0.5f, 96000);
+    for (float& x : audio.right)
+      x *= 0.002f;
+    run(*fx, audio, v, 64, independent);
+    const double change = db(toneLevel(audio.right, 1000) / 0.001);
+    if (independent)
+      EXPECT_NEAR(change, 0.0, 0.1);
+    else
+      EXPECT_LT(change, -15.0);
+  }
+}
+
+TEST(FxBoostTest, AppliesExactlyItsGain) {
+  auto fx = FxEngine::create(FxKind::Boost);
+  Stereo audio = sine(1000, 0.05f, 96000);
+  run(*fx, audio, with(FxKind::Boost, {{"gain", 12.0f}}));
+  EXPECT_NEAR(db(toneLevel(audio.left, 1000) / 0.05), 12.0, 0.05);
+}
+
+// Harmonics of 5 kHz that fold back must stay far below the note itself.
+TEST(FxClippingTest, KeepsAliasingDown) {
+  for (const FxKind kind : {FxKind::Overdrive, FxKind::Distortion}) {
+    auto fx = FxEngine::create(kind);
+    Stereo audio = sine(5000, 0.5f, 96000);
+    run(*fx, audio, with(kind, {{"drive", 8.0f}, {"tone", 10.0f}}));
+    const double note = toneLevel(audio.left, 5000);
+    EXPECT_GT(note, 0.01) << fxSpec(kind).id;
+    // Where the 35th to 41st harmonics land after folding at the 4x rate.
+    // 5 kHz has no true harmonic at any of them.
+    for (const double alias : {13000.0, 3000.0, 7000.0, 17000.0})
+      EXPECT_LT(db(toneLevel(audio.left, alias) / note), -50.0) << fxSpec(kind).id << " " << alias;
+  }
+}
+
+TEST(FxClippingTest, DriveAddsHarmonics) {
+  for (const FxKind kind : {FxKind::Overdrive, FxKind::Distortion}) {
+    const auto third = [&](float drive) {
+      auto fx = FxEngine::create(kind);
+      Stereo audio = sine(1000, 0.05f, 96000);
+      run(*fx, audio, with(kind, {{"drive", drive}, {"tone", 10.0f}}));
+      return db(toneLevel(audio.left, 3000) / toneLevel(audio.left, 1000));
+    };
+    EXPECT_GT(third(10.0f), third(0.0f) + 6.0) << fxSpec(kind).id;
+  }
+}
+
+TEST(FxWahTest, PedalMovesThePeak) {
+  const auto level = [](float pedal, double hz) {
+    auto fx = FxEngine::create(FxKind::Wah);
+    Stereo audio = sine(hz, 0.1f, 96000);
+    run(*fx, audio, with(FxKind::Wah, {{"position", pedal}, {"resonance", 6.0f}}));
+    return toneLevel(audio.left, hz) / 0.1;
+  };
+  EXPECT_NEAR(level(0.0f, 350), 2.0, 0.1);
+  EXPECT_NEAR(level(100.0f, 2275), 2.0, 0.1);
+  EXPECT_LT(level(0.0f, 2275), 0.2);
+  EXPECT_LT(level(100.0f, 350), 0.2);
+}
+
+TEST(FxWahTest, AutoOpensOnLoudNotes) {
+  const auto brightness = [](float amplitude) {
+    auto fx = FxEngine::create(FxKind::Wah);
+    Stereo audio = sine(2000, amplitude, 96000);
+    run(*fx, audio, with(FxKind::Wah, {{"position", 0.0f}, {"sensitivity", 100.0f}}));
+    return toneLevel(audio.left, 2000) / amplitude;
+  };
+  EXPECT_GT(brightness(0.4f), 4.0 * brightness(0.005f));
+}
+
+TEST(FxDelayTest, EchoesLandOnTime) {
+  auto fx = FxEngine::create(FxKind::Delay);
+  Stereo audio(96000);
+  audio.left[0] = audio.right[0] = 1.0f;
+  run(*fx, audio,
+      with(FxKind::Delay, {{"time", 250.0f}, {"feedback", 50.0f}, {"tone", 14000.0f}}));
+  EXPECT_NEAR(audio.left[12000], 1.0f, 1.0e-4f);
+  EXPECT_LT(peak({audio.left.begin(), audio.left.begin() + 12000}), 1.0e-6f);
+  const double first = rms(audio.left, 11900, 12500), second = rms(audio.left, 23900, 24500);
+  EXPECT_LT(second, 0.6 * first);
+  EXPECT_GT(second, 0.2 * first);
+}
+
+TEST(FxDelayTest, PingPongAlternatesSides) {
+  auto fx = FxEngine::create(FxKind::Delay);
+  Stereo audio(48000);
+  audio.left[0] = audio.right[0] = 1.0f;
+  run(*fx, audio,
+      with(FxKind::Delay, {{"time", 250.0f}, {"feedback", 60.0f}, {"pingpong", 1.0f}}));
+  EXPECT_GT(rms(audio.left, 11900, 12500), 10.0 * rms(audio.right, 11900, 12500));
+  EXPECT_GT(rms(audio.right, 23900, 24500), 10.0 * rms(audio.left, 23900, 24500));
+}
+
+TEST(FxDelayTest, ChangingTimeDoesNotClick) {
+  auto fx = FxEngine::create(FxKind::Delay);
+  FxValues v = with(FxKind::Delay, {{"time", 300.0f}, {"feedback", 0.0f}});
+  Stereo audio = sine(200, 0.5f, 96000);
+  for (int start = 0; start < audio.size(); start += 64) {
+    v[0] = start < 48000 ? 300.0f : 517.0f;
+    float* channels[2]{audio.left.data() + start, audio.right.data() + start};
+    fx->process(channels, 2, 64, v);
+  }
+  // A 200 Hz sine at 0.5 moves at most 0.0131 per sample.
+  float step = 0.0f;
+  for (size_t i = 30000; i < audio.left.size(); ++i)
+    step = std::max(step, std::abs(audio.left[i] - audio.left[i - 1]));
+  EXPECT_LT(step, 0.016f);
+}
+
+TEST(FxReverbTest, DecayTimeIsHonest) {
+  for (const float seconds : {1.0f, 3.0f}) {
+    auto fx = FxEngine::create(FxKind::Reverb);
+    Stereo audio(static_cast<int>(kRate * (seconds + 1.0f)));
+    const Stereo burst = noise(0.5f, 4800);
+    std::copy(burst.left.begin(), burst.left.end(), audio.left.begin());
+    std::copy(burst.right.begin(), burst.right.end(), audio.right.begin());
+    run(*fx, audio,
+        with(FxKind::Reverb, {{"decay", seconds}, {"damping", 16000.0f}, {"predelay", 0.0f}, {"lowcut", 20.0f}}));
+    // Fall between a quarter and three quarters of the decay time: 30 dB.
+    const auto at = [&](float fraction) {
+      const int centre = 4800 + static_cast<int>(kRate * seconds * fraction);
+      return db(rms(audio.left, centre - 2400, centre + 2400));
+    };
+    EXPECT_NEAR(at(0.25f) - at(0.75f), 30.0, 6.0) << seconds << " s";
+  }
+}
+
+TEST(FxReverbTest, LoudnessHoldsAcrossDecayTimes) {
+  const auto level = [](float seconds) {
+    auto fx = FxEngine::create(FxKind::Reverb);
+    Stereo audio = noise(0.3f, 48000 * 10);
+    run(*fx, audio, with(FxKind::Reverb, {{"decay", seconds}}));
+    return db(rms(audio.left, 48000 * 8, 48000 * 10));
+  };
+  const double shortTail = level(0.8f), longTail = level(8.0f);
+  EXPECT_NEAR(shortTail, longTail, 4.0);
+  EXPECT_LT(longTail, db(0.3 / std::sqrt(3.0)) + 3.0);  // no hotter than the dry signal
+}
+
+TEST(FxModulationTest, ChorusWidensAndWidthZeroStaysMono) {
+  for (const float width : {0.0f, 100.0f}) {
+    auto fx = FxEngine::create(FxKind::Chorus);
+    Stereo audio = sine(440, 0.3f, 96000);
+    run(*fx, audio, with(FxKind::Chorus, {{"width", width}, {"depth", 80.0f}}));
+    std::vector<float> side(audio.left.size());
+    for (size_t i = 0; i < side.size(); ++i)
+      side[i] = audio.left[i] - audio.right[i];
+    if (width > 0.0f)
+      EXPECT_GT(rms(side, 48000, 96000), 0.02);
+    else
+      EXPECT_LT(peak(side), 1.0e-6f);
+  }
+}
