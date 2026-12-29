@@ -45,7 +45,8 @@ struct Fixtures {
 using Drive = std::function<void(PluginRoot&, MockBackend&)>;
 const Drive* driveFor(const juce::String& scenarioId);
 
-// A scenario that is another one's state with some of it changed. Each area of
+// A scenario that is another one's state with some of it changed, in the app
+// (the base entries are mostly a plugin's). Each area of
 // the interface keeps its own beside its tests, in studio/<Area>.cpp, as a
 // static StudioScenarios; Fixtures::load and driveFor know them all.
 struct StudioScenario {

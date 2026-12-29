@@ -152,6 +152,12 @@ void StandaloneAudioSettings::changeListenerCallback(juce::ChangeBroadcaster*) {
 //==============================================================================
 // State snapshot
 
+int StandaloneAudioSettings::roundTripSamples() const {
+  auto* dm = deviceManager();
+  auto* device = dm != nullptr ? dm->getCurrentAudioDevice() : nullptr;
+  return device != nullptr ? device->getOutputLatencyInSamples() + device->getInputLatencyInSamples() : 0;
+}
+
 juce::var StandaloneAudioSettings::getState() {
   auto* dm = deviceManager();
   if (dm == nullptr)

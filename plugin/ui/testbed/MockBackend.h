@@ -24,7 +24,7 @@ public:
   void setDevice(juce::var device);
   // Live: meters, spectrum, tuner and input levels follow a moving signal
   // (MockSignal) instead of the scenario's frozen values.
-  void setLive(bool live) { signal_ = live ? std::make_unique<MockSignal>() : nullptr; }
+  void setLive(bool live);
   // As a MIDI control mapped to the tuner firing.
   void fireTunerToggle() {
     listeners.call([](Listener& l) { l.tunerToggleRequested(); });
@@ -149,6 +149,18 @@ public:
   void cancelAutoOffset() override {}
   juce::var pollAutoOffset() override { return autoMeasure_; }
 
+  resoniq::Workstation* workstation() override;
+  juce::File sessionsFolder() override;
+  juce::Result recordingSource(resoniq::Workstation::Source&) override;
+  juce::var captureRig(juce::String& error) override;
+  juce::Result applyRig(const juce::var& rig) override;
+  std::unique_ptr<resoniq::RigRenderer> makeRigRenderer() override;
+
+  // The workstation is the real one. This plays it `seconds` of a guitar at
+  // once, as an audio device would over that time.
+  void playAudio(double seconds);
+  const std::vector<juce::var>& appliedRigs() const { return appliedRigs_; }
+
   juce::String pluginVersion() override { return version_; }
   juce::String uniqueDeviceId() override { return "testbed-device"; }
   void setAccessToken(const juce::String&) override {}
@@ -187,6 +199,11 @@ private:
   juce::var autoMeasure_;
   juce::String version_;
   std::unique_ptr<MockSignal> signal_;
+  std::unique_ptr<resoniq::Workstation> station_;
+  std::unique_ptr<juce::TimedCallback> audio_;
+  juce::int64 played_{0};
+  juce::File sessions_;
+  std::vector<juce::var> appliedRigs_;
 };
 
 }  // namespace t3k::ui::testbed

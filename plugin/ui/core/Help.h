@@ -23,7 +23,7 @@ enum class Key {
   alignOffset, alignWobble, alignWobblePower, alignCrossover, alignCrossoverPower,
   alignDiffuse, alignAdvert, alignPower, autoAlign,
   // Top bar
-  tuner, undo, redo, settings, account, monoMode, stereoMode, viewRig, viewStage,
+  tuner, undo, redo, settings, account, monoMode, stereoMode, viewRig, viewTrack, viewLab, viewStage,
   // Snapshots and Stage
   snapshot, snapshotRename, stageBlock, leaveStage,
   // Presets
@@ -55,8 +55,9 @@ enum class Key {
   eqFader, eqFaderPass, eqDot, eqFreqChip, eqGainChip, eqQChip,
   // Meters
   clipDot,
-  // The hint bar itself
-  cpuLoad,
+  // The strip: transport and load
+  transportStart, transportPlay, transportRecord, transportLoop, transportPosition, transportTempo, transportClick,
+  practiceTray, cpuLoad,
   // The workspace
   libraryToggle, inspectorToggle, inspectorClose, consoleFold, dividerLibrary, dividerInspector,
   zoomOut, zoomIn, zoomMenu, zoomActual, zoomFit,

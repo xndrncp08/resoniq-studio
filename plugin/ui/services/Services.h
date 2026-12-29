@@ -19,6 +19,7 @@
 #include "Panels.h"
 #include "Pointer.h"
 #include "PresetStore.h"
+#include "Studio.h"
 #include "Toast.h"
 #include "T3kConfig.h"
 #include "ToneAudition.h"
@@ -70,7 +71,8 @@ public:
         loadFlow(chain, connection, t, audition, browser),
         updates(t, prefs, b.pluginVersion(), updateNotice),
         zoom(p),
-        panels(p) {}
+        panels(p),
+        studio(b, clock, p, audioDevice, toast) {}
 
   Backend& backend;
   ToneSession& session;
@@ -99,6 +101,7 @@ public:
   Zoom zoom;
   Panels panels;
   Pointer pointer;
+  Studio studio;
 };
 
 }  // namespace t3k::ui

@@ -138,7 +138,93 @@ MockBackend::MockBackend(const juce::var& scenario)
     chain_.getDynamicObject()->setProperty("revision", 1);
 }
 
-MockBackend::~MockBackend() = default;
+MockBackend::~MockBackend() {
+  audio_.reset();
+  station_.reset();
+  if (sessions_ != juce::File()) sessions_.deleteRecursively();
+}
+
+void MockBackend::setLive(bool live) {
+  signal_ = live ? std::make_unique<MockSignal>() : nullptr;
+  audio_ = nullptr;
+  if (!live || workstation() == nullptr) return;
+  audio_ = std::make_unique<juce::TimedCallback>([this, last = juce::Time::getMillisecondCounterHiRes()]() mutable {
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    playAudio(std::min(0.25, (now - last) / 1000.0));
+    last = now;
+  });
+  audio_->startTimerHz(50);
+}
+
+resoniq::Workstation* MockBackend::workstation() {
+  if (station_ == nullptr && static_cast<bool>(chain_["standalone"])) station_ = std::make_unique<resoniq::Workstation>();
+  return station_.get();
+}
+
+void MockBackend::playAudio(double seconds) {
+  constexpr int kBlock = 480;
+  constexpr double kRate = 48000.0;
+  auto* station = workstation();
+  if (station == nullptr) return;
+  if (played_ == 0) station->prepare(kRate, kBlock);
+  std::array<std::vector<float>, 2> in, out;
+  for (auto* side : {&in, &out})
+    for (auto& channel : *side) channel.resize(kBlock);
+  for (int blocks = std::max(1, juce::roundToInt(seconds * kRate / kBlock)); --blocks >= 0; played_ += kBlock) {
+    for (int i = 0; i < kBlock; ++i) {
+      // Plucked notes, up a scale; the rig is a little drive.
+      const auto t = static_cast<double>((played_ + i) % 24000) / kRate;
+      const auto note = static_cast<double>((played_ + i) / 24000 % 8);
+      const auto x = static_cast<float>(0.5 * std::exp(-6.0 * t) * std::sin(juce::MathConstants<double>::twoPi * 110.0 * std::pow(2.0, note / 6.0) * t));
+      for (size_t c = 0; c < 2; ++c) {
+        in[c][static_cast<size_t>(i)] = x;
+        out[c][static_cast<size_t>(i)] = 0.4f * std::tanh(6.0f * x);
+      }
+    }
+    const float* const played[]{in[0].data(), in[1].data()};
+    float* const heard[]{out[0].data(), out[1].data()};
+    station->captureInput(played, 2, kBlock);
+    station->process(heard, 2, kBlock);
+    station->update();
+  }
+}
+
+juce::File MockBackend::sessionsFolder() {
+  if (sessions_ == juce::File()) {
+    sessions_ = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("resoniq-ui-sessions", {});
+    sessions_.createDirectory();
+  }
+  return sessions_;
+}
+
+juce::Result MockBackend::recordingSource(resoniq::Workstation::Source& source) {
+  source.rig = chain_.clone();
+  return juce::Result::ok();
+}
+
+juce::var MockBackend::captureRig(juce::String&) { return chain_.clone(); }
+
+juce::Result MockBackend::applyRig(const juce::var& rig) {
+  appliedRigs_.push_back(rig);
+  return juce::Result::ok();
+}
+
+std::unique_ptr<resoniq::RigRenderer> MockBackend::makeRigRenderer() {
+  struct Drive : resoniq::RigRenderer {
+    bool prepare(const juce::var& rig, double, int, juce::String&) override {
+      gain = 2.0f + static_cast<float>(juce::JSON::toString(rig, true).hashCode() & 7);
+      return true;
+    }
+    int latencySamples() const override { return 0; }
+    double tailSeconds() const override { return 0.1; }
+    void process(juce::AudioBuffer<float>& block) override {
+      for (int c = 0; c < block.getNumChannels(); ++c)
+        for (int i = 0; i < block.getNumSamples(); ++i) block.setSample(c, i, 0.4f * std::tanh(gain * block.getSample(c, i)));
+    }
+    float gain{1.0f};
+  };
+  return std::make_unique<Drive>();
+}
 
 juce::RangedAudioParameter* MockBackend::parameter(const juce::String& id) {
   return params_->find(id);

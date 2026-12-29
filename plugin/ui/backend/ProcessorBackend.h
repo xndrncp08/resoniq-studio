@@ -118,6 +118,13 @@ public:
   void cancelAutoOffset() override;
   juce::var pollAutoOffset() override;
 
+  resoniq::Workstation* workstation() override;
+  juce::File sessionsFolder() override;
+  juce::Result recordingSource(resoniq::Workstation::Source&) override;
+  juce::var captureRig(juce::String& error) override;
+  juce::Result applyRig(const juce::var& rig) override;
+  std::unique_ptr<resoniq::RigRenderer> makeRigRenderer() override;
+
   juce::String pluginVersion() override;
   juce::String uniqueDeviceId() override;
   void setAccessToken(const juce::String& token) override;

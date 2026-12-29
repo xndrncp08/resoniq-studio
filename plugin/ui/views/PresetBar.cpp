@@ -817,10 +817,7 @@ PresetBar::PresetBar(Services& services)
   addAndMakeVisible(save_);
 
   newButton_.setHelpText(help::text(help::Key::presetNew));
-  newButton_.onClick = [this] {
-    closePanels();
-    if (onReset) onReset();
-  };
+  newButton_.onClick = [this] { startNew(); };
   addAndMakeVisible(newButton_);
 
   services_.presets.addListener(this);
@@ -889,6 +886,11 @@ int PresetBar::pcLabelWidth(int pc) {
   return static_cast<int>(std::ceil(Fonts::width(Fonts::mono(kPcLabelPx), "PC " + juce::String(pc))));
 }
 
+void PresetBar::startNew() {
+  closePanels();
+  if (onReset) onReset();
+}
+
 void PresetBar::openSavePanel() {
   if (savePanel_->isOpen()) {
     savePanel_->close();
@@ -920,13 +922,15 @@ void PresetBar::closePanels() {
 
 void PresetBar::paint(juce::Graphics& g) {
   // The ‹ name › pill: SEGMENTED_TRACK fill, radius 8.
-  paint::fill(g, juce::Rectangle<float>(0, 0, kPillWidth, kHeight), 8.0f, theme::kSegmentedTrack);
+  paint::fill(g, getLocalBounds().withRight(save_.getX() - 4).toFloat(), 8.0f, theme::kSegmentedTrack);
 }
 
 void PresetBar::resized() {
   auto area = getLocalBounds();
-  newButton_.setBounds(area.removeFromRight(28).withSizeKeepingCentre(28, 28));
-  area.removeFromRight(4);
+  if (newButton_.isVisible()) {
+    newButton_.setBounds(area.removeFromRight(28).withSizeKeepingCentre(28, 28));
+    area.removeFromRight(4);
+  }
   save_.setBounds(area.removeFromRight(28).withSizeKeepingCentre(28, 28));
   area.removeFromRight(4);
   auto pill = area.reduced(4, 0);

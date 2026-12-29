@@ -11,7 +11,11 @@ Places arrange(const Room& room) {
   p.strip = area.removeFromBottom(kStrip);
   if (room.banner) p.banner = area.removeFromTop(kBanner);
   p.body = area;
-  p.console = area.removeFromBottom(room.consoleOpen ? kConsole : kConsoleFolded);
+  const int tray = room.trayOpen ? kTray : 0;
+  p.consoleFolded = !room.consoleOpen || (tray > 0 && area.getHeight() - tray - kConsole < kBenchLow);
+  p.console = area.removeFromBottom(p.consoleFolded ? kConsoleFolded : kConsole);
+  p.tray = area.removeFromBottom(tray);
+  p.page = area;
 
   int library = room.libraryOpen ? juce::jlimit(kLibrary.least, kLibrary.most, room.libraryWidth) : 0;
   int inspector = room.inspectorOpen ? juce::jlimit(kInspector.least, kInspector.most, room.inspectorWidth) : 0;

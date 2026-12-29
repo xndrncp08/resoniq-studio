@@ -24,6 +24,7 @@
 #include "AppBanner.h"
 #include "Faceplate.h"
 #include "HintBar.h"
+#include "Page.h"
 #include "PluginHeader.h"
 #include "SignInScreen.h"
 #include "StageView.h"
@@ -87,10 +88,17 @@ public:
   void closeSettings();
   SettingsScreen* settings() { return settings_.get(); }
 
-  // The studio's views (the rail's tabs). Stage covers the window, under the
-  // overlay layer; any screen opened later covers it.
+  // The studio's views (the rail's tabs). Track and Lab take the place of the
+  // bench and its panels. Stage covers the window, under the overlay layer; any
+  // screen opened later covers it.
   void showView(StudioView view);
-  StudioView view() const { return stage_ != nullptr ? StudioView::stage : StudioView::rig; }
+  StudioView view() const { return stage_ != nullptr ? StudioView::stage : pageView_; }
+  Page* page() { return page_.get(); }
+  PresetBar& presetBar() { return header_.presetBar(); }
+  Page* tray() { return tray_.get(); }
+  // The rig's history, or in Track the session's.
+  void undo();
+  void redo();
 
   // Escape's close: the screen in front, by its Back / Close path. False
   // when none is open.
@@ -119,6 +127,8 @@ private:
   // A pedal in the hand, on its way from the shelf to the bench.
   void carryPedal(const FxSpec& pedal, const juce::MouseEvent& e);
   void inspectorChanged();
+  // Space, R and Enter, for the app's own transport.
+  bool transportKey(const juce::KeyPress& key);
   // Modals stack in the overlay layer (Plugin.tsx z-order): the tone
   // browser's Search by Audio dialog, the update notice, then the
   // connection modal on top, all above popovers and the toast.
@@ -178,6 +188,8 @@ private:
   std::unique_ptr<SignInScreen> signIn_;
   std::unique_ptr<TunerView> tuner_;
   std::unique_ptr<StageView> stage_;
+  std::unique_ptr<Page> page_, tray_;
+  StudioView pageView_ = StudioView::rig;  // the view Stage is in front of
   std::unique_ptr<SettingsScreen> settings_;
   Faceplate faceplate_;
   AppBanner banner_;

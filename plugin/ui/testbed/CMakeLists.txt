@@ -17,6 +17,10 @@ if (NOT TARGET juce::juce_core)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/juce" juce EXCLUDE_FROM_ALL)
 endif()
 
+if (NOT TARGET ResoniqStudio)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../studio" studio)
+endif()
+
 juce_add_gui_app(UiTestbed PRODUCT_NAME "UiTestbed" COMPANY_NAME "TONE3000")
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/../NativeUi.cmake")
@@ -74,6 +78,7 @@ target_compile_definitions(UiTestbed PRIVATE
 )
 
 target_link_libraries(UiTestbed PRIVATE
+    ResoniqStudio
     juce::juce_gui_extra
     juce::juce_audio_processors
     juce::juce_audio_utils

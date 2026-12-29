@@ -15,9 +15,13 @@ class AppMenu : public juce::MenuBarModel, public juce::ApplicationCommandTarget
 public:
   enum Command {
     settings = 1,
+    newRig,
+    savePreset,
     undo,
     redo,
     rig,
+    track,
+    lab,
     stage,
     tuner,
     library,
@@ -28,6 +32,12 @@ public:
     actualSize,
     fitWindow,
     fullScreen,
+    practice,
+    play,
+    record,
+    toStart,
+    loop,
+    metronome,
     minimise
   };
 
@@ -35,7 +45,7 @@ public:
   ~AppMenu() override;
 
   // MenuBarModel
-  juce::StringArray getMenuBarNames() override { return {"Edit", "View", "Window"}; }
+  juce::StringArray getMenuBarNames() override { return {"File", "Edit", "View", "Transport", "Window"}; }
   juce::PopupMenu getMenuForIndex(int index, const juce::String& name) override;
   void menuItemSelected(int, int) override {}
 

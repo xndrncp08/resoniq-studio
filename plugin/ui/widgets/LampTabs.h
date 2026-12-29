@@ -18,7 +18,7 @@ namespace t3k::ui {
 template <typename Id>
 class LampTabs : public a11y::AccessibleGroup {
 public:
-  static constexpr int kHeight = 36, kPadX = 13;
+  static constexpr int kHeight = 36, kPadX = 13, kPadTight = 7;
   struct Item {
     Id id;
     const char* label;
@@ -26,17 +26,22 @@ public:
   };
 
   LampTabs(const juce::String& title, const std::vector<Item>& items) : AccessibleGroup(title) {
-    int x = 0;
     for (const auto& item : items) {
       auto tab = std::make_unique<Tab>(item);
       tab->onClick = [this, id = item.id] { if (onSelect) onSelect(id); };
-      tab->setTopLeftPosition(x, 0);
-      x = tab->getRight();
       addAndMakeVisible(*tab);
       tabs_.push_back(std::move(tab));
     }
-    setSize(x, kHeight);
+    setTight(false);
     show(items.front().id);
+  }
+
+  // Closer together, where there is no room.
+  void setTight(bool tight) { setSize(place(tight), kHeight); }
+  int widthFor(bool tight) const {
+    int width = 0;
+    for (const auto& tab : tabs_) width += tab->textWidth + 2 * (tight ? kPadTight : kPadX);
+    return width;
   }
 
   void show(Id id) {
@@ -48,12 +53,14 @@ private:
   struct Tab : Clickable {
     static constexpr float kFontPx = 11.0f;
 
-    explicit Tab(const Item& item) : id(item.id), text(juce::String(item.label).toUpperCase()) {
+    explicit Tab(const Item& item)
+        : id(item.id),
+          text(juce::String(item.label).toUpperCase()),
+          textWidth(juce::roundToInt(juce::GlyphArrangement::getStringWidth(Fonts::panel(kFontPx), text))) {
       setTitle(item.label);
       setHelpText(help::text(item.help));
       setToggleable(true);
       setMouseCursor(juce::MouseCursor::PointingHandCursor);
-      setSize(juce::roundToInt(juce::GlyphArrangement::getStringWidth(Fonts::panel(kFontPx), text)) + 2 * kPadX, kHeight);
     }
 
     void paintButton(juce::Graphics& g, bool over, bool) override {
@@ -72,7 +79,17 @@ private:
 
     const Id id;
     const juce::String text;
+    const int textWidth;
   };
+
+  int place(bool tight) {
+    int x = 0;
+    for (auto& tab : tabs_) {
+      tab->setBounds(x, 0, tab->textWidth + 2 * (tight ? kPadTight : kPadX), kHeight);
+      x = tab->getRight();
+    }
+    return x;
+  }
 
   std::vector<std::unique_ptr<Tab>> tabs_;
 };

@@ -1,5 +1,7 @@
 #include "ProcessorBackend.h"
 
+#include "LiveRig.h"
+
 #include "T3kConfig.h"
 
 #include "WindowKeyEvents.h"
@@ -382,5 +384,23 @@ bool ProcessorBackend::forwardKeyToHost(HostKey key) {
                                key == HostKey::enter ? HostKeys::HostKey::enter : HostKeys::HostKey::space);
   return true;
 }
+
+resoniq::Workstation* ProcessorBackend::workstation() { return processor_.workstation(); }
+
+juce::File ProcessorBackend::sessionsFolder() {
+  return juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("Resoniq Studio");
+}
+
+juce::Result ProcessorBackend::recordingSource(resoniq::Workstation::Source& source) {
+  source.roundTripSamples = audioSettings_ != nullptr ? audioSettings_->roundTripSamples() : 0;
+  source.rigLatencySamples = processor_.getLatencySamples();
+  juce::String error;
+  source.rig = processor_.captureRig(error);
+  return error.isEmpty() ? juce::Result::ok() : juce::Result::fail(error);
+}
+
+juce::var ProcessorBackend::captureRig(juce::String& error) { return processor_.captureRig(error); }
+juce::Result ProcessorBackend::applyRig(const juce::var& rig) { return processor_.applyRig(rig); }
+std::unique_ptr<resoniq::RigRenderer> ProcessorBackend::makeRigRenderer() { return std::make_unique<LiveRig>(); }
 
 }  // namespace t3k::ui

@@ -27,7 +27,7 @@ public:
   // The name's box with its two arrows: from usual down to least as the rail
   // runs out of room.
   static constexpr int kPillWidth = 202, kPillLeast = 112;
-  static constexpr int widthFor(int pill) { return pill + 4 + 28 + 4 + 28; }
+  static constexpr int widthFor(int pill, bool withNew = true) { return pill + (withNew ? 2 : 1) * (4 + 28); }
 
   explicit PresetBar(Services& services);
   ~PresetBar() override;
@@ -46,6 +46,9 @@ public:
   // The next (1) or previous (-1) preset in the list's order.
   void step(int direction);
   void openSavePanel();
+  // The New button, which a rail with no room for it leaves to the menu bar.
+  void startNew();
+  void showNew(bool shown) { newButton_.setVisible(shown); }
   void openBrowsePanel();
   void closePanels();
 

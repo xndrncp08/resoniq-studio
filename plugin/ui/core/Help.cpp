@@ -137,6 +137,16 @@ std::map<Key, String> buildTable() {
   t[Key::monoMode] = U("Mono: one chain, both outputs.");
   t[Key::stereoMode] = U("Stereo: Left and Right chains, side by side.");
   t[Key::viewRig] = U("Rig: the signal chain and its controls.");
+  t[Key::viewTrack] = U("Track: record, arrange takes and play them through other rigs.");
+  t[Key::viewLab] = U("Lab: look into a tone, match one, and check the rig.");
+  t[Key::transportStart] = U("Return to Start: go back to the beginning. Enter.");
+  t[Key::transportPlay] = U("Play: start or stop. Space.");
+  t[Key::transportRecord] = U("Record: onto the armed tracks, dry and through the rig. R.");
+  t[Key::transportLoop] = U("Loop: play the marked range around. The first time, four bars from here.");
+  t[Key::transportPosition] = U("Position: bars, beats and hundredths. Click for minutes and seconds.");
+  t[Key::transportTempo] = U("Tempo: drag up or down, or double-click to type. Shift for tenths.");
+  t[Key::transportClick] = U("Metronome: click along with the tempo.");
+  t[Key::practiceTray] = U("Practice: metronome, drums, looper and backing tracks.");
   t[Key::viewStage] = U("Stage: large switches, preset name, tuner and meters for playing live.");
   t[Key::snapshot] = U("Snapshot: every block's settings, switched without a gap. Edits stay with it.");
   t[Key::snapshotRename] = U("Name: what this snapshot is for.");

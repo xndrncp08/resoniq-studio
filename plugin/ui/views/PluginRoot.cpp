@@ -38,8 +38,8 @@ PluginRoot::PluginRoot(Services& services)
 
   header_.onToggleTuner = [this](bool show) { setTunerShown(show); };
   header_.views().onSelect = [this](StudioView view) { showView(view); };
-  header_.onUndo = [this] { closeTunerThen([&] { services_.chain.undo(); }); };
-  header_.onRedo = [this] { closeTunerThen([&] { services_.chain.redo(); }); };
+  header_.onUndo = [this] { undo(); };
+  header_.onRedo = [this] { redo(); };
   header_.presetBar().beforeSave = [this] { closeTunerThen({}); };
   header_.presetBar().beforeLoad = [this] { showChainThen({}); };
   header_.presetBar().onReset = [this] { showChainThen([&] { services_.chain.resetToDefault(); }); };
@@ -82,11 +82,17 @@ PluginRoot::PluginRoot(Services& services)
   };
 
   header_.onOpenSettings = [this] { openSettings(); };
-  header_.onToggleLibrary = [this] {
-    if (browserShown()) services_.loadFlow.clearPendingTargets();
-    services_.panels.toggle(Panels::Id::library);
+  // Both belong to the rig: from another view they lead there.
+  const auto togglePanel = [this](Panels::Id id) {
+    const bool away = pageView_ != StudioView::rig;
+    showView(StudioView::rig);
+    services_.panels.setOpen(id, away || !services_.panels.isOpen(id));
   };
-  header_.onToggleInspector = [this] { services_.panels.toggle(Panels::Id::inspector); };
+  header_.onToggleLibrary = [this, togglePanel] {
+    if (browserShown()) services_.loadFlow.clearPendingTargets();
+    togglePanel(Panels::Id::library);
+  };
+  header_.onToggleInspector = [togglePanel] { togglePanel(Panels::Id::inspector); };
   faceplate_.onFold = [this] { services_.panels.toggle(Panels::Id::console); };
 
   addAndMakeVisible(header_);
@@ -416,7 +422,7 @@ bool PluginRoot::FocusPolicy::keyPressed(const juce::KeyPress& key, juce::Compon
   // up from it to the scroller around it instead, DragScroller::keyPressed,
   // so this is the only route they need here.)
   auto* scroller = root_.frontScroller();
-  return scroller != nullptr && scroller->scrollByKey(key);
+  return root_.transportKey(key) || (scroller != nullptr && scroller->scrollByKey(key));
 }
 
 bool PluginRoot::FocusPolicy::keyStateChanged(bool, juce::Component*) {
@@ -439,6 +445,7 @@ DragScroller* PluginRoot::frontScroller() {
   if (frontModal() != nullptr) return nullptr;  // behind a scrim: nothing moves
   if (settings_ != nullptr) return &settings_->scroller();
   if (stage_ != nullptr || tunerShown() || signInShown()) return nullptr;  // none of them scrolls
+  if (page_ != nullptr) return page_->scroller();
   if (library_ != nullptr && places_.libraryFloats) return &library_->scroller();
   if (inspector_ != nullptr && places_.inspectorFloats) return &inspector_->scroller();
   return &bench_.scroller();
@@ -498,6 +505,7 @@ bool PluginRoot::keyPressed(const juce::KeyPress& key) {
   const bool screenKeys = !keysBelongElsewhere(*focused);
   bool forward = true;
   if (a11y::isGroupKey(key, forward)) return screenKeys && moveToGroup(forward);
+  if (screenKeys && transportKey(key)) return true;
   if (key != juce::KeyPress::escapeKey) return false;
   // Escape is the screen's Back; with no screen open, or from a field, menu
   // or dialog that let it through, it drops the focus.
@@ -512,7 +520,7 @@ bool PluginRoot::closeFrontScreen() {
     return true;
   }
   if (stage_ != nullptr) {
-    showView(StudioView::rig);
+    showView(pageView_);
     return true;
   }
   if (tunerShown()) {
@@ -575,6 +583,30 @@ void PluginRoot::setTunerShown(bool shown) {
   else header_.focusTunerButton();
 }
 
+void PluginRoot::undo() {
+  closeTunerThen([&] {
+    if (view() == StudioView::track) services_.studio.undo();
+    else services_.chain.undo();
+  });
+}
+
+void PluginRoot::redo() {
+  closeTunerThen([&] {
+    if (view() == StudioView::track) services_.studio.redo();
+    else services_.chain.redo();
+  });
+}
+
+bool PluginRoot::transportKey(const juce::KeyPress& key) {
+  auto& studio = services_.studio;
+  if (!studio.available() || key.getModifiers().isAnyModifierKeyDown() || settings_ != nullptr) return false;
+  if (key.isKeyCode(juce::KeyPress::spaceKey)) studio.togglePlay();
+  else if (key.isKeyCode('R')) studio.toggleRecord();
+  else if (key.isKeyCode(juce::KeyPress::returnKey)) studio.toStart();
+  else return false;
+  return true;
+}
+
 void PluginRoot::showView(StudioView view) {
   if (view == this->view()) return;
   if (view == StudioView::stage) {
@@ -583,7 +615,7 @@ void PluginRoot::showView(StudioView view) {
     stage_->onExit = [this] {
       // From the button inside the view: once its click has unwound.
       juce::MessageManager::callAsync([self = juce::Component::SafePointer<PluginRoot>(this)] {
-        if (self != nullptr) self->showView(StudioView::rig);
+        if (self != nullptr) self->showView(self->pageView_);
       });
     };
     stage_->onStep = [this](int direction) { header_.presetBar().step(direction); };
@@ -592,6 +624,12 @@ void PluginRoot::showView(StudioView view) {
     services_.hints.setHover({});
   } else {
     stage_.reset();
+    if (view != pageView_) {
+      setTunerShown(false);
+      pageView_ = view;
+      page_ = view == StudioView::track ? makeTrackView(services_) : view == StudioView::lab ? makeLabView(services_) : nullptr;
+      if (page_ != nullptr) addChildComponent(*page_, getIndexOfChildComponent(&bench_) + 1);
+    }
   }
   header_.views().show(view);
   syncTakeovers();
@@ -620,8 +658,14 @@ void PluginRoot::panelsChanged() {
     inspectorChanged();
     lastOpened_ = Panels::Id::inspector;
   }
-  faceplate_.setFolded(!panels.isOpen(Panels::Id::console));
-  header_.setPanels(browserShown(), inspectorShown());
+  if (panels.isOpen(Panels::Id::tray) != (tray_ != nullptr)) {
+    if (tray_ == nullptr && services_.studio.available()) {
+      tray_ = makePracticeTray(services_);
+      addChildComponent(*tray_, getIndexOfChildComponent(&faceplate_));
+    } else {
+      tray_.reset();
+    }
+  }
   syncTakeovers();
   resized();
 }
@@ -721,14 +765,19 @@ void PluginRoot::inspect(const std::string& blockId) {
 // tick at 30 Hz and would otherwise repaint for nothing.
 void PluginRoot::syncTakeovers() {
   const bool stage = stage_ != nullptr, signIn = signInShown(), tuner = tunerShown();
+  const bool rig = pageView_ == StudioView::rig;
   header_.setVisible(!stage);
   hintBar_.setVisible(!stage);
-  bench_.setVisible(!stage && !signIn && !tuner);
+  bench_.setVisible(!stage && !signIn && !tuner && rig);
+  if (page_) page_->setVisible(!stage && !signIn && !tuner);
+  if (tray_) tray_->setVisible(!stage && !signIn);
   faceplate_.setVisible(!stage && !signIn);
-  if (library_) library_->setVisible(!stage && !signIn);
-  if (inspector_) inspector_->setVisible(!stage && !signIn);
-  libraryEdge_.setVisible(library_ != nullptr && !stage && !signIn);
-  inspectorEdge_.setVisible(inspector_ != nullptr && !stage && !signIn);
+  const bool panels = !stage && !signIn && rig;
+  if (library_) library_->setVisible(panels);
+  if (inspector_) inspector_->setVisible(panels);
+  libraryEdge_.setVisible(library_ != nullptr && panels);
+  inspectorEdge_.setVisible(inspector_ != nullptr && panels);
+  header_.setPanels(browserShown() && rig, inspectorShown() && rig);
   if (signIn_) signIn_->setVisible(!stage);
 }
 
@@ -804,6 +853,7 @@ void PluginRoot::resized() {
   room.libraryWidth = panels.width(Panels::Id::library);
   room.inspectorWidth = panels.width(Panels::Id::inspector);
   room.banner = banner_.isVisible();
+  room.trayOpen = tray_ != nullptr;
   places_ = workspace::arrange(room);
 
   // While the window moves the renders are drawn from the sizes there are;
@@ -825,9 +875,12 @@ void PluginRoot::resized() {
   header_.setBounds(places_.rail);
   banner_.setBounds(places_.banner);
   bench_.setBounds(places_.bench);
+  faceplate_.setFolded(places_.consoleFolded);
   faceplate_.setBounds(places_.console);
+  if (page_) page_->setBounds(places_.page);
+  if (tray_) tray_->setBounds(places_.tray);
   hintBar_.setBounds(places_.strip);
-  if (tuner_) tuner_->setBounds(places_.bench);
+  if (tuner_) tuner_->setBounds(page_ != nullptr ? places_.page : places_.bench);
   if (library_) library_->setBounds(places_.library);
   if (inspector_) inspector_->setBounds(places_.inspector);
   libraryEdge_.setBounds(places_.library.withLeft(places_.library.getRight() - 1).expanded(Divider::kGrab / 2, 0));
@@ -836,7 +889,7 @@ void PluginRoot::resized() {
   if (stage_) stage_->setBounds(getLocalBounds().withTrimmedTop(places_.banner.getHeight()));
   if (stage_ && banner_.isVisible()) banner_.setBounds(getLocalBounds().removeFromTop(AppBanner::kHeight));
 
-  toast_.setBottomOffset(getHeight() - (signIn_ ? places_.body.getBottom() : places_.console.getY()) + kToastGap);
+  toast_.setBottomOffset(getHeight() - (signIn_ ? places_.body.getBottom() : places_.page.getBottom()) + kToastGap);
 }
 
 }  // namespace t3k::ui

@@ -51,6 +51,10 @@ public:
   /** True when running under the standalone plugin holder. */
   static bool isAvailable();
 
+  /** From the app's output, through the interface, back to its input, as the
+      driver reports it: what a recording is moved back by. */
+  int roundTripSamples() const;
+
   /** Full settings snapshot for the UI (see buildState for the shape). */
   juce::var getState();
 

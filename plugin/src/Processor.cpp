@@ -42,8 +42,9 @@ TONE3000Processor::TONE3000Processor()
   // model loads it queues) runs before prepareToPlay, and its diagnostics
   // would vanish with no logger attached.
   if (!juce::Logger::getCurrentLogger()) {
-    ownLogger = std::make_unique<juce::FileLogger>(getLogFile(), "Resoniq Studio log");
-    juce::Logger::setCurrentLogger(ownLogger.get());
+    // Never closed: loader threads and other instances (a host's, LiveRig.h)
+    // write to it for as long as the process runs.
+    juce::Logger::setCurrentLogger(new juce::FileLogger(getLogFile(), "Resoniq Studio log"));
   }
 
   // Heal the per-user app-data folder before anything writes to it: a
@@ -614,11 +615,6 @@ TONE3000Processor::~TONE3000Processor() {
   }
 
   juce::Logger::writeToLog("[Processor] Destructor called");
-
-  // Only the instance that opened the log closes it: the others may be
-  // renderers that come and go beside the one being played (LiveRig.h).
-  if (juce::Logger::getCurrentLogger() == ownLogger.get())
-    juce::Logger::setCurrentLogger(nullptr);
 }
 
 // #############

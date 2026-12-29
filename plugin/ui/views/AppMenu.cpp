@@ -23,8 +23,10 @@ AppMenu::~AppMenu() {
 
 juce::PopupMenu AppMenu::getMenuForIndex(int index, const juce::String&) {
   static const std::vector<std::vector<int>> kMenus[] = {
+      {{newRig, savePreset}},
       {{undo, redo}},
-      {{rig, stage, tuner}, {library, inspector, console}, {zoomIn, zoomOut, actualSize, fitWindow}, {fullScreen}},
+      {{rig, track, lab, stage, tuner}, {library, inspector, console, practice}, {zoomIn, zoomOut, actualSize, fitWindow}, {fullScreen}},
+      {{play, record, toStart}, {loop, metronome}},
       {{minimise}},
   };
   juce::PopupMenu menu;
@@ -53,10 +55,21 @@ void AppMenu::getCommandInfo(juce::CommandID command, juce::ApplicationCommandIn
   const auto panel = [&](Panels::Id id) { return services.panels.isOpen(id); };
   switch (command) {
     case settings: return describe(juce::String::fromUTF8("Settings\xe2\x80\xa6"), ',', cmd);
+    case newRig: return describe("New Rig", 'n', cmd, false, !state.atDefault);
+    case savePreset: return describe(juce::String::fromUTF8("Save Preset\xe2\x80\xa6"), 's', cmd);
     case undo: return describe("Undo", 'z', cmd, false, state.canUndo);
     case redo: return describe("Redo", 'z', cmd | shift, false, state.canRedo);
     case rig: return describe("Rig", '1', cmd, root_.view() == StudioView::rig && !root_.tunerShown());
-    case stage: return describe("Stage", '2', cmd, root_.view() == StudioView::stage);
+    case track: return describe("Track", '2', cmd, root_.view() == StudioView::track);
+    case lab: return describe("Lab", '3', cmd, root_.view() == StudioView::lab);
+    case stage: return describe("Stage", '4', cmd, root_.view() == StudioView::stage);
+    // Space, R and Enter do the same with nothing focused (PluginRoot::transportKey).
+    case play: return describe(services.studio.isPlaying() ? "Stop" : "Play", 'p', cmd);
+    case record: return describe("Record", 'r', cmd, services.studio.isRecording());
+    case toStart: return describe("Return to Start", juce::KeyPress::returnKey, cmd);
+    case loop: return describe("Loop", 'l', cmd | shift, services.studio.workstation().loop().on);
+    case metronome: return describe("Metronome", 'm', cmd | shift, services.studio.workstation().metronome.isOn());
+    case practice: return describe("Practice Tray", 'j', cmd, panel(Panels::Id::tray));
     case tuner: return describe("Tuner", 't', cmd, root_.tunerShown());
     case library: return describe("Library", 'l', cmd, panel(Panels::Id::library));
     case inspector: return describe("Inspector", 'i', cmd, panel(Panels::Id::inspector));
@@ -86,20 +99,35 @@ bool AppMenu::perform(const InvocationInfo& info) {
   };
   switch (info.commandID) {
     case settings: root_.openSettings(); return true;
-    case undo: services.chain.undo(); return true;
-    case redo: services.chain.redo(); return true;
+    case newRig: root_.presetBar().startNew(); return true;
+    case savePreset:
+      root_.closeSettings();
+      if (root_.view() == StudioView::stage) root_.showView(StudioView::rig);
+      root_.presetBar().openSavePanel();
+      return true;
+    case undo: root_.undo(); return true;
+    case redo: root_.redo(); return true;
     case rig:
       root_.closeSettings();
       root_.setTunerShown(false);
       root_.showView(StudioView::rig);
       return true;
+    case track:
+    case lab:
     case stage:
       root_.closeSettings();
-      root_.showView(StudioView::stage);
+      root_.setTunerShown(false);
+      root_.showView(info.commandID == track ? StudioView::track : info.commandID == lab ? StudioView::lab : StudioView::stage);
       return true;
+    case play: services.studio.togglePlay(); return true;
+    case record: services.studio.toggleRecord(); return true;
+    case toStart: services.studio.toStart(); return true;
+    case loop: services.studio.toggleLoop(); return true;
+    case metronome: services.studio.workstation().metronome.setOn(!services.studio.workstation().metronome.isOn()); return true;
+    case practice: services.panels.toggle(Panels::Id::tray); return true;
     case tuner:
       root_.closeSettings();
-      root_.showView(StudioView::rig);
+      if (root_.view() == StudioView::stage) root_.showView(StudioView::rig);
       root_.setTunerShown(!root_.tunerShown());
       return true;
     case library: toggle(Panels::Id::library); return true;

@@ -22,6 +22,7 @@ PluginHeader::PluginHeader(Services& services)
     : services_(services),
       library_(custom_icons::kPanelLeft, 28, 18),
       inspector_(custom_icons::kPanelRight, 28, 18),
+      views_(services.studio.available()),
       presetBar_(services),
       snapshots_(services),
       tuner_(custom_icons::kTuningFork, 28, 18) {
@@ -168,9 +169,9 @@ void PluginHeader::resized() {
   int right = place(inspector_, area.getRight()) - gap;
   right = place(account_, right) - gap;
   right = place(tuner_, right) - gap;
+  const int withoutHistory = right;
   right = place(redo_, right) - kPairGap;
   right = place(undo_, right);
-  tools_.fitToChildren();
 
   library_.setTopLeftPosition(area.getX(), cy - library_.getHeight() / 2);
   const int left = library_.getRight() + gap;
@@ -178,24 +179,37 @@ void PluginHeader::resized() {
   // The program window takes what is between, giving things up in turn.
   bool mark = true, names = true;
   int pill = PresetBar::kPillWidth;
-  const auto start = [&] { return left + (mark ? kMarkSize + 6 : 0) + views_.getWidth(); };
+  // The app has more tabs, and a menu bar for what it leaves out here.
+  bool tight = false, history = true, newKey = true;
+  const auto start = [&] { return left + (mark ? kMarkSize + 6 : 0) + views_.widthFor(tight); };
   const auto wanted = [&] {
-    return 2 * kWindowPad + PresetBar::widthFor(pill) + kWindowGap + snapshots_.widthFor(!names);
+    return 2 * kWindowPad + PresetBar::widthFor(pill, newKey) + kWindowGap + snapshots_.widthFor(!names);
   };
   const auto over = [&] { return wanted() - (right - start() - 2 * margin); };
   if (over() > 0) names = false;
   if (over() > 0) pill = juce::jmax(PresetBar::kPillLeast, pill - over());
   if (over() > 0) mark = false;
+  if (over() > 0) tight = true;
+  if (over() > 0 && services_.studio.available()) {
+    history = false;
+    right = withoutHistory;
+  }
+  if (over() > 0 && services_.studio.available()) newKey = false;
   if (over() < 0) pill = juce::jmin(PresetBar::kPillWidth, pill - over());
 
   mark_ = mark ? juce::Rectangle<int>(left, cy - kMarkSize / 2, kMarkSize, kMarkSize) : juce::Rectangle<int>();
+  undo_.setVisible(history);
+  redo_.setVisible(history);
+  tools_.fitToChildren();
+  presetBar_.showNew(newKey);
+  views_.setTight(tight);
   views_.setTopLeftPosition(start() - views_.getWidth(), cy - views_.getHeight() / 2);
   snapshots_.setCompact(!names);
   const int width = wanted();
   const int x = juce::jlimit(start() + margin, juce::jmax(start() + margin, right - margin - width),
                              (getWidth() - width) / 2);
   window_ = {x, cy - PresetBar::kHeight / 2, width, PresetBar::kHeight};
-  presetBar_.setBounds(x + kWindowPad, window_.getY(), PresetBar::widthFor(pill), PresetBar::kHeight);
+  presetBar_.setBounds(x + kWindowPad, window_.getY(), PresetBar::widthFor(pill, newKey), PresetBar::kHeight);
   snapshots_.setTopLeftPosition(presetBar_.getRight() + kWindowGap, window_.getY());
   repaint();
 }

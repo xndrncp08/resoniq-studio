@@ -10,8 +10,12 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <memory>
 #include <string>
 #include <vector>
+
+#include "studio/Workstation.h"
+#include "studio/recording/Reamp.h"
 
 namespace t3k::ui {
 
@@ -158,6 +162,22 @@ public:
   virtual void startAutoOffset() = 0;
   virtual void cancelAutoOffset() = 0;
   virtual juce::var pollAutoOffset() = 0;
+
+  // The session, its recorder and the practice tools (studio/). Null in a
+  // plugin: that is its host's part.
+  virtual resoniq::Workstation* workstation() = 0;
+  // Where new sessions go.
+  virtual juce::File sessionsFolder() = 0;
+  // What a recording starting now keeps about the signal: the interface's
+  // round trip, the rig's delay, and the rig itself.
+  virtual juce::Result recordingSource(resoniq::Workstation::Source&) = 0;
+  // The rig as it is, with every file it plays, as something to keep; and back
+  // to one, as an undoable step.
+  virtual juce::var captureRig(juce::String& error) = 0;
+  virtual juce::Result applyRig(const juce::var& rig) = 0;
+  // A second engine to play recordings through. Made here, on the message
+  // thread; run and thrown away on any other.
+  virtual std::unique_ptr<resoniq::RigRenderer> makeRigRenderer() = 0;
 
   // Misc
   virtual juce::String pluginVersion() = 0;

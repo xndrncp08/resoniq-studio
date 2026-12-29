@@ -1956,7 +1956,6 @@ private:
 
   juce::ValueTree stateTree();
   void restoreState(juce::ValueTree state);
-  std::unique_ptr<juce::Logger> ownLogger;  // set in the first instance only
   void silenceFaultyBlock(ChainBlock& block, juce::AudioBuffer<float>& buffer);
   void guardOutput(juce::AudioBuffer<float>& buffer);
   // Some block has yet to play its first model. Caller holds chainMutex.

@@ -25,7 +25,7 @@ Already in the engine, keep and reuse:
 - TONE3000 OAuth (PKCE), tone browser and auditioning.
 - UI is native JUCE with no browser engine. `plugin/ui/testbed` renders every screen to PNG and runs UI tests.
 
-The UI is laid out in a 1024 x 578 design box that scales as one piece; extra height stretches the column.
+Upstream laid the UI out in a 1024 x 578 box that scaled as one piece. Studio replaced that: see Interface.
 
 ## Decisions
 
@@ -36,6 +36,20 @@ The UI is laid out in a 1024 x 578 design box that scales as one piece; extra he
 - Own bundle ID, plugin codes and data folder, so it can sit beside the official TONE3000 plugin.
 - Audio callback: no allocation, blocking lock, file access or network.
 - Equipment visuals are Blender renders of real geometry, pre-rendered to sprites. No AI-generated imagery.
+
+## Interface
+
+- `core/Workspace.h` places every region for a window size. A bigger window shows more; only the zoom (75 to 200%) magnifies.
+  Least size 720 x 440. Below that, or at a high zoom, the window scrolls.
+- Views (`views/ViewTabs.h`): Rig, Track, Lab, Stage. Track and Lab (`views/Page.h`) take the bench and its panels'
+  place; the console stays. Stage covers the window. Track and Lab are the app's only: a plugin has no workstation.
+- The practice tray (`Panels::Id::tray`) slides up over the console in any view, because those tools are used while playing.
+- The strip holds the transport (`views/TransportBar`). Space, R and Enter work it with nothing focused.
+- Undo is the session's in Track, the rig's elsewhere.
+- Views reach the recorder and practice tools through `services/Studio`, sessions are folders in `~/Music/Resoniq Studio`.
+- The testbed's backend runs the real `Workstation` on synthetic notes: `MockBackend::playAudio(seconds)`.
+- The log is opened once per process and never closed: loader threads and other instances write to it. Closing it with
+  one instance crashed others (found 2026-12-29 by the sharded tests).
 
 ## Asset policy
 
@@ -69,15 +83,16 @@ A box is ticked only when the feature works in the app and has tests.
 - [ ] Identity: name, IDs, data folder, icon, typefaces, strings
 - [ ] 1 Engine
   - [x] A1, A2 Full, A2 Lite, LSTM from disk; ten pedals; four snapshots
-  - [ ] frequency-split routing, multi-IR blocks, per-block metrics
-- [ ] 2 Sound design: larger effects library, Signal Lab (effect groups), Cabinet Lab, macros, Tone Morph
-- [ ] 3 Tone intelligence: ToneMatch, Microscope, Atlas, Smart Pairing, Genetics, Blind Audition, Passport, Diagnostics
-- [ ] 4 Recording: timeline, DI and wet, takes, loop recording, automation, fades, export, reamping,
+  - [x] frequency-split routing, multi-mic cabinets, per-block metrics, runaway mute (engine and tests; no controls yet)
+- [ ] (engine done and tested, screens open) 2 Sound design: larger effects library, Signal Lab (effect groups), Cabinet Lab, macros, Tone Morph
+- [ ] (analysis done and tested, screens open) 3 Tone intelligence: ToneMatch, Microscope, Atlas, Smart Pairing, Genetics, Blind Audition, Passport, Diagnostics
+- [ ] (recorder wired into the app and tested, screens open) 4 Recording: timeline, DI and wet, takes, loop recording, automation, fades, export, reamping,
   Reamp Room, Rig Timeline, Session Capsule, backing player, looper, metronome, drums
 - [ ] 5 Integration: offline library, MIDI and expression, GX-1 check, all formats, optional interop
 - [ ] Interface
   - [x] rendered equipment, lit cables, playable pedals, snapshots, Stage (performance view)
-  - [ ] pedal picker, inspector, library, launch, onboarding, menus, Cabinet Lab, Lab, Tracks
+  - [x] adaptive window, zoom, panels, inspector, library, pedal shelf, menus, transport strip
+  - [ ] Track, Practice tray, Lab, rig depth (Cabinet Lab, macros, morph, groups), launch, onboarding
 - [ ] Release: before and after benchmarks, validators, install to /Applications, launch, report
 
 ## Workstreams
@@ -86,12 +101,13 @@ One branch and worktree each, under `~/Developer/resoniq-studio-worktrees/`. Onl
 
 | Branch | Owns | Must not touch |
 |---|---|---|
-| `ws/practice` | `studio/**/practice/` | anything else |
-| `ws/recording` | `studio/**/recording/` | anything else |
-| `ws/analysis` | `studio/**/analysis/` | anything else |
-| `ws/fx` | `FxEngine.*`, `fx_engine_tests.cpp` | the processor |
-| `ws/engine` | processor, chain, presets, their tests | `plugin/ui`, `studio` |
-| `main` (lead) | `plugin/ui`, `design`, wiring `studio/` into the processor, docs | |
+| `ui/track` | `plugin/ui/views/track/`, `testbed/studio/Track.cpp` | other areas' folders |
+| `ui/practice` | `plugin/ui/views/practice/`, `testbed/studio/Practice.cpp` | other areas' folders |
+| `ui/lab` | `plugin/ui/views/lab/`, `testbed/studio/Lab.cpp` | other areas' folders |
+| `ui/rig` | cabinet mics, split, groups, macros, morph, metrics on the bench and in the inspector | other areas' folders |
+| `main` (lead) | shared UI (`core`, `services`, `widgets`, `PluginRoot`), `design`, engine wiring, docs | |
+
+Merged and finished: `ws/practice`, `ws/recording`, `ws/analysis`, `ws/fx`, `ws/engine`, `ws/morph`.
 
 Never link a worktree's `libs` to the main checkout before configuring the plugin: a fresh configure
 deletes `libs/juce` and clones it again, through the link. Give it its own `libs` folder. (Happened on

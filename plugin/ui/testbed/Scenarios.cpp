@@ -37,6 +37,8 @@ Fixtures Fixtures::load(const juce::File& scenariosJson) {
     const auto overrides = juce::JSON::parse(added.overrides);
     if (const auto* over = overrides.getDynamicObject())
       for (const auto& [name, value] : over->getProperties()) s.data.getDynamicObject()->setProperty(name, value);
+    // Studio's own screens are the app's: a plugin has no workstation.
+    if (auto* chain = s.data["chain"].getDynamicObject()) chain->setProperty("standalone", true);
     f.scenarios.push_back(std::move(s));
   }
   return f;

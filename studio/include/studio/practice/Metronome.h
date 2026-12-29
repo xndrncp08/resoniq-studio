@@ -30,6 +30,7 @@ public:
 
   // Settings: any thread.
   void setOn(bool v) noexcept { on.store(v); }
+  bool isOn() const noexcept { return on.load(); }
   void setFreeRun(bool v) noexcept { freeRun.store(v); }  // click while the transport is stopped
   void setLevel(float gain) noexcept;                     // 0..2, taken up by the next click
   void setSubdivision(Subdivision s) noexcept { perBeat.store(static_cast<int>(s)); }

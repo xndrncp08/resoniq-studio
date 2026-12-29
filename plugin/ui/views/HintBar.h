@@ -1,5 +1,6 @@
-// The status strip along the foot of the window: the help line for whatever is
-// under the pointer, and at the right the engine's load and the zoom. With
+// The status strip along the foot of the window: the transport, the help line
+// for whatever is under the pointer, and at the right the engine's load and
+// the zoom. With
 // hints off in Settings the line is blank; the strip stays.
 #pragma once
 
@@ -7,6 +8,7 @@
 
 #include <memory>
 
+#include "TransportBar.h"
 #include "services/Services.h"
 #include "widgets/ContextMenu.h"
 #include "widgets/IconButton.h"
@@ -45,6 +47,7 @@ private:
   void openZoomMenu();
 
   Services& services_;
+  std::unique_ptr<TransportBar> transport_;  // none in a plugin
   CpuReadout cpu_;
   IconButton out_, in_;
   std::unique_ptr<ZoomLevel> level_;

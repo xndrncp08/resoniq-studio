@@ -46,7 +46,7 @@ struct WorkspaceTests : juce::UnitTest {
     };
     for (int width = workspace::kMinWidth; width <= 3840; width += 13)
       for (const int height : {workspace::kMinHeight, 700, 1440})
-        for (int flags = 0; flags < 16; ++flags)
+        for (int flags = 0; flags < 32; ++flags)
           for (const int wide : {0, 1, 2}) {
             Room r;
             r.width = width;
@@ -55,16 +55,19 @@ struct WorkspaceTests : juce::UnitTest {
             r.inspectorOpen = (flags & 2) != 0;
             r.consoleOpen = (flags & 4) != 0;
             r.banner = (flags & 8) != 0;
+            r.trayOpen = (flags & 16) != 0;
             const auto pick = [wide](const workspace::Panel& p) { return wide == 0 ? p.least : wide == 1 ? p.preferred : p.most; };
             r.libraryWidth = pick(workspace::kLibrary);
             r.inspectorWidth = pick(workspace::kInspector);
             const Places p = arrange(r);
             const juce::Rectangle<int> all(width, height);
             check(p.bench.getWidth() >= workspace::kBenchMin, "the bench is too narrow", r);
-            check(p.bench.getHeight() > 100, "the bench is too low", r);
+            // Lowest with the tray and a banner in the least window: it scrolls.
+            check(p.bench.getHeight() > (r.trayOpen && r.banner ? 60 : 90), "the bench is too low", r);
+            check(p.page.getHeight() == p.bench.getHeight() && p.page.getWidth() == width, "a page has another place than the bench", r);
             int area = p.rail.getHeight() * width + p.banner.getHeight() * width + p.strip.getHeight() * width +
-                       p.console.getHeight() * width + p.bench.getWidth() * p.bench.getHeight();
-            std::vector<juce::Rectangle<int>> boxes{p.rail, p.banner, p.strip, p.console, p.bench};
+                       p.console.getHeight() * width + p.tray.getHeight() * width + p.bench.getWidth() * p.bench.getHeight();
+            std::vector<juce::Rectangle<int>> boxes{p.rail, p.banner, p.strip, p.console, p.tray, p.bench};
             const auto panel = [&](const juce::Rectangle<int>& box, bool open, bool floats, const workspace::Panel& limits) {
               check(open != box.isEmpty(), "a panel is missing or stray", r);
               if (!open) return;
@@ -208,10 +211,11 @@ struct WindowTests : juce::UnitTest {
     const auto fixtures = Fixtures::load(fixturesDir().getChildFile("scenarios.json"));
     const auto* mono = fixtures.find("main-mono");
     const auto* stereo = fixtures.find("main-stereo");
-    expect(mono != nullptr && stereo != nullptr);
-    if (mono == nullptr || stereo == nullptr) return;
+    const auto* studio = fixtures.find("studio-narrow");
+    expect(mono != nullptr && stereo != nullptr && studio != nullptr);
+    if (mono == nullptr || stereo == nullptr || studio == nullptr) return;
 
-    for (const auto* scenario : {mono, stereo}) {
+    for (const auto* scenario : {mono, stereo, studio}) {
       MockBackend backend(scenario->data);
       ScaledHost host(backend, *scenario, fixtures.root);
       drive::wait(50);

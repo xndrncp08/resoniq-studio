@@ -87,6 +87,7 @@ public:
 
   // Settings: any thread.
   void setOn(bool v) noexcept { on.store(v); }  // sounds already ringing die away by themselves
+  bool isOn() const noexcept { return on.load(); }
   void setLevel(float gain) noexcept { level.store(practice::bounded(gain, 0.0f, 2.0f)); }
   void selectPattern(int index) noexcept { wantedPattern.store(index); }  // while playing, at the next bar
   void setSongMode(bool v) noexcept { songMode.store(v); }                // needs a song in the project

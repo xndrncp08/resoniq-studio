@@ -18,4 +18,5 @@ for i in "${!pids[@]}"; do
   wait "${pids[$i]}" || { status=1; echo "--- shard $i failed"; grep -B8 'FAILED' "$out/$i.log" || tail -20 "$out/$i.log"; }
 done
 awk '/PASSED/ {n += $4} END {print n " tests passed"}' "$out"/*.log
+[ $status = 0 ] || echo "FAILED: see the shards above"
 exit $status

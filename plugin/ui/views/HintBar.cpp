@@ -77,6 +77,10 @@ HintBar::HintBar(Services& services)
       out_(custom_icons::kMinus, 18, 12),
       in_(Icon::Plus, 18, 12),
       level_(std::make_unique<ZoomLevel>(services.zoom)) {
+  if (services.studio.available()) {
+    transport_ = std::make_unique<TransportBar>(services);
+    addAndMakeVisible(*transport_);
+  }
   addAndMakeVisible(cpu_);
   out_.setHelpText(help::text(help::Key::zoomOut));
   out_.setTitle("Zoom out");
@@ -132,6 +136,7 @@ void HintBar::paint(juce::Graphics& g) {
   if (!services_.hints.enabled()) return;
   auto area = getLocalBounds().reduced(kPadX, 0);
   area.setRight(cpu_.getX() - kGap);
+  if (transport_ != nullptr) area.setLeft(transport_->getRight() + kGap);
   paint::text(g, services_.hints.current(), area, Fonts::sans(12), theme::kMuted);
 }
 
@@ -142,6 +147,9 @@ void HintBar::resized() {
   out_.setBounds(area.removeFromRight(18).withSizeKeepingCentre(18, 18));
   area.removeFromRight(kGap);
   cpu_.setBounds(area.removeFromRight(kCpuMinWidth));
+  if (transport_ == nullptr) return;
+  transport_->fit(area.getWidth() - kGap);
+  transport_->setTopLeftPosition(area.getX(), area.getCentreY() - TransportBar::kHeight / 2);
 }
 
 }  // namespace t3k::ui

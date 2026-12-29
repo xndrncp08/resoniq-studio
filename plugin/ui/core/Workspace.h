@@ -2,6 +2,7 @@
 //
 //   +----------------------- rail -----------------------+
 //   | library |            bench            | inspector  |
+//   +----------------------- tray -----------------------+
 //   +---------------------- console ---------------------+
 //   +----------------------- strip ----------------------+
 //
@@ -24,9 +25,12 @@ inline constexpr int kFitWidth = 1200, kFitHeight = 740;
 // A new window.
 inline constexpr int kDefaultWidth = 1280, kDefaultHeight = 800;
 
-inline constexpr int kRail = 52, kStrip = 26, kBanner = 44;
+inline constexpr int kRail = 52, kStrip = 34, kBanner = 44;
 inline constexpr int kConsole = 124, kConsoleFolded = 34;
 inline constexpr int kBenchMin = 420;
+// The practice tray slides up over the console. In a low window the console
+// folds to make room for it.
+inline constexpr int kTray = 204, kBenchLow = 180;
 
 struct Panel {
   int least, preferred, most;
@@ -39,15 +43,17 @@ struct Room {
   int width = 0, height = 0;
   bool libraryOpen = false, inspectorOpen = false, consoleOpen = true;
   int libraryWidth = kLibrary.preferred, inspectorWidth = kInspector.preferred;
-  bool banner = false;
+  bool banner = false, trayOpen = false;
 };
 
 struct Places {
-  juce::Rectangle<int> rail, banner, library, inspector, bench, console, strip;
+  juce::Rectangle<int> rail, banner, library, inspector, bench, tray, console, strip;
+  // The bench with both panels' room: where a view other than the rig goes.
+  juce::Rectangle<int> page;
   // Everything between the rail (and banner) and the strip, for the screens
   // that cover the workspace.
   juce::Rectangle<int> body;
-  bool libraryFloats = false, inspectorFloats = false;
+  bool libraryFloats = false, inspectorFloats = false, consoleFolded = false;
 };
 
 Places arrange(const Room& room);
