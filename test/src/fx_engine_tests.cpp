@@ -380,6 +380,17 @@ TEST_P(EveryFx, LeavesNoSubnormalsBehind) {
       ASSERT_NE(std::fpclassify(x), FP_SUBNORMAL);
 }
 
+// Hosts stop processing once the reported tail is over.
+TEST_P(EveryFx, TailIsOverWhenItSays) {
+  const FxValues v = fxSpec(kind()).defaults();
+  const int after = 24000 + static_cast<int>(kRate * fx->tailSeconds(v));
+  Stereo audio = pluck(110.0, 0.4f, after + 9600);
+  std::fill(audio.left.begin() + 24000, audio.left.end(), 0.0f);
+  std::fill(audio.right.begin() + 24000, audio.right.end(), 0.0f);
+  run(*fx, audio, v);
+  EXPECT_LT(db(rms(audio.left, after + 4800, after + 9600) / rms(audio.left, 0, 24000)), -50.0);
+}
+
 INSTANTIATE_TEST_SUITE_P(FxEngine, EveryFx, ::testing::Range(0, kNumFxKinds), [](const auto& info) {
   return std::string(fxSpec(static_cast<FxKind>(info.param)).id);
 });
@@ -463,6 +474,12 @@ TEST(FxAliasingTest, StaysFiftyDbUnderTheNote) {
     check(FxKind::Limiter,
           with(FxKind::Limiter, {{"gain", 24.0f}, {"ceiling", -24.0f}, {"release", release}}));
   check(FxKind::Rotary, with(FxKind::Rotary, {{"drive", 10.0f}, {"speed", 1.0f}}), 0.035);
+  check(FxKind::TapeEcho,
+        with(FxKind::TapeEcho,  // short echoes, so the loop has settled in time
+             {{"time", 40.0f}, {"wear", 0.0f}, {"repeats", 50.0f}, {"tone", 10000.0f}}));
+  check(FxKind::TapeEcho,
+        with(FxKind::TapeEcho, {{"wear", 100.0f}, {"repeats", 0.0f}, {"tone", 10000.0f}}), 0.035);
+  check(FxKind::Spring, with(FxKind::Spring, {{"dwell", 10.0f}, {"tone", 10.0f}}));
 }
 
 TEST(FxFuzzTest, CleansUpWhenPlayedSoftly) {
@@ -754,6 +771,237 @@ TEST(FxOctaverTest, FallsSilentWhenItLosesTheNote) {
     EXPECT_GT(rms(audio.left, 19200, 24000), 0.01);
     // Gone within 150 ms, and not one flicker after that.
     EXPECT_LT(peak({audio.left.begin() + 31200, audio.left.end()}), 1.0e-6f) << noisy;
+  }
+}
+
+FxValues tape(float time, float repeats, float wear, float tone) {
+  return with(FxKind::TapeEcho,
+              {{"time", time}, {"repeats", repeats}, {"wear", wear}, {"tone", tone}});
+}
+
+TEST(FxTapeEchoTest, EchoesLandOnTheSample) {
+  for (const int ms : {40, 350, 1200}) {
+    auto fx = FxEngine::create(FxKind::TapeEcho);
+    Stereo audio(ms * 48 * 5 / 2);
+    audio.left[0] = audio.right[0] = 0.5f;
+    run(*fx, audio, tape(static_cast<float>(ms), 60.0f, 0.0f, 10000.0f));
+    for (const int echo : {1, 2}) {
+      const auto from = audio.left.begin() + ms * 48 * echo - ms * 24;
+      const auto top = std::max_element(from, from + ms * 48, [](float a, float b) {
+        return std::abs(a) < std::abs(b);
+      });
+      EXPECT_EQ(top - audio.left.begin(), ms * 48 * echo) << ms << " ms, echo " << echo;
+    }
+  }
+}
+
+TEST(FxTapeEchoTest, EveryRepeatIsDarkerThanTheLast) {
+  // What the third echo has kept of the first, in dB.
+  const auto kept = [](double hz) {
+    auto fx = FxEngine::create(FxKind::TapeEcho);
+    Stereo audio = sine(hz, 0.1f, 72000);
+    std::fill(audio.left.begin() + 9600, audio.left.end(), 0.0f);
+    std::fill(audio.right.begin() + 9600, audio.right.end(), 0.0f);
+    run(*fx, audio, tape(400.0f, 80.0f, 0.0f, 3000.0f));
+    return db(rms(audio.left, 19200 * 3 + 2400, 19200 * 3 + 9600) /
+              rms(audio.left, 19200 + 2400, 19200 + 9600));
+  };
+  EXPECT_NEAR(kept(400), 2.0 * db(0.8), 1.0);
+  EXPECT_LT(kept(3000), kept(400) - 5.0);
+}
+
+TEST(FxTapeEchoTest, WearMakesTheTapeWander) {
+  const auto wander = [](float wear) {
+    auto fx = FxEngine::create(FxKind::TapeEcho);
+    Stereo audio = sine(1000, 0.2f, 48000 * 8);
+    run(*fx, audio, tape(300.0f, 0.0f, wear, 10000.0f));
+    const auto curve = pitch(audio.left, 1000);
+    const auto [low, high] = std::minmax_element(curve.begin() + 1000, curve.end());
+    return std::pair(cents(*low / 1000), cents(*high / 1000));
+  };
+  EXPECT_NEAR(wander(0.0f).second - wander(0.0f).first, 0.0, 0.01);
+  const auto [flat, sharp] = wander(100.0f);
+  EXPECT_NEAR(sharp, 30.0, 8.0);
+  EXPECT_NEAR(flat, -30.0, 8.0);
+}
+
+TEST(FxTapeEchoTest, ChangingTimeBendsWithoutAClick) {
+  auto fx = FxEngine::create(FxKind::TapeEcho);
+  Stereo audio = sine(200, 0.3f, 96000);
+  for (int start = 0; start < audio.size(); start += 64) {
+    float* channels[2]{audio.left.data() + start, audio.right.data() + start};
+    fx->process(channels, 2, 64, tape(start < 48000 ? 300.0f : 517.0f, 0.0f, 0.0f, 10000.0f));
+  }
+  // 200 Hz at 0.3 moves at most 0.0079 per sample, and here only slows down.
+  float step = 0.0f;
+  for (size_t i = 30000; i < audio.left.size(); ++i)
+    step = std::max(step, std::abs(audio.left[i] - audio.left[i - 1]));
+  EXPECT_LT(step, 0.0085f);
+  // It is still bending 50 ms later, an octave down at most, and then settles.
+  const auto curve = pitch(audio.left, 250);
+  EXPECT_LT(*std::min_element(curve.begin() + 1050, curve.begin() + 1300), 150.0);
+  EXPECT_NEAR(rms(audio.left, 86400, 96000), 0.3 / std::sqrt(2.0), 0.02);
+}
+
+TEST(FxTapeEchoTest, SustainsItselfAtFullRepeatsAndStaysBounded) {
+  for (const float wear : {0.0f, 100.0f}) {
+    for (const float tone : {1000.0f, 10000.0f}) {
+      auto fx = FxEngine::create(FxKind::TapeEcho);
+      Stereo audio = pluck(110.0, 0.3f, 48000 * 60);
+      std::fill(audio.left.begin() + 24000, audio.left.end(), 0.0f);
+      std::fill(audio.right.begin() + 24000, audio.right.end(), 0.0f);
+      run(*fx, audio, tape(300.0f, 110.0f, wear, tone));
+      EXPECT_GT(rms(audio.left, 48000 * 50, 48000 * 60), 0.05) << wear << " " << tone;
+      EXPECT_LT(peak(audio.left), 1.0f) << wear << " " << tone;
+    }
+  }
+}
+
+// Fall in dB between a quarter and three quarters of the decay time, after a
+// burst of noise. 30 when the knob tells the truth.
+double halfTheDecay(FxKind kind, const FxValues& v, float seconds) {
+  auto fx = FxEngine::create(kind);
+  Stereo audio(static_cast<int>(kRate * (seconds + 1.0f)));
+  const Stereo burst = noise(0.3f, 4800);
+  std::copy(burst.left.begin(), burst.left.end(), audio.left.begin());
+  std::copy(burst.right.begin(), burst.right.end(), audio.right.begin());
+  run(*fx, audio, v);
+  const auto at = [&](float fraction) {
+    const int centre = 4800 + static_cast<int>(kRate * seconds * fraction);
+    return db(rms(audio.left, centre - 2400, centre + 2400));
+  };
+  return at(0.25f) - at(0.75f);
+}
+
+TEST(FxSpringTest, DecayTimeIsHonest) {
+  for (const float seconds : {0.8f, 2.2f, 6.0f})
+    EXPECT_NEAR(halfTheDecay(FxKind::Spring,
+                             with(FxKind::Spring, {{"decay", seconds}, {"tone", 10.0f}}), seconds),
+                30.0, 6.0)
+        << seconds;
+}
+
+// What makes it a spring and not a room: the first reflection comes back
+// smeared, the top of the band well after the rest.
+TEST(FxSpringTest, HighsTravelSlowerThanLows) {
+  const auto arrival = [](double hz) {
+    auto fx = FxEngine::create(FxKind::Spring);
+    Stereo audio = sine(hz, 0.1f, 9600);
+    for (size_t i = 0; i < audio.left.size(); ++i) {
+      const float w = i < 480 ? 0.5f - 0.5f * std::cos(juce::MathConstants<float>::twoPi *
+                                                       static_cast<float>(i) / 480.0f)
+                              : 0.0f;
+      audio.left[i] = audio.right[i] *= w;
+    }
+    run(*fx, audio, with(FxKind::Spring, {{"dwell", 0.0f}, {"tone", 10.0f}}));
+    const auto curve = envelope(audio.left);
+    const double top = *std::max_element(curve.begin(), curve.begin() + 80);
+    return std::find_if(curve.begin(), curve.end(), [&](double x) { return x > 0.25 * top; }) -
+           curve.begin();
+  };
+  EXPECT_GE(arrival(500), 30);  // ms
+  EXPECT_LE(arrival(500), 45);
+  EXPECT_GE(arrival(4200), arrival(500) + 6);
+}
+
+TEST(FxSpringTest, DwellDrivesTheSpringHarderNotLouder) {
+  // Over many notes, as each one meets the springs' resonances differently.
+  const auto level = [](float dwell, float amplitude) {
+    double sum = 0.0;
+    for (double hz = 500; hz < 900; hz += 40)
+      sum += std::pow(10.0, 0.1 * gainAt(FxKind::Spring,
+                                         with(FxKind::Spring, {{"dwell", dwell}, {"tone", 10.0f}}),
+                                         hz, amplitude));
+    return 10.0 * std::log10(sum / 10.0);
+  };
+  EXPECT_GT(level(0.0f, 0.1f) - level(0.0f, 0.02f), -1.0);   // clean
+  EXPECT_LT(level(10.0f, 0.1f) - level(10.0f, 0.02f), -5.0);  // squashed
+  EXPECT_NEAR(level(10.0f, 0.1f), level(0.0f, 0.1f), 3.0);
+}
+
+FxValues shimmering(float decay, float amount, float interval, float damping = 5500.0f) {
+  return with(
+      FxKind::Shimmer,
+      {{"decay", decay}, {"shimmer", amount}, {"interval", interval}, {"damping", damping}});
+}
+
+TEST(FxShimmerTest, DecayTimeIsHonestHoweverMuchIsShifted) {
+  for (const float seconds : {1.0f, 4.0f, 8.0f})
+    for (const float interval : {-12.0f, 7.0f, 12.0f})
+      for (const float amount : {0.0f, 45.0f, 100.0f})
+        EXPECT_NEAR(halfTheDecay(FxKind::Shimmer, shimmering(seconds, amount, interval, 16000.0f),
+                                 seconds),
+                    30.0, 6.0)
+            << seconds << " s, " << amount << " % at " << interval;
+}
+
+TEST(FxShimmerTest, TheTailClimbsByTheInterval) {
+  for (const float interval : {-12.0f, 7.0f, 12.0f}) {
+    const double shifted = 440.0 * std::exp2(interval / 12.0);
+    // Level at the shifted note against the note itself, half a second on.
+    const auto climbed = [&](float amount) {
+      auto fx = FxEngine::create(FxKind::Shimmer);
+      Stereo audio = sine(440, 0.3f, 48000 + kFftSize);
+      for (size_t i = 0; i < audio.left.size(); ++i) {  // in and out softly, or the edges splash
+        const float phase = std::min(1.0f, static_cast<float>(i) / 24000.0f);
+        audio.right[i] = audio.left[i] *=
+            0.5f - 0.5f * std::cos(juce::MathConstants<float>::twoPi * phase);
+      }
+      run(*fx, audio, shimmering(4.0f, amount, interval));
+      const auto bins = spectrum(audio.left);
+      return db(loudest(bins, shifted * 0.95, shifted * 1.05) / loudest(bins, 418, 462));
+    };
+    EXPECT_LT(climbed(0.0f), -40.0) << interval;
+    EXPECT_GT(climbed(60.0f), -10.0) << interval;
+  }
+}
+
+TEST(FxShimmerTest, IntervalSnapsToAMusicalOne) {
+  const FxSpec& spec = fxSpec(FxKind::Shimmer);
+  const int interval = spec.indexOf("interval");
+  for (const auto& [asked, given] : std::initializer_list<std::pair<float, float>>{
+           {-20.0f, -12.0f}, {-6.0f, -12.0f}, {0.0f, 7.0f}, {8.9f, 7.0f}, {10.0f, 12.0f}, {99.0f, 12.0f}})
+    EXPECT_EQ(spec.sanitize(interval, asked), given) << asked;
+}
+
+TEST(FxShimmerTest, StaysBoundedForAsLongAsItIsFed) {
+  for (const float interval : {-12.0f, 7.0f, 12.0f}) {
+    for (const float amount : {50.0f, 100.0f}) {
+      auto fx = FxEngine::create(FxKind::Shimmer);
+      Stereo audio = noise(1.0f, 48000 * 40);
+      run(*fx, audio, shimmering(8.0f, amount, interval, 16000.0f));
+      const double early = rms(audio.left, 48000 * 12, 48000 * 24);
+      EXPECT_LT(db(rms(audio.left, 48000 * 28, 48000 * 40) / early), 1.0)
+          << amount << " % at " << interval;
+      EXPECT_LT(peak(audio.left), 8.0f) << amount << " % at " << interval;
+    }
+  }
+}
+
+// The loop may never have more than unity gain at a frequency that is not
+// moved on, or a held note would slowly wake up a tone of its own.
+TEST(FxShimmerTest, AHeldNoteWakesNothingElse) {
+  for (const float interval : {7.0f, 12.0f}) {
+    auto fx = FxEngine::create(FxKind::Shimmer);
+    Stereo audio = sine(5000, 0.5f, 48000 * 30);
+    run(*fx, audio, shimmering(8.0f, 100.0f, interval, 16000.0f));
+    const auto bins = spectrum(audio.left);
+    EXPECT_LT(db(loudest(bins, 20, 4500) / loudest(bins, 4990, 5010)), -50.0) << interval;
+  }
+}
+
+TEST(FxShimmerTest, ShiftingUpDoesNotFoldBackDown) {
+  for (const float interval : {7.0f, 12.0f}) {
+    for (const double hz : {5000.0, 15000.0}) {
+      auto fx = FxEngine::create(FxKind::Shimmer);
+      Stereo audio = sine(hz, 0.5f, 48000 * 2 + kFftSize);
+      run(*fx, audio, shimmering(0.5f, 100.0f, interval, 16000.0f));  // the attack dies in time
+      const auto bins = spectrum(audio.left);
+      const double note = loudest(bins, hz - 10, hz + 10);
+      EXPECT_LT(db(loudest(bins, 20, 0.9 * hz) / note), -50.0) << hz << " at " << interval;
+      if (hz > 12000.0)
+        EXPECT_LT(db(loudest(bins, 1.05 * hz, 20000) / note), -50.0) << hz << " at " << interval;
+    }
   }
 }
 

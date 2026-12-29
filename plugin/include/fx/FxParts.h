@@ -336,10 +336,11 @@ public:
     lfo.reset();
   }
 
-  // Once per control block. `decay` in seconds, `size` 0..1.
-  void update(float decay, float size, float dampingHz) noexcept {
+  // Once per control block. `decay` in seconds, `size` 0..1. No damping leaves
+  // it to the caller's inLoop.
+  void update(float decay, float size, float dampingHz = 0.0f) noexcept {
     const float scale = kMinSize + (kMaxSize - kMinSize) * size;
-    damping = onePole(dampingHz);
+    damping = dampingHz > 0.0f ? onePole(dampingHz) : 1.0f;
     lfo.advance(0.6f);
     float energy = 0.0f;
     for (size_t l = 0; l < kLines; ++l) {
@@ -353,6 +354,10 @@ public:
     // changes the length of the tail, not its loudness.
     input = std::sqrt(1.0f - energy / static_cast<float>(kLines));
   }
+
+  // The most a caller may turn up what goes round again: any more and some
+  // frequency would come back louder than it left.
+  float headroom() const noexcept { return 1.0f / gain[0]; }
 
   // inLoop(out) may rework what the lines hand back before it recirculates; it
   // must not add energy, or the decay time stops meaning anything.

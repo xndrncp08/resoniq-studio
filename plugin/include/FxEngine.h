@@ -35,10 +35,13 @@ enum class FxKind {
   Tremolo,
   Vibe,
   Rotary,
-  Octaver
+  Octaver,
+  TapeEcho,
+  Spring,
+  Shimmer
 };
 
-inline constexpr int kNumFxKinds = 17;
+inline constexpr int kNumFxKinds = 20;
 inline constexpr int kMaxFxParams = 5;
 
 // Values are stored in their own unit (dB, ms, Hz), never normalized, so
@@ -52,6 +55,9 @@ struct FxParamSpec {
   float def = 0.0f;
   float centre = 0.0f;  // value at half the knob's travel; 0 means linear
   bool isSwitch = false;
+  // The only values it takes, when there are any: sanitize() picks the nearest.
+  int numChoices = 0;
+  std::array<float, 3> choices{};
 };
 
 using FxValues = std::array<float, kMaxFxParams>;
@@ -66,7 +72,8 @@ struct FxSpec {
 
   int indexOf(const juce::String& paramId) const noexcept;
   FxValues defaults() const noexcept;
-  // Clamped to the parameter's range; a non-finite value gives the default.
+  // Clamped to the parameter's range and snapped to its choices; a non-finite
+  // value gives the default.
   float sanitize(int index, float value) const noexcept;
 };
 

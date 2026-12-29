@@ -87,6 +87,20 @@ constexpr std::array<FxSpec, kNumFxKinds> kSpecs{{
      {{{"sub1", "Sub 1", "%", 0.0f, 100.0f, 70.0f},
        {"sub2", "Sub 2", "%", 0.0f, 100.0f, 0.0f},
        {"up", "Up", "%", 0.0f, 100.0f, 0.0f}}}},
+    {FxKind::TapeEcho, "tapeecho", "Tape Echo", 0.35f, 4,
+     {{{"time", "Time", "ms", 40.0f, 1200.0f, 340.0f, 350.0f},
+       {"repeats", "Repeats", "%", 0.0f, 110.0f, 40.0f},
+       {"wear", "Wear", "%", 0.0f, 100.0f, 35.0f},
+       {"tone", "Tone", "Hz", 1000.0f, 10000.0f, 4500.0f, 3500.0f}}}},
+    {FxKind::Spring, "spring", "Spring", 0.3f, 3,
+     {{{"dwell", "Dwell", "", 0.0f, 10.0f, 4.0f},
+       {"decay", "Decay", "s", 0.5f, 6.0f, 2.2f, 2.2f},
+       {"tone", "Tone", "", 0.0f, 10.0f, 6.0f}}}},
+    {FxKind::Shimmer, "shimmer", "Shimmer", 0.35f, 4,
+     {{{"decay", "Decay", "s", 0.5f, 8.0f, 4.0f, 3.0f},
+       {"shimmer", "Shimmer", "%", 0.0f, 100.0f, 45.0f},
+       {"interval", "Interval", "st", -12.0f, 12.0f, 12.0f, 0.0f, false, 3, {-12.0f, 7.0f, 12.0f}},
+       {"damping", "Damping", "Hz", 1000.0f, 16000.0f, 5500.0f, 4500.0f}}}},
 }};
 
 using namespace fx;
@@ -583,7 +597,14 @@ FxValues FxSpec::defaults() const noexcept {
 
 float FxSpec::sanitize(int index, float value) const noexcept {
   const auto& p = params[static_cast<size_t>(index)];
-  return std::isfinite(value) ? juce::jlimit(p.min, p.max, value) : p.def;
+  if (!std::isfinite(value))
+    return p.def;
+  value = juce::jlimit(p.min, p.max, value);
+  if (p.numChoices == 0)
+    return value;
+  return *std::min_element(p.choices.begin(), p.choices.begin() + p.numChoices, [&](float a, float b) {
+    return std::abs(a - value) < std::abs(b - value);
+  });
 }
 
 const FxSpec& fxSpec(FxKind kind) noexcept { return kSpecs[static_cast<size_t>(kind)]; }
@@ -614,6 +635,9 @@ std::unique_ptr<FxEngine> FxEngine::create(FxKind kind) {
     case FxKind::Vibe: return fx::makeVibe();
     case FxKind::Rotary: return fx::makeRotary();
     case FxKind::Octaver: return fx::makeOctaver();
+    case FxKind::TapeEcho: return fx::makeTapeEcho();
+    case FxKind::Spring: return fx::makeSpring();
+    case FxKind::Shimmer: return fx::makeShimmer();
   }
   return nullptr;
 }
