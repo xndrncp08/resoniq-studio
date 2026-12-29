@@ -1578,6 +1578,7 @@ juce::var TONE3000Processor::getMeterLevels() const {
   root->setProperty("output", channelPair(outputMeterLevelL.load(), outputMeterLevelR.load()));
   // Audio-callback load as a 0..1 proportion (the hint bar shows it as a %).
   root->setProperty("cpu", loadMeasurer.getLoadAsProportion());
+  root->setProperty("runaway", isOutputRunaway());
   // Stereo-image output correlation (-1..1, 1 when the engine is idle) for
   // the mono-compatibility meter: whichever image engine the mode runs
   // (Spread in mono, the Align deck in stereo; on a merged rig Align runs

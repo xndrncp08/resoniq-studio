@@ -25,6 +25,7 @@
 #include "RtWorkerPool.h"
 #include "MidiMapper.h"
 #include "NoiseGate.h"
+#include "OutputGuard.h"
 #include "PitchShift.h"
 #include "ImageGains.h"
 #include "Spread.h"
@@ -391,12 +392,20 @@ public:
         callback: { smoothedUs, peakUs, smoothedPercent, peakPercent,
                     callbacks, overBudget },
         latency:  { samples, ms, resamplerSamples, pitchShiftSamples },
+        output:   { runaway, runawayEvents, nonFiniteEvents },
         blocks:   [{ blockId, lane, smoothedUs, peakUs, smoothedPercent,
-                     peakPercent, inputClips, outputClips }] }
+                     peakPercent, inputClips, outputClips, faults }] }
       Clip counts are chain passes that went over full scale. The latency is
       the engine's own: the device's buffers are not in it. */
   juce::var getPerformanceMetrics() const;
   void resetPerformanceMetrics();
+
+  /** The output is held silent because its level ran away (OutputGuard.h).
+      Also the `runaway` field of getMeterLevels, so the meter poll sees it. */
+  bool isOutputRunaway() const { return outputGuard.isRunaway(); }
+  /** Clears that: the effects and cabinets forget what they were ringing
+      with, then the output ramps back in. */
+  void clearOutputRunaway();
 
   // Per-block EQ (wet-only post-model by default, pre-model when its pre flag is on).
   // setBlockEqBand takes { type, freqHz, gainDb, q } for one band, the undo
@@ -1662,6 +1671,21 @@ private:
   // overruns. Per-block figures live on each block (ChainBlock::load).
   CallbackLoad callbackLoad;
   void publishBlockLoads(double budgetMicros) noexcept;
+
+  // Output safety (ProcessorMetrics.cpp). `rtChainReady`: the chain stage ran
+  // this callback and no block is waiting for its first model.
+  OutputGuard outputGuard;
+  bool rtChainReady = false;
+  void silenceFaultyBlock(ChainBlock& block, juce::AudioBuffer<float>& buffer);
+  void guardOutput(juce::AudioBuffer<float>& buffer);
+  // Some block has yet to play its first model. Caller holds chainMutex.
+  bool anyBlockAwaitsModel() const {
+    for (const auto& l : lanes)
+      for (const auto& block : l)
+        if (block->modelLoading && !block->loaded)
+          return true;
+    return false;
+  }
 
   // Meter level tracking, per channel (mono sources report L == R).
   mutable std::atomic<float> inputMeterLevelL{-60.0f};

@@ -339,6 +339,10 @@ struct ChainBlock {
   std::atomic<float> outputMeterDbL{-60.0f};
   std::atomic<float> outputMeterDbR{-60.0f};
 
+  // How long this block's output has been non-finite without a break
+  // (audio thread; see silenceFaultyBlock).
+  int faultySamples{0};
+
   // What this block costs and how often it clips (getPerformanceMetrics).
   BlockLoad load;
 
@@ -359,6 +363,16 @@ struct ChainBlock {
     for (auto* tail : {irTailMono.get(), irTailStereo.get()})
       if (tail != nullptr)
         tail->reset();
+  }
+
+  // Forget everything heard so far. Safe on the audio thread, which is why a
+  // NAM keeps its history: nam::DSP has no realtime-safe reset.
+  void resetHistory() {
+    resetIr();
+    irBaseRateIsland.reset();
+    eq.resetState();
+    if (fxEngine != nullptr)
+      fxEngine->reset();
   }
 
   ChainBlock(const std::string& blockId, ChainBlockType blockType)

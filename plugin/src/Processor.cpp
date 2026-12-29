@@ -675,8 +675,10 @@ void TONE3000Processor::prepareChain(std::vector<std::unique_ptr<ChainBlock>>& b
     block->outputGainSmoother.reset(chainRate, 0.05f);
     block->mixSmoother.reset(chainRate, 0.05f);
     block->namNormalizationSmoother.reset(chainRate, 0.05f);
-    block->inputGainSmoother.setCurrentAndTargetValue(1.0f);   // updated on first process
-    block->outputGainSmoother.setCurrentAndTargetValue(1.0f);  // updated on first process
+    block->inputGainSmoother.setCurrentAndTargetValue(
+        juce::Decibels::decibelsToGain((block->inputGainNormalized - 0.5f) * 48.0f));
+    block->outputGainSmoother.setCurrentAndTargetValue(
+        juce::Decibels::decibelsToGain((block->outputGainNormalized - 0.5f) * 48.0f));
     block->mixSmoother.setCurrentAndTargetValue(block->mixNormalized);
     block->namNormalizationSmoother.setCurrentAndTargetValue(1.0f);
     block->wetFadeGain.reset(chainRate, kWetFadeSeconds);
@@ -1063,6 +1065,8 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
   // a callback actually forks (lanes or NAM phases); starting it here
   // unconditionally keeps the multi-core toggle a pure dispatch gate.
   rtWorkerPool.start(sampleRate, samplesPerBlock);
+
+  outputGuard.prepare(sampleRate, /*openAtOnce=*/isNonRealtime());
 
   // Tone stack coefficients at the real host rate (the construction-time
   // seeds are unity at 48 kHz).
@@ -1553,6 +1557,11 @@ void TONE3000Processor::processLane(ChainSide side, juce::AudioBuffer<float>& bu
       }
     }
 
+    if (allFinite(buffer.getArrayOfReadPointers(), numChannels, numSamples))
+      block->faultySamples = 0;
+    else
+      silenceFaultyBlock(*block, buffer);
+
     // Fade handshake: tell a waiting requester the wet path is fully
     // silent and its change (swap/removal) can splice in silently. Which
     // gain carried the fade depends on the swap's shape (see ChainBlock.h).
@@ -1946,6 +1955,13 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     return;
   }
 
+  // A device can hand over rubbish; nothing with a memory may hear it.
+  if (!allFinite(buffer.getArrayOfReadPointers(), numChannels, numSamples)) {
+    buffer.clear();
+    outputGuard.reportFault();
+  }
+  rtChainReady = false;
+
   updateCachedParameters();
 
   // Heartbeat for isAudioActive(): fade handshakes skip their bounded waits
@@ -2169,6 +2185,7 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     }
     advancePreVoices(numSamples);
     publishBlockLoads(budgetMicros);
+    rtChainReady = !outputGuard.isStarting() || !anyBlockAwaitsModel();
   };
 
   {
@@ -2285,6 +2302,8 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     outputMeterLevelL.store(peakToDb(peakL));
     outputMeterLevelR.store(peakToDb(peakR));
   }
+
+  guardOutput(buffer);
 }
 
 // ##################

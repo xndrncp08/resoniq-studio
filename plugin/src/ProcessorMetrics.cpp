@@ -1,5 +1,4 @@
-// Live performance figures for the interface (see LoadMeter.h and
-// getPerformanceMetrics in Processor.h).
+// Live performance figures (LoadMeter.h) and output safety (OutputGuard.h).
 #include "Processor.h"
 
 namespace {
@@ -42,6 +41,12 @@ juce::var TONE3000Processor::getPerformanceMetrics() const {
   latency->setProperty("pitchShiftSamples", latencySamples - chainBoundaryLatency);
   root->setProperty("latency", juce::var(latency.get()));
 
+  juce::DynamicObject::Ptr output = new juce::DynamicObject();
+  output->setProperty("runaway", isOutputRunaway());
+  output->setProperty("runawayEvents", static_cast<juce::int64>(outputGuard.getRunawayEvents()));
+  output->setProperty("nonFiniteEvents", static_cast<juce::int64>(outputGuard.getNonFiniteEvents()));
+  root->setProperty("output", juce::var(output.get()));
+
   juce::Array<juce::var> blocks;
   {
     juce::ScopedLock lock(chainMutex);
@@ -55,6 +60,7 @@ juce::var TONE3000Processor::getPerformanceMetrics() const {
         addLoad(*row, block->load.time);
         row->setProperty("inputClips", static_cast<juce::int64>(block->load.inputClips.load()));
         row->setProperty("outputClips", static_cast<juce::int64>(block->load.outputClips.load()));
+        row->setProperty("faults", static_cast<juce::int64>(block->load.faults.load()));
         blocks.add(juce::var(row.get()));
       }
   }
@@ -73,4 +79,59 @@ void TONE3000Processor::resetPerformanceMetrics() {
   // one was mid-update.
   callbackLoad.reset();
   callbackLoad.resetRequested.store(true, std::memory_order_release);
+}
+
+// Audio thread (or the worker running this lane), under chainMutex: `block`
+// left a non-finite sample in `buffer`. Silencing it here keeps the blocks
+// after it clean, so only the one at fault loses its state.
+void TONE3000Processor::silenceFaultyBlock(ChainBlock& block, juce::AudioBuffer<float>& buffer) {
+  buffer.clear();
+  block.resetHistory();
+  block.swapWetMuteGain.setCurrentAndTargetValue(0.0f);  // back in over the switch ramp
+  block.load.faults.fetch_add(1, std::memory_order_relaxed);
+  outputGuard.reportFault();
+
+  // A capture forgets the bad samples within its receptive field, all but a
+  // recurrent one. That one goes the way of a capture that throws.
+  block.faultySamples += buffer.getNumSamples();
+  if (block.type == ChainBlockType::NAM && block.faultySamples > chainSampleRate()) {
+    block.loaded = false;
+    block.rtProcessingFailed.store(true);
+    bumpChainRevision();
+  }
+}
+
+// Audio thread, the very end of the callback.
+void TONE3000Processor::guardOutput(juce::AudioBuffer<float>& buffer) {
+  const bool finite = outputGuard.process(buffer.getArrayOfWritePointers(), buffer.getNumChannels(),
+                                          buffer.getNumSamples(), rtChainReady);
+  if (outputGuard.isSilent()) {
+    outputMeterLevelL.store(-60.0f);
+    outputMeterLevelR.store(-60.0f);
+  }
+  if (finite)
+    return;
+
+  // Every block checked out, so it is one of the stages after them.
+  dcBlocker.reset();
+  bassFilter.reset();
+  midFilter.reset();
+  trebleFilter.reset();
+  spread.forceIdle();
+  stereoOffset.forceIdle();
+  juce::ScopedTryLock lock(chainMutex);  // held: the next callback tries again
+  if (lock.isLocked()) {
+    chainOversampler.reset();
+    mergeMixerSnapPending = true;
+  }
+}
+
+void TONE3000Processor::clearOutputRunaway() {
+  {
+    juce::ScopedLock lock(chainMutex);
+    for (auto& l : lanes)
+      for (auto& block : l)
+        block->resetHistory();
+  }
+  outputGuard.clear();
 }

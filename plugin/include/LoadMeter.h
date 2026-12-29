@@ -71,6 +71,8 @@ struct BlockLoad {
   LoadMeter time;
   // Chain passes whose post-gain input / final output went over full scale.
   std::atomic<uint32_t> inputClips{0}, outputClips{0};
+  // Chain passes silenced for a non-finite sample (see silenceFaultyBlock).
+  std::atomic<uint32_t> faults{0};
   // Spent so far in this callback, which can carry several chain passes.
   double pendingMicros = 0.0;
 
@@ -88,6 +90,7 @@ struct BlockLoad {
     time.reset();
     inputClips.store(0, std::memory_order_relaxed);
     outputClips.store(0, std::memory_order_relaxed);
+    faults.store(0, std::memory_order_relaxed);
   }
 };
 

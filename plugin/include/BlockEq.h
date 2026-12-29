@@ -89,6 +89,12 @@ public:
 
   bool isActive() const { return enabled && anyBandActive; }
 
+  /** Drop the filters' history. Under chainMutex, any thread. */
+  void resetState() noexcept {
+    for (auto& f : filters)
+      f.resetState();
+  }
+
   /** Audio thread (under chainMutex). Processes up to 2 channels in place.
       Only call when isActive(). */
   void process(juce::AudioBuffer<float>& buffer);
