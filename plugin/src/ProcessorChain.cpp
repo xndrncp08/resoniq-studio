@@ -1996,7 +1996,7 @@ bool TONE3000Processor::setBlockIrStereo(const std::string& blockId, bool stereo
   return true;
 }
 
-bool TONE3000Processor::toggleBlockPower(int position, bool rightLane) {
+bool TONE3000Processor::toggleBlockPower(int position, bool rightLane, std::optional<bool> to) {
   // The Right chain only processes in stereo mode; a mapped right-block
   // stomp outside it must not edit chain state the user can't see.
   if (rightLane && !isStereoMode())
@@ -2021,8 +2021,8 @@ bool TONE3000Processor::toggleBlockPower(int position, bool rightLane) {
       }
     }
   }
-  if (blockId.empty())
-    return false;  // path shorter than the mapped slot
+  if (blockId.empty() || to == enabled)
+    return false;  // path shorter than the mapped slot, or nothing to do
   return setBlockParam(blockId, "enabled", enabled ? 0.0 : 1.0);
 }
 

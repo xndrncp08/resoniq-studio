@@ -1,5 +1,12 @@
 #include "MidiMapper.h"
 
+namespace {
+
+constexpr const char* kModeNames[] = {"absolute", "toggle", "momentary"};
+constexpr int kFineOffset = 32;  // CC n's 14-bit partner, for n below it
+
+}  // namespace
+
 MidiMapper::MidiMapper(juce::AudioProcessorValueTreeState& params) : parameters(params) {}
 
 MidiMapper::~MidiMapper() {
@@ -48,8 +55,16 @@ void MidiMapper::processMidi(const juce::MidiBuffer& midi) {
         continue;
       if (!learnArmed.exchange(false))
         break;  // another callback captured first
+      const int number = msg.isController() ? msg.getControllerNumber() : msg.getNoteNumber();
+      // A 14-bit control sends its fine half right behind.
+      bool fine = false;
+      if (msg.isController() && number < kFineOffset)
+        for (const auto other : midi)
+          fine = fine || (other.getMessage().isControllerOfType(number + kFineOffset) &&
+                          other.getMessage().getChannel() == msg.getChannel());
+      capturedHighRes.store(fine);
       capturedSource.store(static_cast<int>(msg.isController() ? Source::cc : Source::note));
-      capturedNumber.store(msg.isController() ? msg.getControllerNumber() : msg.getNoteNumber());
+      capturedNumber.store(number);
       triggerAsyncUpdate();
       break;
     }
@@ -72,26 +87,87 @@ void MidiMapper::processMidi(const juce::MidiBuffer& midi) {
       continue;
     }
 
-    if (!msg.isController() && !msg.isNoteOn())
+    if (!msg.isController() && !msg.isNoteOnOrOff())
       continue;
     const auto source = msg.isController() ? Source::cc : Source::note;
     const int number = msg.isController() ? msg.getControllerNumber() : msg.getNoteNumber();
     for (auto& mapping : mappings)
-      if (mapping.source == source && mapping.number == number)
+      if (mapping.source == source &&
+          (mapping.number == number ||
+           (mapping.highRes && mapping.number + kFineOffset == number)))
         applyEvent(mapping, msg);
   }
 }
 
 void MidiMapper::applyEvent(Mapping& mapping, const juce::MidiMessage& msg) {
-  if (mapping.toggle) {
+  const int value = msg.isController() ? msg.getControllerValue() : msg.isNoteOn() ? 127 : 0;
+
+  if (mapping.mode == Mode::absolute) {
+    float position = static_cast<float>(value) / 127.0f;
+    if (mapping.highRes) {
+      int& full = mapping.lastCcValue;
+      if (msg.getControllerNumber() != mapping.number) {
+        if (full < 0)
+          return;  // half a value
+        full = (full & ~127) | value;
+      } else if (full < 0) {
+        full = value * 129;  // the whole range in 7 bits, until the fine half is in
+      } else {
+        // The nearest the control can be, so the coarse half alone never
+        // overshoots what the fine half behind it corrects.
+        full = juce::jlimit(value << 7, (value << 7) | 127, full);
+      }
+      position = static_cast<float>(full) / 16383.0f;
+    }
+    mapping.param->setValueNotifyingHost(mapping.shaped(position));
+    return;
+  }
+
+  if (msg.isController() && msg.getControllerNumber() != mapping.number)
+    return;  // a switch has no fine half
+
+  if (mapping.mode == Mode::momentary) {
+    const bool held = value >= 64;
+    const bool news = mapping.lastCcValue < 0 || (mapping.lastCcValue >= 64) != held;
+    mapping.lastCcValue = value;
+    if (!news)
+      return;
+    const bool on = held != mapping.invert;
+    switch (mapping.kind) {
+      case Kind::parameter:
+        mapping.param->setValueNotifyingHost(on ? mapping.max : mapping.min);
+        return;
+      case Kind::blockPower: {
+        const auto bit = juce::uint64(1) << mapping.blockIndex;
+        auto& states = mapping.rightBlock ? heldRightBlocks : heldBlocks;
+        if (on)
+          states.fetch_or(bit);
+        else
+          states.fetch_and(~bit);
+        (mapping.rightBlock ? movedRightBlocks : movedBlocks).fetch_or(bit);
+        break;
+      }
+      case Kind::stereoMode: pendingStereoSet.store(on ? 1 : 0); break;
+      // The screen is only ever toggled: once on the way down, once back.
+      case Kind::tuner: pendingTunerToggles.fetch_add(1); break;
+      case Kind::presetStep:
+      case Kind::scene: return;
+    }
+    triggerAsyncUpdate();
+    return;
+  }
+
+  if (mapping.mode == Mode::toggle) {
     // Note-ons always fire. For CCs, detect a *press*: any value ≥ 64, or a
     // value < 64 that doesn't follow a ≥ 64 one from this control. A
     // momentary switch (127 then 0) still fires once per stomp (the 0 is
     // its release), while footswitches programmed to send only low values (a
     // common programmable-pedal setup) fire on every message instead of
     // being silently dropped by a plain ≥ 64 gate.
-    if (msg.isController()) {
-      const int value = msg.getControllerValue();
+    if (!msg.isController()) {
+      if (!msg.isNoteOn())
+        return;
+    } else {
       const bool press = value >= 64 || mapping.lastCcValue < 64;
       mapping.lastCcValue = value;
       if (!press)
@@ -127,15 +203,15 @@ void MidiMapper::applyEvent(Mapping& mapping, const juce::MidiMessage& msg) {
         triggerAsyncUpdate();
         return;
       case Kind::parameter: {
+        // To the end of the range it is further from.
         auto& param = *mapping.param;
-        param.setValueNotifyingHost(param.getValue() < 0.5f ? 1.0f : 0.0f);
+        const float now = param.getValue();
+        param.setValueNotifyingHost(
+            std::abs(now - mapping.min) < std::abs(now - mapping.max) ? mapping.max : mapping.min);
         return;
       }
     }
-    return;
   }
-
-  mapping.param->setValueNotifyingHost(static_cast<float>(msg.getControllerValue()) / 127.0f);
 }
 
 //==============================================================================
@@ -156,6 +232,14 @@ juce::var MidiMapper::getState() const {
       m->setProperty("targetId", mapping.targetId);
       m->setProperty("source", sourceToString(mapping.source));
       m->setProperty("number", mapping.number);
+      m->setProperty("min", mapping.min);
+      m->setProperty("max", mapping.max);
+      m->setProperty("invert", mapping.invert);
+      m->setProperty("curve", controlCurveName(mapping.curve));
+      m->setProperty("mode", mapping.isTrigger()
+                                 ? "trigger"
+                                 : kModeNames[static_cast<int>(mapping.mode)]);
+      m->setProperty("highRes", mapping.highRes);
       list.add(juce::var(m));
     }
   }
@@ -219,6 +303,55 @@ bool MidiMapper::setCcMapping(const juce::String& targetId, int ccNumber) {
   return true;
 }
 
+bool MidiMapper::setMappingOptions(const juce::String& targetId, const juce::var& options) {
+  if (!options.isObject())
+    return false;
+  {
+    const juce::SpinLock::ScopedLockType lock(mapLock);
+    const auto it = std::find_if(mappings.begin(), mappings.end(),
+                                 [&](const Mapping& m) { return m.targetId == targetId; });
+    if (it == mappings.end() || !readOptions(*it, options))
+      return false;
+  }
+  notifyChanged();
+  return true;
+}
+
+MidiMapper::Mode MidiMapper::defaultMode(const Mapping& mapping) {
+  const bool continuous = mapping.kind == Kind::parameter && !mapping.param->isBoolean();
+  return continuous && mapping.source == Source::cc ? Mode::absolute : Mode::toggle;
+}
+
+template <typename Options>
+bool MidiMapper::readOptions(Mapping& mapping, const Options& from) {
+  Mapping out = mapping;
+  out.min = static_cast<float>(from.getProperty("min", out.min));
+  out.max = static_cast<float>(from.getProperty("max", out.max));
+  out.invert = from.getProperty("invert", out.invert);
+  out.curve =
+      controlCurveFromName(from.getProperty("curve", controlCurveName(out.curve)).toString());
+  out.highRes = from.getProperty("highRes", out.highRes);
+  const auto name = from.getProperty("mode", kModeNames[static_cast<int>(out.mode)]).toString();
+  const auto mode = std::find_if(std::begin(kModeNames), std::end(kModeNames),
+                                 [&](const char* each) { return name == each; });
+  if (!std::isfinite(out.min) || !std::isfinite(out.max) || mode == std::end(kModeNames))
+    return false;
+  out.min = juce::jlimit(0.0f, 1.0f, out.min);
+  out.max = juce::jlimit(0.0f, 1.0f, out.max);
+  out.mode = static_cast<Mode>(mode - std::begin(kModeNames));
+
+  const auto usual = defaultMode(out);
+  if ((out.mode == Mode::absolute && usual != Mode::absolute) ||
+      (out.mode != usual && out.isTrigger()) ||
+      (out.highRes && (out.source != Source::cc || out.number >= kFineOffset ||
+                       usual != Mode::absolute)))
+    return false;
+  if (out.mode != mapping.mode || out.highRes != mapping.highRes)
+    out.lastCcValue = -1;  // it meant something else
+  mapping = std::move(out);
+  return true;
+}
+
 MidiMapper::Mapping MidiMapper::makeMapping(const juce::String& targetId, Source source,
                                             int number) const {
   const auto block = blockPowerTargetFor(targetId);
@@ -234,10 +367,10 @@ MidiMapper::Mapping MidiMapper::makeMapping(const juce::String& targetId, Source
                                                 : Kind::parameter;
   auto* param = kind == Kind::parameter ? parameters.getParameter(targetId) : nullptr;
   jassert(kind != Kind::parameter || param != nullptr);  // callers validate the id first
-  const bool toggle = kind != Kind::parameter || source == Source::note ||
-                      (param != nullptr && param->isBoolean());
-  return {targetId, kind, param, block.index, block.right, presetDelta, scene,
-          source,   number, toggle};
+  Mapping mapping{targetId, kind, param, block.index, block.right, presetDelta, scene, source,
+                  number};
+  mapping.mode = defaultMode(mapping);
+  return mapping;
 }
 
 void MidiMapper::notifyChanged() {
@@ -252,6 +385,7 @@ void MidiMapper::handleAsyncUpdate() {
     const auto source = static_cast<Source>(capturedSource.load());
     if (isValidTarget(learnTargetId)) {
       auto mapping = makeMapping(learnTargetId, source, number);
+      mapping.highRes = capturedHighRes.load() && mapping.mode == Mode::absolute;
       const juce::SpinLock::ScopedLockType lock(mapLock);
       std::erase_if(mappings, [&](const Mapping& m) { return m.targetId == learnTargetId; });
       mappings.push_back(std::move(mapping));
@@ -275,8 +409,19 @@ void MidiMapper::handleAsyncUpdate() {
     if ((rightToggles & 1) != 0 && onBlockPowerToggle)
       onBlockPowerToggle(index, true);
 
+  for (const bool right : {false, true}) {
+    auto moved = (right ? movedRightBlocks : movedBlocks).exchange(0);
+    const auto held = (right ? heldRightBlocks : heldBlocks).load();
+    for (int index = 0; moved != 0; ++index, moved >>= 1)
+      if ((moved & 1) != 0 && onBlockPowerSet)
+        onBlockPowerSet(index, right, ((held >> index) & 1) != 0);
+  }
+
   if (pendingStereoToggles.exchange(0) % 2 != 0 && onStereoToggle)
     onStereoToggle();
+
+  if (const int stereo = pendingStereoSet.exchange(-1); stereo >= 0 && onStereoSet)
+    onStereoSet(stereo == 1);
 
   if (pendingTunerToggles.exchange(0) % 2 != 0 && onTunerToggle)
     onTunerToggle();
@@ -306,6 +451,20 @@ juce::ValueTree MidiMapper::toValueTree() const {
     child.setProperty("targetId", mapping.targetId, nullptr);
     child.setProperty("source", sourceToString(mapping.source), nullptr);
     child.setProperty("number", mapping.number, nullptr);
+    // Options only where they aren't the default, so a plain map is stored
+    // as it always was.
+    if (mapping.min != 0.0f || mapping.max != 1.0f) {
+      child.setProperty("min", mapping.min, nullptr);
+      child.setProperty("max", mapping.max, nullptr);
+    }
+    if (mapping.invert)
+      child.setProperty("invert", true, nullptr);
+    if (mapping.curve != ControlCurve::Linear)
+      child.setProperty("curve", controlCurveName(mapping.curve), nullptr);
+    if (mapping.mode != defaultMode(mapping))
+      child.setProperty("mode", kModeNames[static_cast<int>(mapping.mode)], nullptr);
+    if (mapping.highRes)
+      child.setProperty("highRes", true, nullptr);
     tree.appendChild(child, nullptr);
   }
   return tree;
@@ -326,6 +485,7 @@ void MidiMapper::restoreFromValueTree(const juce::ValueTree& tree) {
       restored.push_back(makeMapping(targetId,
                                      sourceFromString(child.getProperty("source").toString()),
                                      static_cast<int>(child.getProperty("number", 0))));
+      readOptions(restored.back(), child);  // options that don't fit: the defaults
     }
   }
 

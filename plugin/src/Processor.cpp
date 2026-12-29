@@ -120,7 +120,11 @@ TONE3000Processor::TONE3000Processor()
   midiMapper.onBlockPowerToggle = [this](int index, bool right) {
     toggleBlockPower(index, right);
   };
+  midiMapper.onBlockPowerSet = [this](int index, bool right, bool on) {
+    toggleBlockPower(index, right, on);
+  };
   midiMapper.onStereoToggle = [this] { setStereoMode(!isStereoMode()); };
+  midiMapper.onStereoSet = [this](bool on) { setStereoMode(on); };
 
   // Both chains start at their minimum slot layout (kMinLaneSlots
   // pass-through insert placeholders). The right chain stays invisible until

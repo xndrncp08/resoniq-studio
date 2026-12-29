@@ -15,7 +15,9 @@
 //   - block-power targets deliver their position and lane (left / right),
 //   - preset prev/next virtual targets deliver coalesced step deltas,
 //   - the tuner target delivers one toggle per stomp,
-//   - program changes deliver their program number unmapped.
+//   - program changes deliver their program number unmapped,
+//   - options (range, inversion, curve, momentary, 14 bits) shape a mapping,
+//     are validated and saved, and leave older maps exactly as they were.
 //
 // The mapper defers non-parameter work to the message thread via
 // AsyncUpdater, so these tests pump the dispatch loop (the test target
@@ -24,6 +26,8 @@
 
 #include <gtest/gtest.h>
 #include <juce_events/juce_events.h>
+
+#include <limits>
 
 namespace {
 
@@ -261,6 +265,209 @@ TEST(MidiMapperTest, ProgramChangeDeliversProgramNumber) {
 
   ASSERT_EQ(programs.size(), 1u);
   EXPECT_EQ(programs[0], 5);
+}
+
+// Options: range, inversion, curve, mode, 14 bits.
+
+juce::var options(std::initializer_list<std::pair<const char*, juce::var>> values) {
+  juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+  for (const auto& [name, value] : values)
+    obj->setProperty(name, value);
+  return juce::var(obj.get());
+}
+
+float normalized(TONE3000Processor& proc, const char* id) {
+  return proc.parameters.getParameter(id)->getValue();
+}
+
+juce::MidiBuffer noteOffEvent(int note) {
+  juce::MidiBuffer midi;
+  midi.addEvent(juce::MidiMessage::noteOff(1, note), 0);
+  return midi;
+}
+
+TEST(MidiMapperTest, AMappingCoversItsRangeInverted) {
+  TONE3000Processor proc;
+  auto& mapper = proc.midiMapper;
+  ASSERT_TRUE(mapper.setCcMapping("macro1", 11));
+  const auto at = [&](int value) {
+    mapper.processMidi(ccEvent(11, value));
+    return normalized(proc, "macro1");
+  };
+  EXPECT_FLOAT_EQ(at(127), 1.0f);
+  ASSERT_TRUE(mapper.setMappingOptions("macro1", options({{"min", 0.2}, {"max", 0.6}})));
+  EXPECT_NEAR(at(0), 0.2f, 1.0e-4f);
+  EXPECT_NEAR(at(127), 0.6f, 1.0e-4f);
+  ASSERT_TRUE(mapper.setMappingOptions("macro1", options({{"invert", true}})));
+  EXPECT_NEAR(at(0), 0.6f, 1.0e-4f) << "and the range stays";
+  EXPECT_NEAR(at(127), 0.2f, 1.0e-4f);
+  ASSERT_TRUE(mapper.setMappingOptions("macro1", options({{"invert", false}, {"curve", "s"}})));
+  EXPECT_NEAR(at(32), 0.2f + 0.4f * curveValue(ControlCurve::S, 32.0f / 127.0f, 0.0f, 1.0f), 1.0e-4f);
+  EXPECT_LT(at(32), 0.27f) << "slow at the ends";
+  // The other way round is a range too.
+  ASSERT_TRUE(mapper.setMappingOptions(
+      "macro1", options({{"min", 1.0}, {"max", 0.5}, {"curve", "linear"}})));
+  EXPECT_NEAR(at(0), 1.0f, 1.0e-4f);
+  EXPECT_NEAR(at(127), 0.5f, 1.0e-4f);
+}
+
+TEST(MidiMapperTest, FourteenBitsMoveSmoothly) {
+  TONE3000Processor proc;
+  auto& mapper = proc.midiMapper;
+  // Learned as a pair when both halves arrive.
+  auto wiggle = ccEvent(4, 64);
+  wiggle.addEvent(juce::MidiMessage::controllerEvent(1, 36, 5), 1);
+  learn(proc, "macro1", wiggle);
+  ASSERT_TRUE(static_cast<bool>(mapper.getState()["mappings"][0]["highRes"]));
+
+  // A slow heel-to-toe sweep: both halves at every step, never backwards.
+  float last = -1.0f, largest = 0.0f;
+  for (int value = 0; value <= 16383; value += 13) {
+    for (const auto& half : {ccEvent(4, value >> 7), ccEvent(36, value & 127)}) {
+      mapper.processMidi(half);
+      const float now = normalized(proc, "macro1");
+      EXPECT_GE(now, last - 1.0e-6f) << value;
+      if (value > 0)
+        largest = std::max(largest, now - last);
+      last = now;
+    }
+  }
+  EXPECT_LT(largest, 0.002f) << "128 steps would be 0.008 each";
+  mapper.processMidi(ccEvent(4, 127));
+  mapper.processMidi(ccEvent(36, 127));
+  EXPECT_FLOAT_EQ(normalized(proc, "macro1"), 1.0f);
+  mapper.processMidi(ccEvent(4, 0));
+  mapper.processMidi(ccEvent(36, 0));
+  EXPECT_FLOAT_EQ(normalized(proc, "macro1"), 0.0f);
+
+  // Without the option the fine half is another control altogether.
+  ASSERT_TRUE(mapper.setMappingOptions("macro1", options({{"highRes", false}})));
+  mapper.processMidi(ccEvent(4, 127));
+  mapper.processMidi(ccEvent(36, 0));
+  EXPECT_FLOAT_EQ(normalized(proc, "macro1"), 1.0f);
+}
+
+TEST(MidiMapperTest, MomentaryIsOnWhileHeld) {
+  TONE3000Processor proc;
+  auto& mapper = proc.midiMapper;
+  proc.parameters.getParameter("gateEnabled")->setValueNotifyingHost(0.0f);
+  ASSERT_TRUE(mapper.setCcMapping("gateEnabled", 64));
+  ASSERT_TRUE(mapper.setMappingOptions("gateEnabled", options({{"mode", "momentary"}})));
+  mapper.processMidi(ccEvent(64, 127));
+  EXPECT_FLOAT_EQ(normalized(proc, "gateEnabled"), 1.0f);
+  mapper.processMidi(ccEvent(64, 90));
+  EXPECT_FLOAT_EQ(normalized(proc, "gateEnabled"), 1.0f);
+  mapper.processMidi(ccEvent(64, 0));
+  EXPECT_FLOAT_EQ(normalized(proc, "gateEnabled"), 0.0f);
+
+  // A held note, on a continuous target with a range.
+  learn(proc, "macro2", noteOnEvent(60));
+  ASSERT_TRUE(mapper.setMappingOptions(
+      "macro2", options({{"mode", "momentary"}, {"min", 0.1}, {"max", 0.9}})));
+  mapper.processMidi(noteOnEvent(60));
+  EXPECT_NEAR(normalized(proc, "macro2"), 0.9f, 1.0e-4f);
+  mapper.processMidi(noteOffEvent(60));
+  EXPECT_NEAR(normalized(proc, "macro2"), 0.1f, 1.0e-4f);
+  // As a toggle the same note goes between the same two.
+  ASSERT_TRUE(mapper.setMappingOptions("macro2", options({{"mode", "toggle"}})));
+  mapper.processMidi(noteOnEvent(60));
+  mapper.processMidi(noteOffEvent(60));
+  EXPECT_NEAR(normalized(proc, "macro2"), 0.9f, 1.0e-4f);
+  mapper.processMidi(noteOnEvent(60));
+  EXPECT_NEAR(normalized(proc, "macro2"), 0.1f, 1.0e-4f);
+}
+
+// A held block follows the switch, whatever state it was found in.
+TEST(MidiMapperTest, MomentaryBlockPowerSetsRatherThanFlips) {
+  TONE3000Processor proc;
+  const auto boost = proc.addFxBlock("boost");
+  const auto isOn = [&] {
+    return static_cast<bool>(proc.getChainState(-1)["chain"][0]["params"]["enabled"]);
+  };
+  auto& mapper = proc.midiMapper;
+  ASSERT_TRUE(mapper.setCcMapping("block1Power", 80));
+  ASSERT_TRUE(mapper.setMappingOptions("block1Power", options({{"mode", "momentary"}})));
+  ASSERT_TRUE(isOn());
+  mapper.processMidi(ccEvent(80, 127));
+  pumpMessages();
+  EXPECT_TRUE(isOn()) << "already on, stays on";
+  mapper.processMidi(ccEvent(80, 0));
+  pumpMessages();
+  EXPECT_FALSE(isOn());
+  mapper.processMidi(ccEvent(80, 127));
+  pumpMessages();
+  EXPECT_TRUE(isOn());
+
+  ASSERT_TRUE(mapper.setMappingOptions("block1Power", options({{"invert", true}})));
+  mapper.processMidi(ccEvent(80, 0));
+  mapper.processMidi(ccEvent(80, 127));
+  pumpMessages();
+  EXPECT_FALSE(isOn()) << "inverted: off while held";
+
+  ASSERT_TRUE(mapper.setCcMapping("stereoEnabled", 81));
+  ASSERT_TRUE(mapper.setMappingOptions("stereoEnabled", options({{"mode", "momentary"}})));
+  mapper.processMidi(ccEvent(81, 127));
+  pumpMessages();
+  EXPECT_TRUE(proc.isStereoMode());
+  mapper.processMidi(ccEvent(81, 0));
+  pumpMessages();
+  EXPECT_FALSE(proc.isStereoMode());
+}
+
+TEST(MidiMapperTest, RefusesOptionsThatDontFit) {
+  TONE3000Processor proc;
+  auto& mapper = proc.midiMapper;
+  EXPECT_FALSE(mapper.setMappingOptions("macro1", options({{"min", 0.5}}))) << "no mapping";
+  ASSERT_TRUE(mapper.setCcMapping("macro1", 40));
+  ASSERT_TRUE(mapper.setCcMapping("scene1", 41));
+  ASSERT_TRUE(mapper.setCcMapping("gateEnabled", 5));
+  const auto before = juce::JSON::toString(mapper.getState());
+  EXPECT_FALSE(mapper.setMappingOptions("macro1", options({{"highRes", true}}))) << "CC 40 has no fine half";
+  EXPECT_FALSE(mapper.setMappingOptions("gateEnabled", options({{"highRes", true}})));
+  EXPECT_FALSE(mapper.setMappingOptions("gateEnabled", options({{"mode", "absolute"}})));
+  EXPECT_FALSE(mapper.setMappingOptions("scene1", options({{"mode", "momentary"}})));
+  EXPECT_FALSE(mapper.setMappingOptions("macro1", options({{"mode", "sideways"}})));
+  EXPECT_FALSE(mapper.setMappingOptions(
+      "macro1", options({{"max", std::numeric_limits<double>::quiet_NaN()}})));
+  EXPECT_FALSE(mapper.setMappingOptions("macro1", "words"));
+  EXPECT_EQ(juce::JSON::toString(mapper.getState()), before);
+  ASSERT_TRUE(mapper.setMappingOptions("macro1", options({{"min", -4.0}, {"max", 9.0}})));
+  EXPECT_FLOAT_EQ(static_cast<float>(mapper.getState()["mappings"][0]["max"]), 1.0f);
+}
+
+TEST(MidiMapperTest, OptionsAreSavedAndOldMapsOpenUnchanged) {
+  TONE3000Processor proc;
+  auto& mapper = proc.midiMapper;
+  ASSERT_TRUE(mapper.setCcMapping("macro1", 4));
+  ASSERT_TRUE(mapper.setCcMapping("gateEnabled", 64));
+  ASSERT_TRUE(mapper.setCcMapping("scene2", 65));
+  // Without options: what earlier versions wrote, to the letter.
+  for (const auto& child : mapper.toValueTree())
+    EXPECT_EQ(child.getNumProperties(), 3);
+  const auto plain = juce::JSON::toString(mapper.getState());
+  proc.midiMapper.restoreFromValueTree(mapper.toValueTree().createCopy());
+  EXPECT_EQ(juce::JSON::toString(mapper.getState()), plain);
+
+  ASSERT_TRUE(mapper.setMappingOptions("macro1", options({{"min", 0.25}, {"max", 0.75},
+                                                          {"invert", true}, {"curve", "log"},
+                                                          {"highRes", true}})));
+  ASSERT_TRUE(mapper.setMappingOptions("gateEnabled", options({{"mode", "momentary"}})));
+  juce::MemoryBlock saved;
+  proc.getStateInformation(saved);
+  TONE3000Processor reopened;
+  reopened.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+  EXPECT_EQ(juce::JSON::toString(reopened.midiMapper.getState()["mappings"]),
+            juce::JSON::toString(mapper.getState()["mappings"]));
+
+  // Damaged options fall back; the mapping itself survives.
+  auto damaged = mapper.toValueTree().createCopy();
+  damaged.getChild(0).setProperty("mode", 17, nullptr);
+  damaged.getChild(1).setProperty("min", "low", nullptr);
+  mapper.restoreFromValueTree(damaged);
+  const juce::var state = mapper.getState();
+  EXPECT_EQ(state["mappings"].size(), 3);
+  EXPECT_EQ(state["mappings"][0]["mode"].toString(), juce::String("absolute"));
+  EXPECT_FALSE(static_cast<bool>(state["mappings"][0]["highRes"]));
 }
 
 }  // namespace

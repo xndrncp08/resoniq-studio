@@ -1177,10 +1177,10 @@ private:
   // starts at the first preset and a backward step at the last.
   bool stepPreset(int delta);
   // Toggle the enabled flag of a lane's Nth tone block (0-based, insert
-  // slots skipped). Positional so mappings survive tone swaps and preset
+  // slots skipped), or set it to `to`. Positional so mappings survive tone swaps and preset
   // loads. No-op when the lane is shorter than N, and for the Right lane
   // outside stereo mode, so an inert lane is never edited invisibly.
-  bool toggleBlockPower(int position, bool rightLane);
+  bool toggleBlockPower(int position, bool rightLane, std::optional<bool> to = {});
 
   // Preset internals (ProcessorPresets.cpp).
   // The faceplate parameters a preset carries. Explicitly scoped: rig

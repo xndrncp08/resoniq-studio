@@ -6,6 +6,8 @@
 #include <functional>
 #include <vector>
 
+#include "Macros.h"
+
 /**
  * MIDI CC / note → target mapping engine with Learn (and direct CC
  * assignment for typed-in numbers), plus program-change preset switching.
@@ -35,8 +37,10 @@
  * Model: one source per target (mapping identity == targetId); one physical
  * control may drive any number of targets. A global channel filter (omni by
  * default) gates everything, program changes included. Behavior is derived
- * from the pairing instead of configured:
- *   - CC on a continuous parameter → absolute (value/127 → normalized).
+ * from the pairing unless setMappingOptions says otherwise:
+ *   - CC on a continuous parameter → absolute (value/127 → normalized,
+ *     through the mapping's range, curve and inversion). A 14-bit mapping
+ *     reads CC n (0-31) as the coarse half and CC n + 32 as the fine one.
  *   - CC on any toggle/trigger target (boolean parameter, block power,
  *     stereo mode, preset step) → fires once per press. Press detection
  *     (see applyEvent): value ≥ 64 fires; a value < 64 also fires unless it
@@ -44,7 +48,10 @@
  *     release). Covers momentary pedals (127 then 0), latching values, and
  *     footswitches that only ever send low values; a plain ≥ 64 gate would
  *     drop that last kind entirely.
- *   - Note-on on any target → toggle (continuous flips 0 ↔ 1).
+ *   - Note-on on any target → toggle (continuous flips between the ends of
+ *     the mapping's range).
+ *   - Momentary (by option, anything but a trigger) → on while the control
+ *     is held (CC ≥ 64, or until the note-off), off when it is let go.
  *   - Program change n → onProgramChange(n), no mapping needed (the
  *     processor loads the nth preset in list order). Only raw-MIDI formats
  *     deliver PC here (Standalone, AU, LV2, CLAP): VST3 strips PC from the
@@ -71,7 +78,9 @@ public:
   void processMidi(const juce::MidiBuffer& midi);
 
   // Message thread (the UI's calls).
-  /** { channel, learnTargetId, mappings: [{ targetId, source, number }] } */
+  /** { channel, learnTargetId, mappings: [{ targetId, source, number, min,
+      max, invert, curve, mode, highRes }] }; `mode` is "trigger" where a
+      press fires an action and there is nothing to choose. */
   juce::var getState() const;
   /** Global channel filter: 0 = omni, 1-16 = that channel only. */
   void setChannelFilter(int channel);
@@ -86,6 +95,14 @@ public:
       learn armed for it. Rejects unknown targets and numbers outside
       0-127. */
   bool setCcMapping(const juce::String& targetId, int ccNumber);
+  /** How a mapping plays: any of { min, max, invert, curve, mode, highRes },
+      what is left out stays. `min` / `max` (0-1 of the target's travel; min
+      above max is allowed) and `curve` ("linear", "log", "s") shape a
+      continuous target. `mode` is "absolute", "toggle" or "momentary".
+      `highRes` pairs CC n (0-31) with CC n + 32. False, and nothing
+      changes, for a target without a mapping or an option it can't have.
+      A new source for the target starts from the defaults again. */
+  bool setMappingOptions(const juce::String& targetId, const juce::var& options);
 
   // Plugin state.
   juce::ValueTree toValueTree() const;
@@ -104,8 +121,12 @@ public:
   /** A mapped block-power control fired for the given chain position
       (rightLane = the Right lane's Nth tone block, stereo mode only). */
   std::function<void(int blockIndex, bool rightLane)> onBlockPowerToggle;
+  /** A momentary block-power control was pressed or let go. */
+  std::function<void(int blockIndex, bool rightLane, bool on)> onBlockPowerSet;
   /** A mapped stereo-mode control fired (net of parity coalescing). */
   std::function<void()> onStereoToggle;
+  /** A momentary stereo-mode control was pressed or let go. */
+  std::function<void(bool on)> onStereoSet;
   /** A mapped scene control fired; the last one wins. */
   std::function<void(int index)> onSceneSelect;
   /** Mapped preset prev/next controls fired; delta is the net step count
@@ -117,6 +138,7 @@ public:
 
 private:
   enum class Source : int { cc = 0, note = 1 };
+  enum class Mode : int { absolute = 0, toggle = 1, momentary = 2 };
   enum class Kind : int { parameter = 0, blockPower = 1, stereoMode = 2, presetStep = 3, tuner = 4, scene = 5 };
 
   /** Virtual target id for the chain's stereo on/off (chain state, not an
@@ -139,11 +161,27 @@ private:
     int sceneIndex = -1;                          // Kind::scene only
     Source source = Source::cc;
     int number = 0;       // CC number or note number
-    bool toggle = false;  // derived: non-parameter kind, boolean param, or note source
-    // Audio-thread scratch for CC press detection (see applyEvent): the last
-    // controller value seen for this mapping, -1 before the first event.
+    Mode mode = Mode::absolute;  // see defaultMode
+    float min = 0.0f, max = 1.0f;
+    bool invert = false;
+    ControlCurve curve = ControlCurve::Linear;
+    bool highRes = false;
+    // Audio-thread scratch (see applyEvent): the last controller value seen
+    // for this mapping (14-bit if it is), -1 before the first event.
     int lastCcValue = -1;
+
+    bool isTrigger() const { return kind == Kind::presetStep || kind == Kind::scene; }
+    // Where a control at `position` (0..1) puts the target.
+    float shaped(float position) const {
+      return curveValue(curve, invert ? 1.0f - position : position, min, max);
+    }
   };
+  /** Absolute for a CC on a continuous parameter, toggle for the rest. */
+  static Mode defaultMode(const Mapping& mapping);
+  /** Reads the options `from` (a var or a ValueTree) has over `mapping`'s.
+      False, with `mapping` untouched, if one doesn't fit. */
+  template <typename Options>
+  static bool readOptions(Mapping& mapping, const Options& from);
 
   static Source sourceFromString(const juce::String& s) {
     return s == "note" ? Source::note : Source::cc;
@@ -194,6 +232,7 @@ private:
   std::atomic<bool> learnArmed{false};
   std::atomic<int> capturedSource{0};
   std::atomic<int> capturedNumber{-1};  // -1 = nothing captured
+  std::atomic<bool> capturedHighRes{false};
   juce::String learnTargetId;
 
   // Audio → message thread deliveries (see class comment).
@@ -201,7 +240,11 @@ private:
   // XOR-coalesced block-power toggles, bit = block position, one mask per lane.
   std::atomic<juce::uint64> pendingBlockToggles{0};
   std::atomic<juce::uint64> pendingRightBlockToggles{0};
+  // Momentary controls, same bits: which moved, and whether they are held.
+  std::atomic<juce::uint64> movedBlocks{0}, movedRightBlocks{0};
+  std::atomic<juce::uint64> heldBlocks{0}, heldRightBlocks{0};
   std::atomic<int> pendingStereoToggles{0};  // flip count; parity applies
+  std::atomic<int> pendingStereoSet{-1};     // 0 / 1; last one wins
   std::atomic<int> pendingTunerToggles{0};   // flip count; parity applies
   std::atomic<int> pendingPresetSteps{0};    // signed sum of ±1 steps
   std::atomic<int> pendingScene{-1};         // last one wins
