@@ -58,7 +58,7 @@ void AppMenu::getCommandInfo(juce::CommandID command, juce::ApplicationCommandIn
     case rig: return describe("Rig", '1', cmd, root_.view() == StudioView::rig && !root_.tunerShown());
     case stage: return describe("Stage", '2', cmd, root_.view() == StudioView::stage);
     case tuner: return describe("Tuner", 't', cmd, root_.tunerShown());
-    case library: return describe("Tones", 'l', cmd, panel(Panels::Id::library));
+    case library: return describe("Library", 'l', cmd, panel(Panels::Id::library));
     case inspector: return describe("Inspector", 'i', cmd, panel(Panels::Id::inspector));
     case console: return describe("Full Console", 'k', cmd, panel(Panels::Id::console));
     case zoomIn: return describe("Zoom In", '+', cmd, false, services.zoom.factor() < Zoom::kMost);

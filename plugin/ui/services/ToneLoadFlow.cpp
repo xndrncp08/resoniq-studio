@@ -48,12 +48,10 @@ void ToneLoadFlow::select(ChainSide side, const std::string& targetId) {
 // lane goes to native state as the fallback for when the slot id goes stale,
 // e.g. undone away mid-flow.
 void ToneLoadFlow::addModel(ChainSide side, const std::string& insertBlockId) {
-  connection_.requireConnection([this, side, insertBlockId] {
-    pendingSwapId_.clear();
-    pendingInsertId_ = insertBlockId;
-    if (chain_.state().severalLanes()) chain_.setActiveSide(side);
-    if (onShowBrowser) onShowBrowser(true);
-  });
+  pendingSwapId_.clear();
+  pendingInsertId_ = insertBlockId;
+  if (chain_.state().severalLanes()) chain_.setActiveSide(side);
+  if (onBrowse) onBrowse(false);
 }
 
 // Swap: remember the target block, stand the browser where its tone came
@@ -65,7 +63,7 @@ void ToneLoadFlow::swapBlock(const std::string& blockId) {
     pendingSwapId_ = blockId;
     if (const auto* block = chain_.state().findBlock(blockId))
       if (const auto view = swapView(browser_, *block)) browser_.show(*view);
-    if (onShowBrowser) onShowBrowser(true);
+    if (onBrowse) onBrowse(true);
   });
 }
 
@@ -85,18 +83,33 @@ void ToneLoadFlow::toneSelected(const Tone& tone) {
   const auto swapId = std::exchange(pendingSwapId_, {});
   const auto insertId = std::exchange(pendingInsertId_, {});
   const auto toneJson = tone.toJson();
-  if (onShowBrowser) onShowBrowser(false);
 
   if (!swapId.empty()) {
     if (chain_.swapTone(swapId, toneJson)) {
       browser_.rememberOrigin(swapId, tone.id);
-      return;
+      return landed(swapId, tone.title);
     }
     DBG("Swap target no longer exists; adding tone as a new block");
   }
   const auto blockId = chain_.loadTone(toneJson, insertId);
-  if (blockId.empty()) help::announce("Could not add " + tone.title + " to the signal chain.");
-  else browser_.rememberOrigin(blockId, tone.id);
+  if (!blockId.empty()) browser_.rememberOrigin(blockId, tone.id);
+  landed(blockId, tone.title);
+}
+
+void ToneLoadFlow::landed(const std::string& blockId, const juce::String& name) {
+  if (blockId.empty()) help::announce("Could not add " + name + " to the signal chain.");
+  if (onLanded) onLanded(blockId);
+}
+
+void ToneLoadFlow::addPedal(const FxSpec& pedal) {
+  const auto insertId = pendingInsertId_;
+  clearPendingTargets();
+  landed(chain_.addPedal(pedal.id, insertId), pedal.name);
+}
+
+void ToneLoadFlow::addPedal(const FxSpec& pedal, ChainSide side, int index) {
+  clearPendingTargets();
+  landed(chain_.addPedal(pedal.id, side, index), pedal.name);
 }
 
 void ToneLoadFlow::clearPendingTargets() {
@@ -116,7 +129,7 @@ bool ToneLoadFlow::pickAuditioned(const Tone& tone) {
   browser_.rememberOrigin(blockId, tone.id);
   pendingSwapId_.clear();
   pendingInsertId_.clear();
-  if (onShowBrowser) onShowBrowser(false);
+  if (onLanded) onLanded(blockId);
   return true;
 }
 

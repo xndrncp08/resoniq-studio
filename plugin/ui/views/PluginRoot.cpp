@@ -62,18 +62,24 @@ PluginRoot::PluginRoot(Services& services)
   // flow, which remembers the target slot or block for the pick.
   bench_.onSelectTone = [this](ChainSide side, const std::string& id) { services_.loadFlow.select(side, id); };
   bench_.onOpenBlock = [this](const std::string& id) { inspect(id); };
+  services_.loadFlow.onBrowse = [this](bool tones) {
+    setBrowserShown(true);
+    if (tones && library_ != nullptr) library_->showTones();
+  };
   // A pick landed: a docked library stays for the next one, a floating one
-  // is in the way.
-  services_.loadFlow.onShowBrowser = [this](bool show) {
-    if (show) return setBrowserShown(true);
-    if (browser_ == nullptr) return;
-    browser_->pickLanded();
+  // is in the way. An open inspector turns to what came.
+  services_.loadFlow.onLanded = [this](const std::string& blockId) {
+    if (library_ != nullptr && library_->tones() != nullptr) library_->tones()->pickLanded();
     closeAudioSearch();
     if (places_.libraryFloats) setBrowserShown(false);
+    if (inspectorShown() && !blockId.empty()) inspect(blockId);
   };
   // A browse-intent login (a sign-in CTA inside the browser) comes back to
   // the browser.
-  services_.session.onAuthenticated = [this] { setBrowserShown(true); };
+  services_.session.onAuthenticated = [this] {
+    setBrowserShown(true);
+    if (library_ != nullptr) library_->showTab(Library::Tab::tones);
+  };
 
   header_.onOpenSettings = [this] { openSettings(); };
   header_.onToggleLibrary = [this] {
@@ -131,7 +137,8 @@ PluginRoot::~PluginRoot() {
   removeMouseListener(&focusPolicy_);
   if (keyWindow_ != nullptr) keyWindow_->removeKeyListener(&focusPolicy_);
   services_.session.onAuthenticated = nullptr;
-  services_.loadFlow.onShowBrowser = nullptr;
+  services_.loadFlow.onBrowse = nullptr;
+  services_.loadFlow.onLanded = nullptr;
   services_.panels.removeListener(this);
   services_.backend.removeListener(this);
   services_.session.removeListener(this);
@@ -188,7 +195,7 @@ ModalLayer* PluginRoot::frontModal() const {
 // The dialog's own buttons close it, so it goes on the next message-loop
 // turn rather than under their feet.
 void PluginRoot::openAudioSearch() {
-  if (audioSearch_ != nullptr || browser_ == nullptr || !services_.session.authenticated()) return;
+  if (audioSearch_ != nullptr || library_ == nullptr || !services_.session.authenticated()) return;
   auto modal = openModal<AudioSearchModal>(services_);
   const auto close = [self = juce::Component::SafePointer(this)] {
     juce::MessageManager::callAsync([self] {
@@ -197,7 +204,8 @@ void PluginRoot::openAudioSearch() {
   };
   modal->onDismiss = close;
   modal->onSearch = [self = juce::Component::SafePointer(this), close](AudioSearch search) {
-    if (self != nullptr && self->browser_ != nullptr) self->browser_->startAudioSearch(std::move(search));
+    if (self != nullptr && self->library_ != nullptr && self->library_->tones() != nullptr)
+      self->library_->tones()->startAudioSearch(std::move(search));
     close();
   };
   audioSearch_ = std::move(modal);
@@ -431,7 +439,7 @@ DragScroller* PluginRoot::frontScroller() {
   if (frontModal() != nullptr) return nullptr;  // behind a scrim: nothing moves
   if (settings_ != nullptr) return &settings_->scroller();
   if (stage_ != nullptr || tunerShown() || signInShown()) return nullptr;  // none of them scrolls
-  if (browser_ != nullptr && places_.libraryFloats) return &browser_->scroller();
+  if (library_ != nullptr && places_.libraryFloats) return &library_->scroller();
   if (inspector_ != nullptr && places_.inspectorFloats) return &inspector_->scroller();
   return &bench_.scroller();
 }
@@ -526,7 +534,7 @@ bool PluginRoot::closeFrontScreen() {
     });
     return true;
   };
-  if (browser_ != nullptr && (places_.libraryFloats || browser_->hasKeyboardFocus(true))) return close(Panels::Id::library);
+  if (library_ != nullptr && (places_.libraryFloats || library_->hasKeyboardFocus(true))) return close(Panels::Id::library);
   if (inspector_ != nullptr && (places_.inspectorFloats || inspector_->hasKeyboardFocus(true))) return close(Panels::Id::inspector);
   return false;
 }
@@ -585,7 +593,7 @@ void PluginRoot::showView(StudioView view) {
   } else {
     stage_.reset();
   }
-  header_.views().setView(view);
+  header_.views().show(view);
   syncTakeovers();
   resized();
   // A page-turner pedal types arrows, so on its own the app takes the keys
@@ -624,10 +632,10 @@ void PluginRoot::libraryChanged() {
   const bool transferFocus = hasKeyboardFocus(true);
   if (shown) {
     browserOpener_.remember(*this);
-    browser_ = std::make_unique<ToneBrowser>(services_);
+    library_ = std::make_unique<Library>(services_);
     // Closing without picking abandons any pending swap / insert target.
     // From the button inside the panel: once its click has unwound.
-    browser_->onClose = [this] {
+    library_->onClose = [this] {
       juce::MessageManager::callAsync([self = juce::Component::SafePointer<PluginRoot>(this)] {
         if (self == nullptr) return;
         self->services_.loadFlow.clearPendingTargets();
@@ -635,17 +643,24 @@ void PluginRoot::libraryChanged() {
       });
     };
     // The sign-in CTAs run the login flow and return to this same panel.
-    browser_->onSignIn = [this] {
+    library_->onSignIn = [this] {
       if (signInShown()) return;
       services_.connection.requireConnection([this] { services_.session.login(ToneSession::LoginIntent::browse); });
     };
-    browser_->onSearchByAudio = [this] {
+    library_->onSearchByAudio = [this] {
       services_.connection.requireConnection([this] { openAudioSearch(); });
     };
-    addChildComponent(*browser_, getIndexOfChildComponent(&libraryEdge_));
+    library_->onPick = [this](const FxSpec& pedal) { services_.loadFlow.addPedal(pedal); };
+    library_->onCarry = [this](const FxSpec& pedal, const juce::MouseEvent& e) { carryPedal(pedal, e); };
+    library_->onLetGo = [this](const FxSpec& pedal) {
+      library_->setAlpha(1.0f);
+      if (const auto spot = bench_.letGo()) services_.loadFlow.addPedal(pedal, spot->side, spot->index);
+    };
+    addChildComponent(*library_, getIndexOfChildComponent(&libraryEdge_));
   } else {
     closeAudioSearch();
-    browser_.reset();
+    bench_.letGo();
+    library_.reset();
   }
   if (!transferFocus) {
     if (!shown) browserOpener_.forget();
@@ -654,9 +669,19 @@ void PluginRoot::libraryChanged() {
   juce::MessageManager::callAsync([self = juce::Component::SafePointer(this), shown] {
     if (self == nullptr || self->browserShown() != shown || self->hasKeyboardFocus(true)) return;
     // Into the panel as it opens; on close back to what opened it.
-    if (shown) a11y::focusFirst(*self->browser_);
+    if (shown) a11y::focusFirst(self->library_->front());
     else self->browserOpener_.restore(&self->bench_);
   });
+}
+
+void PluginRoot::carryPedal(const FxSpec& pedal, const juce::MouseEvent& e) {
+  setTunerShown(false);
+  const auto at = getLocalPoint(e.eventComponent, e.getPosition());
+  // A floating library is off the bench as soon as the pedal is off it.
+  const bool onLibrary = places_.library.contains(at);
+  if (places_.libraryFloats && !onLibrary) library_->setAlpha(0.0f);
+  const bool covered = (onLibrary && library_->getAlpha() > 0.0f) || (places_.inspectorFloats && places_.inspector.contains(at));
+  bench_.carry(pedal, e, places_.bench.contains(at) && !covered);
 }
 
 void PluginRoot::inspectorChanged() {
@@ -700,9 +725,9 @@ void PluginRoot::syncTakeovers() {
   hintBar_.setVisible(!stage);
   bench_.setVisible(!stage && !signIn && !tuner);
   faceplate_.setVisible(!stage && !signIn);
-  if (browser_) browser_->setVisible(!stage && !signIn);
+  if (library_) library_->setVisible(!stage && !signIn);
   if (inspector_) inspector_->setVisible(!stage && !signIn);
-  libraryEdge_.setVisible(browser_ != nullptr && !stage && !signIn);
+  libraryEdge_.setVisible(library_ != nullptr && !stage && !signIn);
   inspectorEdge_.setVisible(inspector_ != nullptr && !stage && !signIn);
   if (signIn_) signIn_->setVisible(!stage);
 }
@@ -803,7 +828,7 @@ void PluginRoot::resized() {
   faceplate_.setBounds(places_.console);
   hintBar_.setBounds(places_.strip);
   if (tuner_) tuner_->setBounds(places_.bench);
-  if (browser_) browser_->setBounds(places_.library);
+  if (library_) library_->setBounds(places_.library);
   if (inspector_) inspector_->setBounds(places_.inspector);
   libraryEdge_.setBounds(places_.library.withLeft(places_.library.getRight() - 1).expanded(Divider::kGrab / 2, 0));
   inspectorEdge_.setBounds(places_.inspector.withWidth(1).expanded(Divider::kGrab / 2, 0));

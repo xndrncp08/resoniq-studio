@@ -25,6 +25,8 @@ void arrayMove(std::vector<T>& v, int from, int to) {
 }
 
 constexpr int kRailPad = 16;  // the pan rail's left margin
+// A drag this near the bench's edge scrolls it, at most this far a repeat.
+constexpr int kScrollEdge = 44, kScrollSpeed = 14, kScrollRepeatMs = 16;
 
 std::vector<std::string> idsOf(const std::vector<ChainItem>& items) {
   std::vector<std::string> ids;
@@ -35,15 +37,20 @@ std::vector<std::string> idsOf(const std::vector<ChainItem>& items) {
 }  // namespace
 
 // The tile travelling with the pointer: a snapshot of the tile at the drag
-// ghost opacity, on the overlay layer so it rides above both lanes.
+// ghost opacity, on the overlay layer so it rides above both lanes. Taken at
+// the display's own pixels, so it stays as sharp as the tile was.
 class ChainView::Ghost : public juce::Component {
 public:
-  explicit Ghost(juce::Image image) : image_(std::move(image)) {
+  explicit Ghost(juce::Component& tile) {
+    const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect(tile.getScreenBounds());
+    const double density = display != nullptr ? display->scale : 1.0;
+    image_ = tile.createComponentSnapshot(tile.getLocalBounds(), true,
+                                          static_cast<float>(density) * juce::Component::getApproximateScaleFactorForComponent(&tile));
     setInterceptsMouseClicks(false, false);
     setAlpha(gallery::kDragGhostOpacity);
-    setSize(image_.getWidth(), image_.getHeight());
+    setSize(tile.getWidth(), tile.getHeight());
   }
-  void paint(juce::Graphics& g) override { g.drawImageAt(image_, 0, 0); }
+  void paint(juce::Graphics& g) override { g.drawImage(image_, getLocalBounds().toFloat()); }
 
 private:
   juce::Image image_;
@@ -95,7 +102,7 @@ public:
     if (promptAbove > 0) {
       const auto prompt = juce::Rectangle<int>(0, promptAbove - 74, getWidth(), 56);
       paint::text(g, "Nothing plugged in yet", prompt.withHeight(30), Fonts::panel(19.0f), theme::kWhite, juce::Justification::centred);
-      paint::text(g, "Pick a socket to add a tone, or drop a NAM or IR file on one.", prompt.withTrimmedTop(34), Fonts::sans(13.0f), theme::kGray,
+      paint::text(g, "Pick a socket to add a tone or a pedal, or drop a NAM or IR file on one.", prompt.withTrimmedTop(34), Fonts::sans(13.0f), theme::kGray,
                   juce::Justification::centred);
     }
     const float middle = (topRow + bottomRow) / 2;
@@ -319,7 +326,7 @@ void ChainView::describeTiles() {
         text << (item.params.enabled ? ", enabled" : ", bypassed")
              << (item.loadFailed ? ", load failed" : item.modelLoading || !item.loaded ? ", loading" : ", loaded");
       } else {
-        text << ", add tone slot";
+        text << ", free slot";
       }
       tile->setDescription(text + ". Enter opens, Space moves, Shift+F10 for more.");
     }
@@ -528,12 +535,13 @@ void ChainView::tileDragStart(GalleryTile& tile, const juce::MouseEvent& e) {
   auto* host = findParentComponentOfClass<OverlayHost>();
   if (host != nullptr) {
     auto& overlay = host->overlayLayer();
-    ghost_ = std::make_unique<Ghost>(tile.createComponentSnapshot(tile.getLocalBounds()));
+    ghost_ = std::make_unique<Ghost>(tile);
     const auto tileInOverlay = overlay.getLocalArea(&tile, tile.getLocalBounds());
     grabOffset_ = overlay.getLocalPoint(e.eventComponent, e.getPosition()) - tileInOverlay.getPosition();
     ghost_->setTopLeftPosition(tileInOverlay.getPosition());
     overlay.addAndMakeVisible(*ghost_);
   }
+  beginDragAutoRepeat(kScrollRepeatMs);
   markActive();
   if (tile.isShowing()) tile.grabKeyboardFocus();  // Escape cancels
   if (e.mods.isAltDown()) setDuplicateStandIn(true);
@@ -611,21 +619,14 @@ void ChainView::tileDragMove(const juce::MouseEvent& e) {
   auto& overlay = *ghost_->getParentComponent();
   const auto pointer = overlay.getLocalPoint(e.eventComponent, e.getPosition());
   ghost_->setTopLeftPosition(pointer - grabOffset_);
+  scrollUnder(pointer);
 
   // Target by the dragged tile's centre: ahead of the branch point it is
   // over the head, past the merge point over the tail, between them over
   // the chain whose band it is in. Then the slot under it, landing past the
   // hovered one once the centre has passed its centre.
   const auto centre = column_->getLocalPoint(&overlay, ghost_->getBounds().getCentre());
-  ChainSide side = ChainSide::left;
-  if (branchPoint_.x && centre.x < *branchPoint_.x) {
-    side = ChainSide::head;
-  } else if (mergePoint_.x && centre.x >= *mergePoint_.x) {
-    side = ChainSide::tail;
-  } else if (stereo()) {
-    const int seam = lane(ChainSide::left).getBottom() + gallery::kLaneGap / 2;
-    side = centre.y < seam ? ChainSide::left : ChainSide::right;
-  }
+  const auto side = sideAt(centre);
   auto& target = lane(side);
   const int count = static_cast<int>(target.items().size());
   if (count == 0) {
@@ -645,6 +646,78 @@ void ChainView::tileDragMove(const juce::MouseEvent& e) {
   } else {
     moveActiveTo(side, slot + (localX > middle ? 1 : 0));
   }
+}
+
+void ChainView::scrollUnder(juce::Point<int> overlayPos) {
+  const auto at = scroller_->getLocalPoint(ghost_->getParentComponent(), overlayPos);
+  if (scroller_->getLocalBounds().contains(at)) scroller_->autoScroll(at.x, at.y, kScrollEdge, kScrollSpeed);
+}
+
+ChainSide ChainView::sideAt(juce::Point<int> at) {
+  if (branchPoint_.x && at.x < *branchPoint_.x) return ChainSide::head;
+  if (mergePoint_.x && at.x >= *mergePoint_.x) return ChainSide::tail;
+  const int seam = lane(ChainSide::left).getBottom() + gallery::kLaneGap / 2;
+  return stereo() && at.y >= seam ? ChainSide::right : ChainSide::left;
+}
+
+// Carrying a pedal in. The engine puts it in a free slot, or parts two blocks
+// for it, by the index alone, so the lanes are shown by the same rule.
+ChainView::Spot ChainView::spotAt(juce::Point<int> at) {
+  const auto side = sideAt(at);
+  auto& target = lane(side);
+  if (target.items().empty()) return {side, 0};
+  const int x = at.x - target.getX(), slot = target.slotAt(x);
+  const auto& hovered = target.items()[static_cast<size_t>(slot)];
+  if (hovered.blockId == kCarriedId && spot_) return *spot_;
+  const auto ids = idsOf(native_.of(side));
+  const int index = static_cast<int>(std::find(ids.begin(), ids.end(), hovered.blockId) - ids.begin());
+  const auto span = target.slotSpan(slot);
+  return {side, hovered.isInsert || x < span.getStart() + span.getLength() / 2 ? index : index + 1};
+}
+
+void ChainView::carry(const FxSpec& pedal, const juce::MouseEvent& e, bool over) {
+  auto* host = findParentComponentOfClass<OverlayHost>();
+  if (host == nullptr) return;
+  auto& overlay = host->overlayLayer();
+  auto item = hardware::itemFor(pedal);
+  item.blockId = kCarriedId;
+  if (activeId_ != kCarriedId) {
+    if (dragging_) finishSort();
+    dragging_ = true;
+    activeId_ = kCarriedId;
+    lanes_ = native_;
+    applyRouting(false);
+    auto image = std::make_unique<HardwareImage>();
+    image->setBlock(item);
+    image->setSize(tile_, tile_ - gallery::kFoot);
+    ghost_ = std::move(image);
+    overlay.addAndMakeVisible(*ghost_);
+    beginDragAutoRepeat(kScrollRepeatMs);
+  }
+  const auto pointer = overlay.getLocalPoint(e.eventComponent, e.getPosition());
+  ghost_->setCentrePosition(pointer);
+  if (over) scrollUnder(pointer);
+
+  const auto spot = over ? std::optional(spotAt(column_->getLocalPoint(&overlay, pointer))) : std::nullopt;
+  if (spot == spot_) return;
+  spot_ = spot;
+  lanes_ = native_;
+  if (spot) {
+    auto& items = lanes_.of(spot->side);
+    const auto at = items.begin() + std::min(spot->index, static_cast<int>(items.size()));
+    if (at != items.end() && at->isInsert) *at = item;
+    else items.insert(at, item);
+  }
+  for (auto& l : laneViews_) l->setPlaceholder({});
+  applyLanes();
+  markActive();
+}
+
+std::optional<ChainView::Spot> ChainView::letGo() {
+  if (activeId_ != kCarriedId) return std::nullopt;
+  const auto spot = spot_;
+  finishSort();
+  return spot;
 }
 
 void ChainView::tileDragEnd(const juce::MouseEvent&) {
@@ -685,6 +758,7 @@ void ChainView::finishSort() {
   dragging_ = false;
   keyboardSort_ = false;
   duplicating_ = false;
+  spot_.reset();
   ghost_.reset();
   for (const auto side : kChainSides) {
     lane(side).setPlaceholder({});

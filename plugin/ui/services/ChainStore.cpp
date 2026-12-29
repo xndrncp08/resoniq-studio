@@ -98,6 +98,10 @@ std::string ChainStore::addPedal(const juce::String& kind, const std::string& ta
   return run([&] { return backend_.addFxBlock(kind, targetInsertId); });
 }
 
+std::string ChainStore::addPedal(const juce::String& kind, ChainSide side, int index) {
+  return run([&] { return backend_.addFxBlock(kind, toString(side), index); });
+}
+
 bool ChainStore::selectSnapshot(int index) {
   return run([&] { return backend_.selectSnapshot(index); });
 }

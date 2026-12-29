@@ -130,6 +130,10 @@ void ProcessorBackend::persistParamAsMachineDefault(const juce::String& id) {
 std::string ProcessorBackend::addFxBlock(const juce::String& kind, const std::string& targetInsertId) {
   return processor_.addFxBlock(kind, targetInsertId);
 }
+
+std::string ProcessorBackend::addFxBlock(const juce::String& kind, const juce::String& side, int index) {
+  return processor_.addFxBlock(kind, side, index);
+}
 bool ProcessorBackend::setBlockFxParam(const std::string& blockId, const juce::String& param,
                                        double value) {
   return processor_.setBlockFxParam(blockId, param, value);

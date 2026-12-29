@@ -442,13 +442,11 @@ void TONE3000Processor::setFxOnBlock(ChainBlock& block, FxKind kind) {
   block.loaded = true;
 }
 
-std::string TONE3000Processor::addFxBlock(const juce::String& kind,
-                                          const std::string& targetInsertId) {
+std::unique_ptr<ChainBlock> TONE3000Processor::makeFxBlock(const juce::String& kind) {
   const auto fxKind = fxKindFromId(kind);
   if (!fxKind)
-    return "";
+    return nullptr;
 
-  // Built before the lock: a reverb's delay lines are a real allocation.
   auto block =
       std::make_unique<ChainBlock>(juce::Uuid().toString().toStdString(), ChainBlockType::FX);
   setFxOnBlock(*block, *fxKind);
@@ -456,6 +454,15 @@ std::string TONE3000Processor::addFxBlock(const juce::String& kind,
   block->mixNormalized = fxSpec(*fxKind).defaultMix;
   block->mixSmoother.setCurrentAndTargetValue(block->mixNormalized);
   block->wetFadeGain.setCurrentAndTargetValue(0.0f);  // fades in from the dry signal
+  return block;
+}
+
+std::string TONE3000Processor::addFxBlock(const juce::String& kind,
+                                          const std::string& targetInsertId) {
+  // Built before the lock: a reverb's delay lines are a real allocation.
+  auto block = makeFxBlock(kind);
+  if (block == nullptr)
+    return "";
 
   juce::ScopedLock lock(chainMutex);
   pushChainHistory();
@@ -463,6 +470,19 @@ std::string TONE3000Processor::addFxBlock(const juce::String& kind,
   refreshIrTailLength();
   bumpChainRevision();
   return blockId;
+}
+
+std::string TONE3000Processor::addFxBlock(const juce::String& kind, const juce::String& side,
+                                          int index) {
+  auto block = makeFxBlock(kind);
+  if (block == nullptr)
+    return "";
+
+  juce::ScopedLock lock(chainMutex);
+  if (editableLane(side) == nullptr)
+    return "";
+  pushChainHistory();
+  return landToneBlock(std::move(block), side, index);
 }
 
 bool TONE3000Processor::setBlockFxParam(const std::string& blockId, const juce::String& param,

@@ -37,6 +37,8 @@ enum class Key {
   browserAudition, browserAuditionStop,
   // Sign-in screen
   signInBack, signInCopyLink, signInPhone, signInNewCode, signInRetry, signInDismiss,
+  // Library
+  libraryTones, libraryPedals,
   // Chain gallery
   addTile, closeToneBrowser, copyBlock, pasteBlock, loadFileTile, loadFolderTile, blockPower,
   retryLoad, swapTone, removeBlock, panLeft, panRight, panLink, monoSum, panMonoSum, soloLeft,
@@ -65,6 +67,8 @@ const juce::String& text(Key key);
 
 // Gallery tile: leads with the tone's own name.
 juce::String toneTile(const juce::String& title);
+// A pedal on the library's shelf: its name and what it sounds like.
+juce::String shelfPedal(const juce::String& name, const juce::String& sound);
 // Curve-type selector buttons in the EQ editor.
 juce::String bandType(const juce::String& label);
 

@@ -192,10 +192,14 @@ std::map<Key, String> buildTable() {
   t[Key::signInRetry] = U("Try again: start the sign-in over.");
   t[Key::signInDismiss] = U("Dismiss: drop the error and return.");
 
+  // Library
+  t[Key::libraryTones] = U("Tones: amps, pedals, cabs and rigs captured on TONE3000.");
+  t[Key::libraryPedals] = U("Pedals: Studio's own effects. No account needed.");
+
   // Chain gallery
   t[Key::addTile] =
-      U("Add Tone: browse TONE3000 for this slot, or drop a .nam or IR .wav file (or a folder of them). Right-click: paste / load file · drag: move.");
-  t[Key::closeToneBrowser] = U("Close: back to the chain.");
+      U("Add: pick a tone or a pedal for this slot, or drop a .nam or IR .wav file (or a folder of them). Right-click: paste / load file · drag: move.");
+  t[Key::closeToneBrowser] = U("Close: put the library away.");
   t[Key::copyBlock] = U("Copy: copy this block (tone, model and all settings).");
   t[Key::pasteBlock] = U("Paste: add a copy of the copied block in this slot.");
   t[Key::loadFileTile] =
@@ -288,7 +292,7 @@ std::map<Key, String> buildTable() {
 
   // The hint bar itself
   t[Key::cpuLoad] = U("CPU: audio engine load.");
-  t[Key::libraryToggle] = U("Library: browse tones beside the rig.");
+  t[Key::libraryToggle] = U("Library: tones and pedals beside the rig.");
   t[Key::inspectorToggle] = U("Inspector: the selected block's controls.");
   t[Key::inspectorClose] = U("Close: hide the inspector.");
   t[Key::consoleFold] = U("Console: fold the global controls away, or bring them back.");
@@ -323,6 +327,10 @@ String toneTile(const String& title) {
   return kTouch ? title + U(". Tap: open · drag: reorder · touch and hold: menu.")
                 : title + U(". Click: open · drag: reorder · ") + alt("drag") +
                       ": duplicate · right-click: copy / load file.";
+}
+
+String shelfPedal(const String& name, const String& sound) {
+  return name + ": " + sound + (kTouch ? " Tap to add it." : " Click to add it, or drag it onto the bench.");
 }
 
 String bandType(const String& label) { return label + ": band curve shape."; }

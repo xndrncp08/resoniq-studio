@@ -19,6 +19,8 @@
 namespace t3k::ui::hardware {
 
 juce::String shotFor(const ChainItem& item);
+// A pedal at its default settings, before it is a block of the chain.
+ChainItem itemFor(const FxSpec& spec);
 
 // A pedal control's travel (0..1) and its value, both ways.
 float travel(const FxParamSpec& spec, float value);

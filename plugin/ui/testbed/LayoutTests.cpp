@@ -17,7 +17,7 @@
 #include "views/PluginHeader.h"
 #include "views/block/BlockCard.h"
 #include "views/block/Inspector.h"
-#include "views/browser/ToneBrowser.h"
+#include "views/browser/Library.h"
 #include "views/gallery/ChainView.h"
 #include "views/gallery/ToneTile.h"
 #include "widgets/Clickable.h"

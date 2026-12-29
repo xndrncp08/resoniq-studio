@@ -31,8 +31,12 @@ target_include_directories(UiTestbed PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../AudioDSPTools/dsp/ResamplingContainer/Dependencies"
 )
 
+# One file for each area Studio adds: its captures and its tests.
+file(GLOB STUDIO_AREAS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/studio/*.cpp")
+
 target_sources(UiTestbed PRIVATE
     ${FX_SOURCES}
+    ${STUDIO_AREAS}
     Main.cpp
     Bench.h
     Bench.cpp

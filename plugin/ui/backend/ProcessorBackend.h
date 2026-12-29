@@ -59,6 +59,7 @@ public:
   void persistParamAsMachineDefault(const juce::String& id) override;
 
   std::string addFxBlock(const juce::String& kind, const std::string& targetInsertId) override;
+  std::string addFxBlock(const juce::String& kind, const juce::String& side, int index) override;
   bool setBlockFxParam(const std::string& blockId, const juce::String& param, double value) override;
   bool selectSnapshot(int index) override;
   bool renameSnapshot(int index, const juce::String& name) override;

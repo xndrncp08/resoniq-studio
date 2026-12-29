@@ -269,8 +269,8 @@ std::vector<Phase> phases() {
                         {"Tuner (off)", help("Tuner:")},
                         {"Presets", help("Presets:")},
                         {"Escape", nullptr, juce::KeyPress::escapeKey},
-                        {"Add Tone", [](PluginRoot& r) -> juce::Component* { return showing<AddTile>(r); }},
-                        {"Close browser", help("Close: back")},
+                        {"Add", [](PluginRoot& r) -> juce::Component* { return showing<AddTile>(r); }},
+                        {"Close library", help("Close: put the library")},
                     };
                     if (c.t < c.nextStepAt) return;
                     c.nextStepAt = c.t + 1.2;

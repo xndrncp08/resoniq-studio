@@ -387,6 +387,9 @@ public:
   // or the active lane's first free one. Returns the new block's id, "" for
   // an unknown kind. No file, no loading state: it plays at once.
   std::string addFxBlock(const juce::String& kind, const std::string& targetInsertId = {});
+  // The same at a place in a lane: an insert slot at `index` is consumed,
+  // anywhere else the pedal splices in. "" also for a lane that is not live.
+  std::string addFxBlock(const juce::String& kind, const juce::String& side, int index);
   // One pedal control, in its own unit (see FxSpec); out-of-range clamps.
   bool setBlockFxParam(const std::string& blockId, const juce::String& param, double value);
 
@@ -1058,6 +1061,9 @@ private:
     return const_cast<TONE3000Processor*>(this)->findBlockById(blockId);
   }
 
+  // A pedal ready to join the chain, or nullptr for an unknown kind.
+  // Allocates: call it before taking chainMutex.
+  std::unique_ptr<ChainBlock> makeFxBlock(const juce::String& kind);
   // Shared tail of duplicateChainBlock/pasteChainBlock: land a freshly built
   // tone block in `side` at `index` (an insert slot there is consumed,
   // anywhere else splices in), restore the lane invariants, bump the revision

@@ -53,6 +53,7 @@ public:
   // A pedal by its FxSpec id, at an insert slot or at the end of the chain.
   // Returns the new block id, "" on failure.
   virtual std::string addFxBlock(const juce::String& kind, const std::string& targetInsertId) = 0;
+  virtual std::string addFxBlock(const juce::String& kind, const juce::String& side, int index) = 0;
   // One of a pedal's controls, in its own unit.
   virtual bool setBlockFxParam(const std::string& blockId, const juce::String& param, double value) = 0;
   virtual bool selectSnapshot(int index) = 0;

@@ -1,7 +1,7 @@
-// The library panel: TONE3000 beside the bench. A pinned head (its name and
-// ×, the search box, the filter bar) and a paginator pinned at the foot,
-// with the cards (or loading dots / empty copy / an error with Try again)
-// scrolling between them, fading out under both. The query, filter row and
+// The library's tones: TONE3000 beside the bench. A pinned head (the search
+// box and the filter bar) and a paginator pinned at the foot, with the cards
+// (or loading dots / empty copy / an error with Try again) scrolling between
+// them, fading out under both. The query, filter row and
 // last page live in the BrowserState, so the panel comes back as it was
 // left. One column of cards, and another for every kMinCardWidth the panel
 // is pulled out by.
@@ -9,8 +9,8 @@
 // Searching needs a TONE3000 session. Signed out, the screen is a preview
 // instead: the gear chips alone over TONE3000's trending feed (GET
 // /tones/trending, which takes no token), and under the cards a sign-in
-// call to action. A card leads to a sign-in page of its own (a ← in the
-// head, the prompt centred); either CTA starts the browse-intent login, which
+// call to action. A card leads to a sign-in page of its own (a ← over it,
+// the prompt centred); either CTA starts the browse-intent login, which
 // comes straight back here signed in. Signed in, every query goes to the
 // TONE3000 API through the session; native is only involved for the final
 // load (selectTone), after which the panel is ready for the next one,
@@ -46,7 +46,6 @@
 #include "widgets/BackLink.h"
 #include "widgets/BusyOverlay.h"
 #include "widgets/DragScroller.h"
-#include "widgets/IconButton.h"
 #include "widgets/LoadingDots.h"
 #include "widgets/PillButton.h"
 #include "widgets/TextField.h"
@@ -59,7 +58,7 @@ class ToneBrowser : public juce::Component,
                     private ToneAudition::Listener {
 public:
   std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override { return a11y::groupHandler(*this); }
-  static constexpr int kHeader = 40, kPadBottom = 12;
+  static constexpr int kPadBottom = 12;
   static constexpr int kPadX = 16;
   static constexpr int kGridGap = 12;
   // Another column of cards once each can be this wide: 300 leaves a title
@@ -71,8 +70,6 @@ public:
   explicit ToneBrowser(Services& services);
   ~ToneBrowser() override;
 
-  // The × in the head.
-  std::function<void()> onClose;
   // The preview's sign-in CTAs: the browse-intent login that comes back here.
   std::function<void()> onSignIn;
   // The Audio button: open the Search by Audio dialog.
@@ -151,7 +148,6 @@ private:
   std::optional<int> pickingId_;
   juce::String pickError_;
 
-  IconButton close_{Icon::X, 24, 14};
   BackLink signInBack_;  // the sign-in page's ←: back to the cards
 
   TextField search_;

@@ -27,7 +27,28 @@ Fixtures Fixtures::load(const juce::File& scenariosJson) {
       f.scenarios.push_back(std::move(s));
     }
   }
+  for (const auto& added : StudioScenarios::all()) {
+    const auto* base = f.find(added.base);
+    jassert(base != nullptr);
+    Scenario s;
+    s.id = added.id;
+    s.hasDrive = added.drive != nullptr;
+    s.data = base->data.clone();
+    const auto overrides = juce::JSON::parse(added.overrides);
+    if (const auto* over = overrides.getDynamicObject())
+      for (const auto& [name, value] : over->getProperties()) s.data.getDynamicObject()->setProperty(name, value);
+    f.scenarios.push_back(std::move(s));
+  }
   return f;
+}
+
+std::vector<StudioScenario>& StudioScenarios::all() {
+  static std::vector<StudioScenario> list;
+  return list;
+}
+
+StudioScenarios::StudioScenarios(std::vector<StudioScenario> added) {
+  all().insert(all().end(), std::make_move_iterator(added.begin()), std::make_move_iterator(added.end()));
 }
 
 const Scenario* Fixtures::find(const juce::String& id) const {
@@ -207,7 +228,7 @@ const std::map<juce::String, Drive>& drives() {
       {"main-tuner-accidental", [](PluginRoot& root, MockBackend&) { clickByHelp(root, "Tuner:"); wait(400); }},
       {"load-offline-modal",
        [](PluginRoot& root, MockBackend&) {
-         clickByHelp(root, "Add Tone");
+         clickByHelp(root, "Swap:");
          wait(300);  // the modal is rebuilt on the next loop turn
          unhover(root);
        }},
@@ -543,9 +564,9 @@ const std::map<juce::String, Drive>& drives() {
        [](PluginRoot& root, MockBackend&) {
          if (auto* chip = buttonNamed(root, "Pedal")) click(root, *chip);
          wait(400);
-         clickByHelp(root, "Close:");
+         clickByHelp(root, "Close: put the library");
          wait(300);
-         clickByHelp(root, "Add Tone");
+         clickByHelp(root, "Add:");
          wait(300);
          unhover(root);
        }},
@@ -623,7 +644,10 @@ const std::map<juce::String, Drive>& drives() {
 const Drive* driveFor(const juce::String& scenarioId) {
   const auto& table = drives();
   const auto it = table.find(scenarioId);
-  return it == table.end() ? nullptr : &it->second;
+  if (it != table.end()) return &it->second;
+  for (const auto& added : StudioScenarios::all())
+    if (scenarioId == added.id && added.drive) return &added.drive;
+  return nullptr;
 }
 
 }  // namespace t3k::ui::testbed

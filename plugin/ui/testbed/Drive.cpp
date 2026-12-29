@@ -129,6 +129,25 @@ void click(PluginRoot& root, juce::Component& target, bool right) {
   if (alive == nullptr || !alive->isShowing()) hoverPoint(root, rootPos);
 }
 
+void drag(PluginRoot& root, juce::Component& source, const std::function<juce::Point<int>()>& rootPos, bool release) {
+  scrollIntoView(source);
+  const auto from = source.getLocalBounds().getCentre().toFloat();
+  const auto now = juce::Time::getCurrentTime();
+  const auto event = [&](juce::Point<float> at, bool moved) {
+    return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0.0f, 0.0f,
+                            0.0f, 0.0f, 0.0f, &source, &source, now, from, now, 1, moved);
+  };
+  const auto to = [&] { return source.getLocalPoint(&root, rootPos()).toFloat(); };
+  const juce::Component::SafePointer<juce::Component> alive(&source);
+  source.mouseDown(event(from, false));
+  constexpr int kMoves = 4;
+  for (int i = 1; i <= kMoves && alive != nullptr; ++i) source.mouseDrag(event(from + (to() - from) * (static_cast<float>(i) / kMoves), true));
+  // Then held there: long enough to scroll whatever it is near the edge of.
+  for (int i = 0; i < 150 && alive != nullptr; ++i) source.mouseDrag(event(to(), true));
+  if (release && alive != nullptr) source.mouseUp(event(to(), true));
+  wait(50);
+}
+
 void clickByHelp(PluginRoot& root, const juce::String& helpPrefix, bool right) {
   if (auto* c = byHelpPrefix(root, helpPrefix)) click(root, *c, right);
 }

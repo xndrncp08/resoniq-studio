@@ -12,7 +12,7 @@ namespace t3k::ui {
 AddTile::AddTile(Services& services, std::string blockId, int size)
     : GalleryTile(services, std::move(blockId), size) {
   setHelpText(help::text(help::Key::addTile));
-  setTitle("Add Tone");
+  setTitle("Add tone or pedal");
   setRepaintsOnMouseActivity(true);
 }
 

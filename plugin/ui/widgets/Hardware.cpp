@@ -86,6 +86,16 @@ juce::String shotFor(const ChainItem& item) {
   return kAmps[static_cast<juce::uint32>(item.tone.title.hashCode()) % std::size(kAmps)];
 }
 
+ChainItem itemFor(const FxSpec& spec) {
+  ChainItem item;
+  item.isInsert = false;
+  item.loaded = true;
+  item.tone.title = spec.name;
+  item.tone.gear = "pedal";
+  item.fx = FxControls{&spec, spec.defaults()};
+  return item;
+}
+
 Place placeIn(const ChainItem& item, juce::Rectangle<float> area, float cableY) {
   const auto name = shotFor(item);
   Place place{equipment::fit(name, area, juce::Justification::centredBottom), {}, {}, item.fx || name == "capture"};

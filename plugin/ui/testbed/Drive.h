@@ -40,6 +40,10 @@ void scrollIntoView(juce::Component& target);
 // disappears, whatever is now under the pointer gets the hover.
 void click(PluginRoot& root, juce::Component& target, bool right = false);
 void clickByHelp(PluginRoot& root, const juce::String& helpPrefix, bool right = false);
+// Press `source` and drag it to a root-space position, which is asked for
+// again at every move: things make way for what is dragged. Without
+// `release` the button is still down.
+void drag(PluginRoot& root, juce::Component& source, const std::function<juce::Point<int>()>& rootPos, bool release = true);
 // Type into a field (replaces its contents, fires change callbacks).
 void fill(PluginRoot& root, const juce::String& placeholder, const juce::String& text);
 // fill() then Return.

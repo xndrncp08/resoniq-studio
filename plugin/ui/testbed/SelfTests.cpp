@@ -3467,10 +3467,10 @@ struct DialogAccessibilityTests : juce::UnitTest {
       LiveScenario live(*this, "load-offline-modal");
       expect(live.ok);
       if (!live.ok) return;
-      auto* add = drive::find(live.root(), [](juce::Component& c) { return dynamic_cast<AddTile*>(&c) != nullptr && c.isShowing(); });
-      expect(add != nullptr);
-      if (!add) return;
-      LiveScenario::focus(*add);
+      auto* swap = drive::byHelpPrefix(live.root(), "Swap:");
+      expect(swap != nullptr);
+      if (!swap) return;
+      LiveScenario::focus(*swap);
       live.key(juce::KeyPress::returnKey);
       ConnectionModal* modal = nullptr;
       expect(LiveScenario::until([&] {
@@ -3485,7 +3485,7 @@ struct DialogAccessibilityTests : juce::UnitTest {
       juce::Component::SafePointer<ConnectionModal> safe(modal);
       live.key(juce::KeyPress::escapeKey);
       expect(LiveScenario::until([&] { return safe == nullptr; }));
-      expect(add->hasKeyboardFocus(false), "Returns to Add tone");
+      expect(swap->hasKeyboardFocus(false), "Returns to what opened it");
     }
     beginTest("rich dialog text is readable and links activate without a mouse");
     RichTextView text(13, 20, juce::Colours::white);

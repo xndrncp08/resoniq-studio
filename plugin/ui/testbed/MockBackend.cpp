@@ -213,10 +213,8 @@ void MockBackend::setNamSlimSizeDefault(double slimSize) {
 // Pedals and snapshots take effect here as they do in the processor, so the
 // views that edit them can be tested without audio.
 std::string MockBackend::addFxBlock(const juce::String& kind, const std::string& targetInsertId) {
-  const auto fxKind = fxKindFromId(kind);
   auto* lane = chain_["chain"].getArray();
-  if (!fxKind || lane == nullptr) return {};
-  const auto& spec = fxSpec(*fxKind);
+  if (lane == nullptr) return {};
   int at = lane->size();
   for (const auto* key : kLaneKeys)
     if (auto* blocks = chain_[key].getArray())
@@ -225,16 +223,35 @@ std::string MockBackend::addFxBlock(const juce::String& kind, const std::string&
           lane = blocks;
           at = i;
         }
-  const auto id = "blk-" + kind + "-" + juce::String(lane->size());
+  if (at < lane->size()) lane->remove(at);
+  return insertFx(kind, *lane, at);
+}
+
+std::string MockBackend::addFxBlock(const juce::String& kind, const juce::String& side, int index) {
+  const auto* key = side == "head" ? "chainHead" : side == "right" ? "chainRight" : side == "tail" ? "chainTail" : "chain";
+  auto* lane = chain_[key].getArray();
+  if (lane == nullptr) return {};
+  index = juce::jlimit(0, lane->size(), index);
+  if (index < lane->size() && (*lane)[index]["kind"] == "insert") lane->remove(index);
+  return insertFx(kind, *lane, index);
+}
+
+std::string MockBackend::insertFx(const juce::String& kind, juce::Array<juce::var>& lane, int index) {
+  const auto fxKind = fxKindFromId(kind);
+  if (!fxKind) return {};
+  const auto& spec = fxSpec(*fxKind);
+  const auto id = "blk-" + kind + "-" + juce::String(lane.size());
   auto values = std::make_unique<juce::DynamicObject>();
   for (int i = 0; i < spec.numParams; ++i)
     values->setProperty(spec.params[static_cast<size_t>(i)].id, spec.params[static_cast<size_t>(i)].def);
-  lane->insert(at, obj({{"blockId", id},
+  lane.insert(index, obj({{"blockId", id},
                         {"kind", "tone"},
                         {"tone", obj({{"id", -1 - static_cast<int>(*fxKind)}, {"title", spec.name}, {"format", "fx"}, {"gear", "pedal"}, {"local", true}})},
                         {"loaded", true},
                         {"fx", obj({{"kind", kind}, {"values", juce::var(values.release())}})},
                         {"params", obj({{"enabled", true}, {"inputGain", 0.5}, {"outputGain", 0.5}, {"mix", spec.defaultMix}})}}));
+  // As in the engine, a lane always has a free slot at its end.
+  if (lane.getLast()["kind"] != "insert") lane.add(obj({{"blockId", "after-" + id}, {"kind", "insert"}}));
   bumpChain();
   return id.toStdString();
 }

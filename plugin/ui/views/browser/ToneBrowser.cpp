@@ -58,13 +58,8 @@ ToneBrowser::ToneBrowser(Services& services)
       filters_(services, services.browser),
       scroller_(std::make_unique<DragScroller>(DragScroller::Axis::vertical)),
       content_(std::make_unique<Content>()) {
-  a11y::makeGroup(*this, "Select Tone");
+  a11y::makeGroup(*this, "Tones");
   setOpaque(true);
-  close_.setHelpText(help::text(help::Key::closeToneBrowser));
-  close_.onClick = [this] {
-    if (onClose) onClose();
-  };
-  addAndMakeVisible(close_);
   signInBack_.onClick = [this] { setSignInPageShown(false); };
   addChildComponent(signInBack_);
 
@@ -375,7 +370,7 @@ void ToneBrowser::rebuildBody() {
   const bool showError = error_ && !loading_;
   const bool hasCards = state_.result && !state_.result->data.empty();
 
-  // The sign-in page has a ← back to the cards where the panel's name is.
+  // The sign-in page has a ← back to the cards where the search box was.
   signInBack_.setVisible(signInPage);
 
   // The search box exists only for a session; signed out the filter row is
@@ -457,25 +452,15 @@ void ToneBrowser::rebuildBody() {
 }
 
 // Layout
-void ToneBrowser::paint(juce::Graphics& g) {
-  g.fillAll(theme::kPanelBg);
-  g.setColour(theme::kBorder);
-  g.fillRect(getLocalBounds().removeFromRight(1));
-  const auto head = getLocalBounds().removeFromTop(kHeader);
-  if (!signInPage_) paint::panelHeading(g, head.reduced(kPadX, 0).withTrimmedRight(24), "Tones");
-  paint::hairlineH(g, 0, static_cast<float>(getWidth()), static_cast<float>(head.getBottom() - 1), theme::kBorder);
-}
+void ToneBrowser::paint(juce::Graphics& g) { g.fillAll(theme::kPanelBg); }
 
 void ToneBrowser::resized() {
-  auto area = getLocalBounds().withTrimmedRight(1);
-  const auto head = area.removeFromTop(kHeader);
-  close_.setTopLeftPosition(head.getRight() - close_.getWidth() - 10, head.getCentreY() - close_.getHeight() / 2);
-  signInBack_.setTopLeftPosition(kPadX, head.getCentreY() - signInBack_.getHeight() / 2);
-
+  auto area = getLocalBounds();
   const auto row = [&](int height) {
     area.removeFromTop(kHeaderGap);
     return area.removeFromTop(height).reduced(kPadX, 0);
   };
+  if (signInBack_.isVisible()) signInBack_.setTopLeftPosition(row(signInBack_.getHeight()).getPosition());
   if (search_.isVisible() || audioField_.isVisible()) {
     const auto box = row(kSearchHeight);
     search_.setBounds(box);

@@ -29,7 +29,7 @@
 #include "StageView.h"
 #include "ToastView.h"
 #include "TunerView.h"
-#include "browser/ToneBrowser.h"
+#include "browser/Library.h"
 #include "block/Inspector.h"
 #include "core/DelayedCall.h"
 #include "core/Equipment.h"
@@ -66,9 +66,9 @@ public:
   // The tuner covers the bench; the pitch detector runs only while it is up.
   void setTunerShown(bool shown);
   bool tunerShown() const { return tuner_ != nullptr; }
-  // The library panel (the tone browser), mounted only while open.
+  // The library panel (tones and pedals), mounted only while open.
   void setBrowserShown(bool shown) { services_.panels.setOpen(Panels::Id::library, shown); }
-  bool browserShown() const { return browser_ != nullptr; }
+  bool browserShown() const { return library_ != nullptr; }
   bool inspectorShown() const { return inspector_ != nullptr; }
   // Cmd+, Cmd- and Cmd0: ours outright in the app; in a host only while a
   // control here has the keyboard.
@@ -116,6 +116,8 @@ private:
   void tunerToggleRequested() override;
   void panelsChanged() override;
   void libraryChanged();
+  // A pedal in the hand, on its way from the shelf to the bench.
+  void carryPedal(const FxSpec& pedal, const juce::MouseEvent& e);
   void inspectorChanged();
   // Modals stack in the overlay layer (Plugin.tsx z-order): the tone
   // browser's Search by Audio dialog, the update notice, then the
@@ -172,7 +174,7 @@ private:
   ChainView bench_;
   std::unique_ptr<Inspector> inspector_;
   Divider libraryEdge_{"Library width", 1}, inspectorEdge_{"Inspector width", -1};
-  std::unique_ptr<ToneBrowser> browser_;
+  std::unique_ptr<Library> library_;
   std::unique_ptr<SignInScreen> signIn_;
   std::unique_ptr<TunerView> tuner_;
   std::unique_ptr<StageView> stage_;

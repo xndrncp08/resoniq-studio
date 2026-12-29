@@ -82,6 +82,8 @@ public:
   // Bypass is stored and published, as the processor does; knob values are not.
   bool setBlockParam(const std::string& blockId, const juce::String& param, double value) override;
   std::string addFxBlock(const juce::String& kind, const std::string& targetInsertId) override;
+  std::string addFxBlock(const juce::String& kind, const juce::String& side, int index) override;
+  std::string insertFx(const juce::String& kind, juce::Array<juce::var>& lane, int index);
   bool setBlockFxParam(const std::string& blockId, const juce::String& param, double value) override;
   bool selectSnapshot(int index) override;
   bool renameSnapshot(int index, const juce::String& name) override;

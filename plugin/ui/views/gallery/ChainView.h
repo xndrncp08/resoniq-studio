@@ -48,6 +48,17 @@ public:
   // Launch the Select flow: `insertBlockId` adds, a tone block's id swaps.
   std::function<void(ChainSide side, const std::string& targetBlockId)> onSelectTone;
 
+  // A pedal on its way in from the library's shelf, under the pointer: while
+  // it is `over` the bench the lanes part where it would land. letGo() ends
+  // it and says where that is, if anywhere; the caller adds the pedal.
+  struct Spot {
+    ChainSide side = ChainSide::left;
+    int index = 0;
+    bool operator==(const Spot&) const = default;
+  };
+  void carry(const FxSpec& pedal, const juce::MouseEvent& e, bool over);
+  std::optional<Spot> letGo();
+
   // Keyboard focus to a block's tile, or the first control if it is gone.
   void focusTile(const std::string& blockId);
 
@@ -87,6 +98,8 @@ private:
   // Id of the ⌥-duplicate stand-in: the inert copy of the dragged block that
   // holds its home slot while the standard drag machinery runs untouched.
   static constexpr const char* kStandInId = "__duplicate-stand-in__";
+  // Id of a pedal being carried in, which is not a block yet.
+  static constexpr const char* kCarriedId = "__carried__";
 
   void chainChanged(const ChainState& state) override;
   void syncFromNative();
@@ -111,6 +124,12 @@ private:
 
   // Drag machinery (pointer and keyboard share it).
   void beginSort(GalleryTile& tile, bool pointer);
+  // Dragging near an edge of the bench scrolls it.
+  void scrollUnder(juce::Point<int> overlayPos);
+  // The lane a point of the column is over, and where a carried pedal there
+  // would land: in a free slot, or before or after a block.
+  ChainSide sideAt(juce::Point<int> at);
+  Spot spotAt(juce::Point<int> at);
   // After a lane rebuild: hide the pointer-dragged tile's slot (the ghost
   // travels instead) or dim the keyboard-sorted tile in place.
   void markActive();
@@ -138,7 +157,8 @@ private:
   bool restorePending_ = true;
   std::array<std::unique_ptr<GalleryLane>, kNumLanes> laneViews_;  // by ChainSide
   Junction branchPoint_, mergePoint_;
-  std::unique_ptr<Ghost> ghost_;
+  std::unique_ptr<juce::Component> ghost_;
+  std::optional<Spot> spot_;  // of the carried pedal
   juce::Point<int> grabOffset_;
 };
 

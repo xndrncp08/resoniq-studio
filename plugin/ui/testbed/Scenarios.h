@@ -45,4 +45,18 @@ struct Fixtures {
 using Drive = std::function<void(PluginRoot&, MockBackend&)>;
 const Drive* driveFor(const juce::String& scenarioId);
 
+// A scenario that is another one's state with some of it changed. Each area of
+// the interface keeps its own beside its tests, in studio/<Area>.cpp, as a
+// static StudioScenarios; Fixtures::load and driveFor know them all.
+struct StudioScenario {
+  const char* id;
+  const char* base;       // an id in scenarios.json
+  const char* overrides;  // a JSON object laid over the base's entry
+  Drive drive;
+};
+struct StudioScenarios {
+  explicit StudioScenarios(std::vector<StudioScenario> added);
+  static std::vector<StudioScenario>& all();
+};
+
 }  // namespace t3k::ui::testbed

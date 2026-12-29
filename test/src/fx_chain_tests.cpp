@@ -127,6 +127,26 @@ TEST_F(FxChainTest, AddingAndTurningAKnobAreOneUndoStepEach) {
   EXPECT_TRUE(static_cast<bool>(firstBlock(proc)["loaded"]));
 }
 
+TEST_F(FxChainTest, APedalLandsAtAPlaceInALane) {
+  const auto kinds = [this] {
+    juce::StringArray out;
+    const juce::var state = proc.getChainState(-1);
+    for (const auto& block : *state["chain"].getArray()) out.add(block["fx"]["kind"].toString());
+    out.removeEmptyStrings();
+    return out.joinIntoString(" ");
+  };
+  ASSERT_FALSE(proc.addFxBlock("boost", "left", 0).empty());  // takes the free slot
+  ASSERT_FALSE(proc.addFxBlock("fuzz", "left", 1).empty());
+  EXPECT_EQ(kinds(), juce::String("boost fuzz"));
+  ASSERT_FALSE(proc.addFxBlock("chorus", "left", 1).empty());  // parts the two
+  EXPECT_EQ(kinds(), juce::String("boost chorus fuzz"));
+  ASSERT_TRUE(proc.undoChain());  // one step
+  EXPECT_EQ(kinds(), juce::String("boost fuzz"));
+  EXPECT_TRUE(proc.addFxBlock("chorus", "right", 0).empty());  // mono: no right lane
+  EXPECT_TRUE(proc.addFxBlock("no-such-pedal", "left", 0).empty());
+  EXPECT_EQ(kinds(), juce::String("boost fuzz"));
+}
+
 TEST_F(FxChainTest, CopiesCarryTheirSettingsAndNeedNoLoad) {
   const std::string id = add("chorus");
   ASSERT_TRUE(proc.setBlockFxParam(id, "rate", 3.0));

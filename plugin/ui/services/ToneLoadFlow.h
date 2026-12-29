@@ -33,13 +33,17 @@ public:
                BrowserState& browser);
   ~ToneLoadFlow();
 
-  // Open (true) or close (false) the in-plugin tone browser.
-  std::function<void(bool show)> onShowBrowser;
+  // Open the library; `tones`: on its tones, the only thing that can take a
+  // tone's place.
+  std::function<void(bool tones)> onBrowse;
+  // Something picked is in the chain, as this block.
+  std::function<void(const std::string& blockId)> onLanded;
 
   // The gallery's + / swap and the detail card's ⇄: `targetId` is an insert
-  // slot (add there) or a tone block (replace it); both pass the connection
-  // gate first. In stereo the active side follows the tapped lane, the
-  // fallback for when the slot id goes stale mid-flow.
+  // slot (add there) or a tone block (replace it). A swap needs TONE3000 and
+  // passes the connection gate first; pedals and files need nothing. In
+  // stereo the active side follows the tapped lane, the fallback for when
+  // the slot id goes stale mid-flow.
   void select(ChainSide side, const std::string& targetId);
   // Abandon the pending target (browser closed without picking, logout,
   // preset load), and with it whatever was auditioning there.
@@ -53,11 +57,17 @@ public:
   // pick through the session as usual.
   bool pickAuditioned(const Tone& tone);
 
+  // A pedal from the shelf, at the pending slot or the first free one, or at
+  // a place in a lane.
+  void addPedal(const FxSpec& pedal);
+  void addPedal(const FxSpec& pedal, ChainSide side, int index);
+
 private:
   void addModel(ChainSide side, const std::string& insertBlockId);
   void swapBlock(const std::string& blockId);
   // A resolved tone landed (a browser pick).
   void toneSelected(const Tone& tone);
+  void landed(const std::string& blockId, const juce::String& name);
 
   ChainStore& chain_;
   ConnectionGate& connection_;

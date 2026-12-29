@@ -46,6 +46,7 @@ public:
   bool swapTone(const std::string& blockId, const juce::String& toneJson);
   // Add a pedal; the new blockId, "" on failure.
   std::string addPedal(const juce::String& kind, const std::string& targetInsertId = {});
+  std::string addPedal(const juce::String& kind, ChainSide side, int index);
   bool selectSnapshot(int index);
   bool renameSnapshot(int index, const juce::String& name);
   // Audition a tone at an insert slot or tone block, keep it, or put the
