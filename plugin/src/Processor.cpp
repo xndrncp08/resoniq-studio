@@ -657,10 +657,13 @@ void TONE3000Processor::prepareChain(std::vector<std::unique_ptr<ChainBlock>>& b
       DBG("IR convolvers re-prepared for block: " << block->id);
     }
 
-    // Every IR block keeps its base-rate island in step with the live factor
-    // (bypass at ×1). Prepared even while unloaded; a later engine apply
-    // re-prepares anyway, this just keeps the invariant simple.
-    if (block->type == ChainBlockType::IR)
+    if (block->fxEngine != nullptr)
+      block->fxEngine->reset();
+
+    // Every IR and FX block keeps its base-rate island in step with the live
+    // factor (bypass at ×1). Prepared even while unloaded; a later engine
+    // apply re-prepares anyway, this just keeps the invariant simple.
+    if (block->type == ChainBlockType::IR || block->type == ChainBlockType::FX)
       block->irBaseRateIsland.prepare(chainOversampleFactor.load(),
                                       juce::jmax(1, chainBaseBlockSize()));
 
@@ -693,13 +696,18 @@ void TONE3000Processor::prepareBlockForChainRate(ChainBlock& block) {
 // See the declaration. Every lane is scanned regardless of stereo mode:
 // counting a disabled right lane's IR is a harmless over-report, and it means
 // stereo toggles can never truncate a host's tail rendering mid-session.
+// Pedal tails add up, since an echo feeding a reverb rings for both.
 void TONE3000Processor::refreshIrTailLength() {
   int maxSamples = 0;
+  double fxSeconds = 0.0;
   for (const auto& l : lanes)
-    for (const auto& b : l)
+    for (const auto& b : l) {
       if (b->type == ChainBlockType::IR && b->convolverMono != nullptr)
         maxSamples = std::max(maxSamples, b->irLengthBaseSamples);
-  irTailBaseSamples.store(maxSamples);
+      else if (b->type == ChainBlockType::FX && b->fxEngine != nullptr)
+        fxSeconds += b->fxEngine->tailSeconds(b->fxValues);
+    }
+  irTailBaseSamples.store(maxSamples + juce::roundToInt(fxSeconds * kChainBaseSampleRate));
 }
 
 // Peak absolute sample across the buffer's first `numChannels` channels.
@@ -1273,7 +1281,10 @@ void TONE3000Processor::processLane(ChainSide side, juce::AudioBuffer<float>& bu
       continue;
     }
 
-    T3K_PROFILE_STAGE(block->type == ChainBlockType::NAM ? "NamBlock" : "IrBlock", idx);
+    T3K_PROFILE_STAGE(block->type == ChainBlockType::NAM  ? "NamBlock"
+                      : block->type == ChainBlockType::FX ? "FxBlock"
+                                                          : "IrBlock",
+                      idx);
     // Prepare dry copy before processing for mix (reuse the lane's scratch)
     jassert(dryScratch.getNumChannels() >= numChannels);
     jassert(dryScratch.getNumSamples() >= numSamples);
@@ -1471,6 +1482,17 @@ void TONE3000Processor::processLane(ChainSide side, juce::AudioBuffer<float>& bu
       } catch (const std::exception& e) {
         DBG("Error in IR processing for block " << block->id << ": " << e.what());
       }
+    } else if (block->type == ChainBlockType::FX && block->fxEngine != nullptr) {
+      // Two separate instruments (dual mono) must not leak into each other.
+      // Ahead of a NAM the channels stay unlinked too: a mono model hears
+      // only the first one, and a ping-pong would lose every other echo.
+      const bool independent = rtDualMono || idx < lastNamIndex;
+      block->irBaseRateIsland.processBaseRateIsland(
+          buffer.getArrayOfWritePointers(), numChannels, numSamples,
+          [&block, numChannels, independent](float* const* baseChannels, int baseFrames) {
+            block->fxEngine->process(baseChannels, numChannels, baseFrames, block->fxValues,
+                                     independent);
+          });
     }
 
     // EQ in the POST position (default): shapes the wet signal after the

@@ -33,6 +33,7 @@ target_sources(DspTests PRIVATE
     src/eq_chain_rate_tests.cpp
     src/eq_post_routing_tests.cpp
     src/factory_preset_tests.cpp
+    src/fx_chain_tests.cpp
     src/fx_engine_tests.cpp
     src/gapless_preset_tests.cpp
     src/gate_tests.cpp

@@ -233,7 +233,7 @@ std::map<std::string, TONE3000Processor::StagedEngine> TONE3000Processor::planSt
         continue;
       StagedEngine engine;
       engine.type = chainBlockTypeFromString(blockState.getProperty("type").toString());
-      if (engine.type == ChainBlockType::INSERT)
+      if (engine.type == ChainBlockType::INSERT || engine.type == ChainBlockType::FX)
         continue;
       engine.toneId = blockState.getProperty("toneId", 0);
       engine.modelId = blockState.getProperty("activeModelId", 0);

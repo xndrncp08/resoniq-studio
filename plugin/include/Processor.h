@@ -91,7 +91,7 @@ public:
   // entry for a single file, many for a folder) as one tone block, one model
   // per file. `targetInsertId` is either an insert slot (adds, consuming
   // that tile) or an existing tone block (swaps in place). Each file is
-  // validated (.nam must be A2, .wav must be real audio) and stashed as a
+  // validated (.nam must build, .wav must be real audio) and stashed as a
   // content-addressed copy whose path becomes the model's model_url; then
   // the tone routes through loadTone / swapTone, so downstream behavior
   // (background load, cache, undo, duplication, persistence) is identical
@@ -283,6 +283,13 @@ public:
   // params defer their revision bump to the end of the gesture (see
   // deferredRevisionBump) so drag-rate calls never force full chain resyncs.
   bool setBlockParam(const std::string& blockId, const juce::String& param, double value);
+
+  // Add an effect pedal (`kind`: an FxSpec id) to the slot `targetInsertId`,
+  // or the active lane's first free one. Returns the new block's id, "" for
+  // an unknown kind. No file, no loading state: it plays at once.
+  std::string addFxBlock(const juce::String& kind, const std::string& targetInsertId = {});
+  // One pedal control, in its own unit (see FxSpec); out-of-range clamps.
+  bool setBlockFxParam(const std::string& blockId, const juce::String& param, double value);
 
   // Per-block NAM A2 size, in NAM's slimmable-size domain (0..1, clamped;
   // 0.0 = lite, 1.0 = full; see ChainBlock::namSlimSize). Chain state like
@@ -864,6 +871,9 @@ private:
   // freq × factor (issue #212). Resets the filters' state and the analyzer's
   // history. Caller holds chainMutex.
   void prepareBlockForChainRate(ChainBlock& block);
+  // Make `block` (type FX) the given pedal: its engine, its built-in tone and
+  // everything the audio thread needs. Keeps an engine it already has.
+  void setFxOnBlock(ChainBlock& block, FxKind kind);
 
   // Recompute the longest loaded IR across all lanes into irTailBaseSamples
   // (base-rate samples; IRs always convolve at the base rate, see

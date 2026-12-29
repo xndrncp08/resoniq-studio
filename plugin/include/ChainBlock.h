@@ -11,15 +11,17 @@
 #include "BlockEq.h"
 #include "BlockSpectrum.h"
 #include "ChainOversampler.h"
+#include "FxEngine.h"
 #include "IrTail.h"
 #include "NamEngine.h"
 
 // Chain block types
-enum class ChainBlockType { NAM, IR, INSERT };
+enum class ChainBlockType { NAM, IR, FX, INSERT };
 
 inline juce::String chainBlockTypeToString(ChainBlockType type) {
   switch (type) {
     case ChainBlockType::NAM: return "nam";
+    case ChainBlockType::FX: return "fx";
     case ChainBlockType::INSERT: return "insert";
     case ChainBlockType::IR: break;
   }
@@ -28,6 +30,7 @@ inline juce::String chainBlockTypeToString(ChainBlockType type) {
 
 inline ChainBlockType chainBlockTypeFromString(const juce::String& s) {
   if (s == "nam") return ChainBlockType::NAM;
+  if (s == "fx") return ChainBlockType::FX;
   if (s == "insert") return ChainBlockType::INSERT;
   return ChainBlockType::IR;
 }
@@ -264,6 +267,7 @@ struct ChainBlock {
   std::unique_ptr<juce::dsp::Convolution> convolverMono;
   std::unique_ptr<juce::dsp::Convolution> convolverStereo;
   std::unique_ptr<IrTail> irTailMono, irTailStereo;
+  // FX blocks use the island too, for the same reason.
   // Convolution always runs at kChainBaseSampleRate: when the chain is
   // oversampled this island decimates the block's wet path to the base rate
   // around the convolver and interpolates back (linear processing gains
@@ -289,6 +293,15 @@ struct ChainBlock {
   bool irIsLong{false};
   juce::LinearSmoothedValue<float> irNormalizationSmoother;
   float irNormalizationGainLinear{1.0f};
+
+  // Effect pedal (FX blocks; see FxEngine.h). A pedal has no file behind it:
+  // its engine exists from the moment the block does, so it is `loaded` at
+  // once and never enters the model loader. Its kind is fixed for the block's
+  // life. `fxValues` are in natural units and guarded by chainMutex, like the
+  // other per-block controls.
+  FxKind fxKind{FxKind::Compressor};
+  FxValues fxValues{};
+  std::unique_ptr<FxEngine> fxEngine;
 
   // Per-block loudness normalization toggle, NAM only (off = the capture's
   // true level, which is real information; IR normalization is always on

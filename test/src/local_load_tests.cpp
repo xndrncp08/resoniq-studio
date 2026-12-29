@@ -1,7 +1,7 @@
 // Local file loading (loadLocalTonePath for the UI's drops and file pickers,
 // loadLocalToneUrls for the iOS document picker, loadLocalTone as the
 // byte-array form of the same pipeline): load-time validation (NAM files
-// must be A2), and that accepted files ride the normal load pipeline as
+// must build), and that accepted files ride the normal load pipeline as
 // `local` blocks: background load from the content-addressed stash (no
 // network), IR mix defaults by kernel length, folder loads as one
 // multi-model tone whose full model list survives switches.
@@ -52,6 +52,35 @@ TEST(LocalLoadTest, A2NamFileLoadsAsLocalBlock) {
   // Model names drop the extension too.
   ASSERT_EQ(block["tone"]["models"].size(), 1);
   EXPECT_EQ(block["tone"]["models"][0]["name"].toString(), juce::String("a2-amp-test"));
+}
+
+// Captures from before A2: the core plays them, so they load and sound.
+TEST(LocalLoadTest, OlderNamArchitecturesLoadAndPlay) {
+  for (const char* name : {"wavenet_a1_standard.nam", "lstm.nam"}) {
+    SCOPED_TRACE(name);
+    TONE3000Processor proc;
+    proc.setPlayConfigDetails(2, 2, kFs, 512);
+    proc.prepareToPlay(kFs, 512);
+    const juce::File file =
+        juce::File(T3K_TEST_FILES_DIR)
+            .getChildFile("../../plugin/NeuralAmpModelerCore/example_models")
+            .getChildFile(name);
+    ASSERT_TRUE(file.existsAsFile());
+    const juce::var res = proc.loadLocalTonePath(file);
+    ASSERT_TRUE(res["error"].isVoid()) << res["error"].toString().toStdString();
+    ASSERT_TRUE(waitForChainLoaded(proc));
+
+    const auto in = makeSine(48000, 220.0, 0.25f);
+    const auto out = processStereo(proc, in).first;
+    float peak = 0.0f, change = 0.0f;
+    for (size_t i = 24000; i < 47000; ++i) {
+      ASSERT_TRUE(std::isfinite(out[i]));
+      peak = std::max(peak, std::abs(out[i]));
+      change = std::max(change, std::abs(out[i] - in[i]));
+    }
+    EXPECT_GT(peak, 1.0e-4f);
+    EXPECT_GT(change, 1.0e-3f);
+  }
 }
 
 TEST(LocalLoadTest, FolderLoadsAsOneTonePerFileModelsSurviveSwitch) {
@@ -173,12 +202,12 @@ TEST(LocalLoadTest, GearIsInferredFromNamMetadataAndIrLength) {
 TEST(LocalLoadTest, RejectsBadFilesAndSkipsThemInFolders) {
   TONE3000Processor proc;
 
-  // Valid JSON, wrong architecture: rejected at drop time (never reaches
+  // Valid JSON, no model in it: rejected at drop time (never reaches
   // the background loader, whose failure UI would suggest retrying).
   const juce::String lstm = R"({"version":"0.5.4","architecture":"LSTM","config":{}})";
   const juce::String lstm64 = juce::Base64::toBase64(lstm.toRawUTF8(), lstm.getNumBytesAsUTF8());
   juce::var res = proc.loadLocalTone("model", filesOf({fileEntry("model.nam", lstm64)}));
-  EXPECT_EQ(res["error"].toString(), juce::String("Only A2 NAM files are supported"));
+  EXPECT_EQ(res["error"].toString(), juce::String("Not a valid NAM file"));
 
   res = proc.loadLocalTone("bad", filesOf({fileEntry("bad.wav", juce::Base64::toBase64("x", 1))}));
   EXPECT_EQ(res["error"].toString(), juce::String("Not a valid WAV file"));

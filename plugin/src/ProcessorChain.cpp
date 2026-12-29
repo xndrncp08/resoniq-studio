@@ -399,9 +399,91 @@ std::string TONE3000Processor::loadTone(const juce::String& toneJsonString,
   return blockId;
 }
 
+// A pedal's tone is built in. Its id is negative so that no catalog tone can
+// ever match it (refreshToneMetadata goes by tone id).
+void TONE3000Processor::setFxOnBlock(ChainBlock& block, FxKind kind) {
+  jassert(block.type == ChainBlockType::FX);
+  if (block.fxEngine != nullptr && block.fxKind == kind)
+    return;
+  const FxSpec& spec = fxSpec(kind);
+  block.fxKind = kind;
+  block.fxValues = spec.defaults();
+  block.fxEngine = FxEngine::create(kind);
+
+  juce::DynamicObject::Ptr tone = new juce::DynamicObject();
+  const int toneId = -1 - static_cast<int>(kind);
+  tone->setProperty("id", toneId);
+  tone->setProperty("title", spec.name);
+  tone->setProperty("format", "fx");
+  const juce::var toneVar(tone.get());
+  setToneOnBlock(block, toneId, juce::JSON::toString(toneVar), toneVar);
+
+  block.irBaseRateIsland.prepare(chainOversampleFactor.load(), juce::jmax(1, chainBaseBlockSize()));
+  const double chainRate = chainSampleRate();
+  block.inputGainSmoother.reset(chainRate, 0.05f);
+  block.outputGainSmoother.reset(chainRate, 0.05f);
+  block.mixSmoother.reset(chainRate, 0.05f);
+  block.wetFadeGain.reset(chainRate, kWetFadeSeconds);
+  block.swapWetMuteGain.reset(chainRate, kSwitchFadeSeconds);
+  block.swapWetMuteGain.setCurrentAndTargetValue(1.0f);
+  block.loaded = true;
+}
+
+std::string TONE3000Processor::addFxBlock(const juce::String& kind,
+                                          const std::string& targetInsertId) {
+  const auto fxKind = fxKindFromId(kind);
+  if (!fxKind)
+    return "";
+
+  // Built before the lock: a reverb's delay lines are a real allocation.
+  auto block =
+      std::make_unique<ChainBlock>(juce::Uuid().toString().toStdString(), ChainBlockType::FX);
+  setFxOnBlock(*block, *fxKind);
+  prepareBlockForChainRate(*block);
+  block->mixNormalized = fxSpec(*fxKind).defaultMix;
+  block->mixSmoother.setCurrentAndTargetValue(block->mixNormalized);
+  block->wetFadeGain.setCurrentAndTargetValue(0.0f);  // fades in from the dry signal
+
+  juce::ScopedLock lock(chainMutex);
+  pushChainHistory();
+  const std::string blockId = placeToneBlock(std::move(block), targetInsertId).id;
+  refreshIrTailLength();
+  bumpChainRevision();
+  return blockId;
+}
+
+bool TONE3000Processor::setBlockFxParam(const std::string& blockId, const juce::String& param,
+                                        double value) {
+  juce::ScopedLock lock(chainMutex);
+  ChainBlock* block = findBlockById(blockId);
+  if (block == nullptr || block->type != ChainBlockType::FX)
+    return false;
+  const FxSpec& spec = fxSpec(block->fxKind);
+  const int index = spec.indexOf(param);
+  if (index < 0)
+    return false;
+
+  const bool isSwitch = spec.params[static_cast<size_t>(index)].isSwitch;
+  pushChainHistory(isSwitch ? juce::String()
+                            : "fx:" + juce::String(blockId) + ":" + param);
+  block->fxValues[static_cast<size_t>(index)] = spec.sanitize(index, static_cast<float>(value));
+  refreshIrTailLength();
+  if (isSwitch)
+    bumpChainRevision();
+  else
+    deferredRevisionBump();
+  return true;
+}
+
 std::string TONE3000Processor::landToneBlock(std::unique_ptr<ChainBlock> block,
                                              const juce::String& side, int index) {
   const std::string newId = block->id;
+  // Copies never carry an engine except pedals, which build their own.
+  const bool needsModel = block->type != ChainBlockType::FX;
+  if (needsModel) {
+    block->loaded = false;
+    block->modelLoading = true;
+  }
   Lane& target = *editableLane(side);  // callers checked it is live
   index = juce::jlimit(0, static_cast<int>(target.size()), index);
   if (index < static_cast<int>(target.size()) && isInsertBlock(target[static_cast<size_t>(index)]))
@@ -411,7 +493,10 @@ std::string TONE3000Processor::landToneBlock(std::unique_ptr<ChainBlock> block,
   alignLaneLengths();
 
   bumpChainRevision();
-  queueActiveModelLoad(*findBlockById(newId));
+  if (needsModel)
+    queueActiveModelLoad(*findBlockById(newId));
+  else
+    refreshIrTailLength();
   return newId;
 }
 
@@ -447,8 +532,6 @@ std::string TONE3000Processor::duplicateChainBlock(const std::string& sourceBloc
   setToneOnBlock(*clone, source->toneId, source->toneJson, source->toneVar);
   clone->activeModelId = source->activeModelId;
   clone->modelCache = source->modelCache;
-  clone->loaded = false;
-  clone->modelLoading = true;
   clone->applyDefaultMixOnLoad = false;  // the copied mix is a setting, not a default
 
   landToneBlock(std::move(clone), side, index);
@@ -509,8 +592,6 @@ std::string TONE3000Processor::pasteChainBlock(const juce::String& side, int ind
                  juce::JSON::parse(toneJson));
   block->activeModelId = blockClipboardSettings.getProperty("activeModelId", 0);
   block->modelCache = blockClipboardModelCache;
-  block->loaded = false;
-  block->modelLoading = true;
   block->applyDefaultMixOnLoad = false;  // the copied mix is a setting, not a default
 
   landToneBlock(std::move(block), side, index);
@@ -521,9 +602,11 @@ std::string TONE3000Processor::pasteChainBlock(const juce::String& side, int ind
 bool TONE3000Processor::swapTone(const std::string& blockId, const juce::String& toneJsonString) {
   juce::ScopedLock lock(chainMutex);
 
+  // A pedal is not a slot for a tone: the caller lands it in a free one.
   ChainBlock* block = findBlockById(blockId);
-  if (block == nullptr || block->type == ChainBlockType::INSERT) {
-    DBG("swapTone: block not found or is insert block: " << blockId);
+  if (block == nullptr || block->type == ChainBlockType::INSERT ||
+      block->type == ChainBlockType::FX) {
+    DBG("swapTone: block not found or holds no tone: " << blockId);
     return false;
   }
 
@@ -581,7 +664,8 @@ bool TONE3000Processor::beginAudition(const juce::String& toneJsonString,
     // Already auditioning: the next tone takes over the same block.
     retoneBlock(*block, parsed);
   } else if (ChainBlock* target = findBlockById(targetId);
-             target != nullptr && target->type != ChainBlockType::INSERT) {
+             target != nullptr && target->type != ChainBlockType::INSERT &&
+             target->type != ChainBlockType::FX) {
     audition = Audition{target->id, detachCommittedTone(*target)};
     retoneBlock(*target, parsed);
     block = target;
@@ -720,8 +804,8 @@ bool TONE3000Processor::switchModel(const std::string& blockId, int modelId,
   juce::ScopedLock lock(chainMutex);
 
   ChainBlock* block = findBlockById(blockId);
-  if (block == nullptr) {
-    DBG("Block not found: " << blockId);
+  if (block == nullptr || block->type == ChainBlockType::FX) {
+    DBG("No block with models: " << blockId);
     return false;
   }
 
@@ -1181,6 +1265,8 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
     juce::var eq;
     bool rtFailed = false;
     juce::String irImage;  // loaded IR blocks only
+    const FxSpec* fx = nullptr;  // FX blocks only
+    FxValues fxValues{};
   };
 
   juce::uint32 revision = 0;
@@ -1274,6 +1360,10 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
             row.outputDbu = block->namEngine->getOutputLevel();
           }
         }
+        if (block->type == ChainBlockType::FX) {
+          row.fx = &fxSpec(block->fxKind);
+          row.fxValues = block->fxValues;
+        }
         row.enabled = block->enabled;
         row.normalize = block->normalizeEnabled;
         row.slimSize = block->namSlimSize;
@@ -1353,6 +1443,18 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
       // card shows it and offers the stereo/mono choice where there is one.
       if (row.irImage.isNotEmpty())
         item->setProperty("irImage", row.irImage);
+
+      // A pedal: its kind and its controls, in their own units (FxSpec).
+      if (row.fx != nullptr) {
+        juce::DynamicObject::Ptr values = new juce::DynamicObject();
+        for (int i = 0; i < row.fx->numParams; ++i)
+          values->setProperty(row.fx->params[static_cast<size_t>(i)].id,
+                              row.fxValues[static_cast<size_t>(i)]);
+        juce::DynamicObject::Ptr fx = new juce::DynamicObject();
+        fx->setProperty("kind", row.fx->id);
+        fx->setProperty("values", juce::var(values.get()));
+        item->setProperty("fx", juce::var(fx.get()));
+      }
 
       if (row.hasInputDbu)
         item->setProperty("inputLevelDbu", row.inputDbu);
@@ -1491,6 +1593,8 @@ juce::var TONE3000Processor::getMeterLevels() const {
         const float outL = block->outputMeterDbL.load(), outR = block->outputMeterDbR.load();
         levels->setProperty("out", std::max(outL, outR));
         levels->setProperty("outLR", channelPair(outL, outR));
+        if (block->type == ChainBlockType::FX && block->fxKind == FxKind::Compressor)
+          levels->setProperty("reduction", block->fxEngine->gainReductionDb());
         blocks->setProperty(juce::String(block->id), juce::var(levels.get()));
       }
     }

@@ -127,8 +127,12 @@ void TONE3000Processor::reconcileChainFromTree(const juce::ValueTree& chainState
       continue;
 
     const std::string blockId = blockState.getProperty("id").toString().toStdString();
-    const ChainBlockType type =
-        chainBlockTypeFromString(blockState.getProperty("type").toString());
+    ChainBlockType type = chainBlockTypeFromString(blockState.getProperty("type").toString());
+    if (type == ChainBlockType::FX && !fxKindFromId(blockState.getProperty("fx").toString())) {
+      juce::Logger::writeToLog("[Restore] Unknown pedal '" +
+                               blockState.getProperty("fx").toString() + "' left out");
+      type = ChainBlockType::INSERT;
+    }
     const int toneId = blockState.getProperty("toneId", 0);
 
     // Reusable when identity matches: same block, same type, same tone. A
@@ -144,7 +148,8 @@ void TONE3000Processor::reconcileChainFromTree(const juce::ValueTree& chainState
 
     applyBlockSettings(*block, blockState);
 
-    if (type == ChainBlockType::INSERT) {
+    // Neither has a model to load.
+    if (type == ChainBlockType::INSERT || type == ChainBlockType::FX) {
       target.push_back(std::move(block));
       continue;
     }

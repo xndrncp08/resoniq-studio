@@ -203,6 +203,16 @@ juce::ValueTree TONE3000Processor::serializeBlockSettings(const ChainBlock& bloc
     blockState.appendChild(block.eq.toValueTree(), nullptr);
   }
 
+  if (block.type == ChainBlockType::FX) {
+    const FxSpec& spec = fxSpec(block.fxKind);
+    blockState.setProperty("fx", spec.id, nullptr);
+    juce::ValueTree values("Fx");
+    for (int i = 0; i < spec.numParams; ++i)
+      values.setProperty(spec.params[static_cast<size_t>(i)].id,
+                         block.fxValues[static_cast<size_t>(i)], nullptr);
+    blockState.appendChild(values, nullptr);
+  }
+
   return blockState;
 }
 
@@ -230,6 +240,26 @@ void TONE3000Processor::applyBlockSettings(ChainBlock& block, const juce::ValueT
     // prepareChain has seen.
     block.eq.restoreFromValueTree(blockState.getChildWithName("Eq"));
     prepareBlockForChainRate(block);
+  }
+
+  if (const auto kind = fxKindFromId(blockState.getProperty("fx").toString());
+      kind && block.type == ChainBlockType::FX) {
+    const bool fresh = block.fxEngine == nullptr;
+    setFxOnBlock(block, *kind);
+    const FxSpec& spec = fxSpec(*kind);
+    const FxValues defaults = spec.defaults();
+    const juce::ValueTree values = blockState.getChildWithName("Fx");
+    for (int i = 0; i < spec.numParams; ++i) {
+      const auto slot = static_cast<size_t>(i);
+      block.fxValues[slot] = spec.sanitize(
+          i, static_cast<float>(values.getProperty(spec.params[slot].id, defaults[slot])));
+    }
+    // Every restore lands under the chain-edit fade, so a new pedal comes in
+    // at its settings instead of gliding to them.
+    if (fresh) {
+      block.mixSmoother.setCurrentAndTargetValue(block.mixNormalized);
+      block.wetFadeGain.setCurrentAndTargetValue(block.enabled ? 1.0f : 0.0f);
+    }
   }
 }
 
