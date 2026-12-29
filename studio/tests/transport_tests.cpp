@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include <atomic>
 #include <cstdlib>
+#include <thread>
 #include <vector>
 
 #include "RealtimeGuard.h"
@@ -19,6 +21,24 @@ std::vector<Segment> run(Transport& t, int n) {
 }  // namespace
 
 // Without this the zero counts in every other test would prove nothing.
+TEST(RealtimeGuard, IgnoresOtherThreadsAndSurvivesStartingOne) {
+  int seen = -1;
+  std::atomic<bool> go{false}, done{false};
+  std::thread other([&] {
+    while (!go) std::this_thread::yield();
+    for (int i = 0; i < 100; ++i) std::free(std::malloc(64));
+    done = true;
+  });
+  {
+    RealtimeGuard guard;
+    go = true;
+    while (!done) std::this_thread::yield();
+    seen = guard.count();
+  }
+  other.join();
+  EXPECT_EQ(seen, 0);
+}
+
 TEST(RealtimeGuard, SeesNewMallocAndHeapBlock) {
   int afterNew = 0, afterMalloc = 0, afterHeapBlock = 0;
   {
