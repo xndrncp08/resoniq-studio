@@ -163,3 +163,6 @@ include(GoogleTest)
 # the whole binary while the rest of the build competes for the cores; that
 # takes about as long as CMake's default 5 s allowance.
 gtest_discover_tests(DspTests DISCOVERY_TIMEOUT 60)
+
+# Callback-time benchmark, built on request only.
+add_subdirectory(bench)
