@@ -404,7 +404,10 @@ target_sources(${PROJECT_NAME}
         src/ProcessorScenes.cpp
         src/BlockControls.cpp
         src/ProcessorMacros.cpp
+        src/ProcessorGenetics.cpp
         src/ProcessorMorph.cpp
+        include/RigGenetics.h
+        src/RigGenetics.cpp
         src/ProcessorState.cpp
         src/ProcessorModelLoader.cpp
         include/ChainDomain.h

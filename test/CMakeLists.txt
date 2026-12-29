@@ -35,6 +35,7 @@ target_sources(DspTests PRIVATE
     src/factory_preset_tests.cpp
     src/fx_chain_tests.cpp
     src/fx_engine_tests.cpp
+    src/genetics_tests.cpp
     src/gapless_preset_tests.cpp
     src/gate_tests.cpp
     src/host_program_tests.cpp
@@ -91,7 +92,9 @@ target_sources(DspTests PRIVATE
     ../plugin/src/ProcessorScenes.cpp
     ../plugin/src/BlockControls.cpp
     ../plugin/src/ProcessorMacros.cpp
+    ../plugin/src/ProcessorGenetics.cpp
     ../plugin/src/ProcessorMorph.cpp
+    ../plugin/src/RigGenetics.cpp
     ../plugin/src/ProcessorState.cpp
     ../plugin/src/Spread.cpp
     # Processor.cpp's constructor calls StandaloneStateAutosave::install().

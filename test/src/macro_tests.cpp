@@ -512,7 +512,7 @@ TEST_F(MacroTest, SurvivesEditsWhileItPlays) {
   });
   for (int round = 0; round < 12; ++round) {
     const std::string extra = proc.addFxBlock("chorus");
-    proc.setMacroAssignment(round % 8, extra, "fx.mode", 0.0, 1.0);
+    proc.setMacroAssignment(round % 8, extra, "fx.depth", 0.0, 100.0);
     proc.setMacroAssignment(round % 8, extra, "eq1.gain", -6.0, 6.0);
     proc.selectScene(round % 4);
     proc.duplicateChainBlock(extra, "left", 0);

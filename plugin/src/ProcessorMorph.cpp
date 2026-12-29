@@ -112,6 +112,7 @@ bool TONE3000Processor::startMorph(int from, int to) {
     return false;
   const ControlHold hold(*this);
   const juce::ScopedLock lock(chainMutex);
+  leaveVariation();
   pushChainHistory("morph");
   // The live rig is the active scene, except when it is already a blend.
   if (!morph)

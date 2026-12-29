@@ -281,6 +281,14 @@ void TONE3000Processor::serializeChainToTree(
     if (block == nullptr)
       continue;
     juce::ValueTree blockState = serializeBlockSettings(*block);
+    // Nor is an auditioned variation: its settings store the ones they
+    // stand in for.
+    if (const auto original =
+            variationOriginal.getChildWithProperty("id", juce::String(block->id));
+        original.isValid())
+      for (const auto control : block_controls::of(*block))
+        block_controls::set(blockState, *block, control,
+                            block_controls::get(original, *block, control));
 
     if (includeModelData && block->type != ChainBlockType::INSERT) {
       juce::ValueTree cacheState("ModelCache");

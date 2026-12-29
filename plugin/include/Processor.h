@@ -321,6 +321,34 @@ public:
   // "morphs" | "switches" | "identical" }], empty while no morph is on.
   juce::var getMorphReport() const;
 
+  // Tone Genetics: variations of the rig's settings, never of its models
+  // (RigGenetics.h, ProcessorGenetics.cpp). Generating fills a table of
+  // candidates and changes nothing yet. Not available during a morph.
+  static constexpr int kMaxVariations = 8;
+  // A parent: a scene by its index, what is heard now, or a candidate on the
+  // table (kParentVariation + its index).
+  static constexpr int kParentLive = -1;
+  static constexpr int kParentNone = -2;
+  static constexpr int kParentVariation = 100;
+  struct VariationRequest {
+    int seed = 0;          // the same seed on the same rig breeds the same
+    float amount = 0.3f;   // 0..1: how far each setting may move
+    int count = 4;         // 1..kMaxVariations
+    int parentA = kParentLive;
+    int parentB = kParentNone;  // set: each block takes after one of the two
+    std::vector<std::string> lockedBlocks;
+    bool lockGains = false;    // gains, mix and normalize
+    bool lockEq = false;
+    bool lockEffects = false;  // pedal knobs, and which blocks are on
+  };
+  bool generateVariations(const VariationRequest& request);
+  // Hear a candidate, or with -1 the rig as it is. Not an edit: nothing is
+  // undoable, and saves keep the rig as it is.
+  bool auditionVariation(int index);
+  // Write a candidate into a scene, with its lineage. One undo step.
+  bool keepVariation(int index, int scene);
+  void discardVariations();
+
   // Add an effect pedal (`kind`: an FxSpec id) to the slot `targetInsertId`,
   // or the active lane's first free one. Returns the new block's id, "" for
   // an unknown kind. No file, no loading state: it plays at once.
@@ -982,6 +1010,21 @@ private:
   void applyScene(const juce::ValueTree& scene);
   juce::ValueTree serializeScenes() const;
   void restoreScenes(const juce::ValueTree& tree);
+
+  // Tone Genetics (ProcessorGenetics.cpp). Guarded by chainMutex.
+  struct Variation {
+    juce::ValueTree settings;  // a scene
+    juce::ValueTree lineage;   // { seed, index, amount, parentA, parentB }
+  };
+  std::vector<Variation> variations;
+  int auditioning = -1;               // the one being heard, or -1
+  juce::ValueTree variationOriginal;  // the scene it stands in for
+  std::array<juce::ValueTree, kNumScenes> sceneLineage;
+  // A parent's settings, and what a lineage calls it.
+  juce::ValueTree variationParent(int parent, juce::String& name) const;
+  void leaveVariation();   // back to the original, under a ControlHold
+  void forgetAudition();   // the blocks have been restored from elsewhere
+  static juce::var lineageVar(const juce::ValueTree& lineage);
 
   // Live controls (ProcessorMacros.cpp): the macros and the morph move the
   // rig from the audio thread, at the top of a callback, and only when their

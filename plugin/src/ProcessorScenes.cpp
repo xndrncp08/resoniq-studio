@@ -53,6 +53,7 @@ bool TONE3000Processor::selectScene(int index) {
     return false;
   const ControlHold hold(*this);
   juce::ScopedLock lock(chainMutex);
+  leaveVariation();
   if (index == activeScene && !morph)
     return true;
   pushChainHistory("scene");
@@ -85,12 +86,14 @@ juce::ValueTree TONE3000Processor::serializeScenes() const {
   for (int i = 0; i < kNumScenes; ++i) {
     const auto slot = static_cast<size_t>(i);
     const bool stored = (i != activeScene || morph) && scenes[slot].isValid();
-    if (!stored && sceneNames[slot].isEmpty())
+    if (!stored && sceneNames[slot].isEmpty() && !sceneLineage[slot].isValid())
       continue;
     juce::ValueTree scene = stored ? scenes[slot].createCopy() : juce::ValueTree("Scene");
     scene.setProperty("index", i, nullptr);
     scene.setProperty("stored", stored, nullptr);
     scene.setProperty("name", sceneNames[slot], nullptr);
+    if (sceneLineage[slot].isValid())
+      scene.appendChild(sceneLineage[slot].createCopy(), nullptr);
     tree.appendChild(scene, nullptr);
   }
   if (tree.getNumChildren() == 0 && activeScene == 0)
@@ -105,16 +108,23 @@ juce::ValueTree TONE3000Processor::serializeScenes() const {
 }
 
 void TONE3000Processor::restoreScenes(const juce::ValueTree& tree) {
+  forgetAudition();
   scenes = {};
   sceneNames = {};
+  sceneLineage = {};
   activeScene = juce::jlimit(0, kNumScenes - 1, static_cast<int>(tree.getProperty("active", 0)));
   for (const auto& scene : tree) {
     const int index = scene.getProperty("index", -1);
     if (index < 0 || index >= kNumScenes)
       continue;
     sceneNames[static_cast<size_t>(index)] = scene.getProperty("name").toString();
+    auto settings = scene.createCopy();
+    if (const auto lineage = settings.getChildWithName("Lineage"); lineage.isValid()) {
+      settings.removeChild(lineage, nullptr);
+      sceneLineage[static_cast<size_t>(index)] = lineage;
+    }
     if (scene.getProperty("stored"))
-      scenes[static_cast<size_t>(index)] = scene.createCopy();
+      scenes[static_cast<size_t>(index)] = settings;
   }
   morph.reset();
   const int from = tree.getProperty("morphFrom", -1), to = tree.getProperty("morphTo", -1);

@@ -374,7 +374,9 @@ juce::ValueTree TONE3000Processor::serializeMacros() const {
     if (macro.getNumChildren() > 0 || macros[i].name.isNotEmpty())
       tree.appendChild(macro, nullptr);
   }
-  tree.appendChild(captureKnobs(), nullptr);
+  tree.appendChild(auditioning < 0 ? captureKnobs()
+                                   : variationOriginal.getChildWithName("Knobs").createCopy(),
+                   nullptr);
   return tree;
 }
 

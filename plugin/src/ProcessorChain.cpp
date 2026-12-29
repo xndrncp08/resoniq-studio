@@ -1278,6 +1278,8 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
   int sceneIndex = 0;
   std::array<juce::String, kNumScenes> sceneTitles;
   std::array<Macro, kNumMacros> macroRows;
+  juce::Array<juce::var> lineages, variationRows;
+  int variationHeard = -1;
   std::pair<int, int> morphEnds{-1, -1};
   std::string auditionBlockId;
   juce::String presetId, presetName, activeSide;
@@ -1398,6 +1400,11 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
     atDefault = isChainAtDefault();
     sceneIndex = activeScene;
     sceneTitles = sceneNames;
+    for (const auto& lineage : sceneLineage)
+      lineages.add(lineageVar(lineage));
+    for (const auto& variation : variations)
+      variationRows.add(lineageVar(variation.lineage));
+    variationHeard = auditioning;
     macroRows = macros;
     for (auto& macro : macroRows)
       std::erase_if(macro.assignments, [this](const auto& a) { return !isLive(a); });
@@ -1519,7 +1526,16 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
   juce::DynamicObject::Ptr sceneState = new juce::DynamicObject();
   sceneState->setProperty("active", sceneIndex);
   sceneState->setProperty("names", juce::Array<juce::var>(sceneTitles.begin(), kNumScenes));
+  // How a scene was bred, void for one that wasn't (see generateVariations).
+  sceneState->setProperty("lineage", lineages);
   state->setProperty("scenes", juce::var(sceneState.get()));
+  // Present while there are candidates to choose from.
+  if (!variationRows.isEmpty()) {
+    juce::DynamicObject::Ptr item = new juce::DynamicObject();
+    item->setProperty("items", variationRows);
+    item->setProperty("auditioning", variationHeard);
+    state->setProperty("variations", juce::var(item.get()));
+  }
   // The macro knobs' names, positions and what each holds (see
   // setMacroAssignment for the units).
   juce::Array<juce::var> macroStates;
