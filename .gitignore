@@ -3,6 +3,7 @@
 libs/
 bin/
 build/
+build-studio/
 build-arm64/
 build-x86_64/
 build-ios/

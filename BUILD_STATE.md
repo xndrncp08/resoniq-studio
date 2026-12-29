@@ -35,6 +35,8 @@ Gaps against the brief:
 ## Decisions
 
 - Extend the existing chain with an effect block type. No second audio engine.
+- Recording, practice tools and analysis live in `studio/`, which never includes a plugin header and tests alone.
+  One `Transport` is the clock for all of them.
 - Views talk to the processor only through `ui::Backend`; the redesign keeps that boundary.
 - Own bundle ID, plugin codes and data folder, so it can sit beside the official TONE3000 plugin.
 - Audio callback: no allocation, blocking lock, file access or network.
@@ -57,6 +59,7 @@ Studio is its own product. Share no components, layouts, assets, colours or navi
 Resoniq Web or Resoniq Live.
 
 - Palette: graphite, titanium, warm ivory, restrained amber instrument light. No red accent.
+- Type: Archivo (text, and an expanded cut for panel lettering) and Martian Mono (figures), both OFL.
 - Mark: two identical plates turned half a revolution, split by one slot (`design/studio/mark.svg`).
   Redrawn from concept 02 of the owner's sheet; chosen by Claude, not yet confirmed by the owner.
 - Amber means live signal or an active state, never decoration.
@@ -64,14 +67,37 @@ Resoniq Web or Resoniq Live.
 
 ## Milestones
 
-- [ ] M0 Baseline: build all formats, run upstream tests, capture current screens
-- [ ] M1 Identity: name, bundle ID, plugin codes, data folder, icon
-- [ ] M2 Engine: A1 import, effect blocks, snapshots, tests
-- [ ] M3 Equipment: Blender scene, materials, lighting, sprite pipeline
-- [ ] M4 Interface: design system, signal chain, inspector, browser, performance mode
-- [ ] M5 Practice and recording: metronome, looper, backing player, multitrack recorder
-- [ ] M6 Hardware: GX-1 audio and MIDI, using only capabilities the device reports
-- [ ] M7 Release: measurements, validators, install to /Applications, verification report
+Brief: Project Unbound (2026-12-28). It extends the earlier briefs and replaces the first milestone list.
+A box is ticked only when the feature works in the app and has tests.
+
+- [x] Baseline: upstream built, 376 tests passed, screens captured
+- [ ] Identity: name, IDs, data folder, icon, typefaces, strings
+- [ ] 1 Engine
+  - [x] A1, A2 Full, A2 Lite, LSTM from disk; ten pedals; four snapshots
+  - [ ] frequency-split routing, multi-IR blocks, per-block metrics
+- [ ] 2 Sound design: larger effects library, Signal Lab (effect groups), Cabinet Lab, macros, Tone Morph
+- [ ] 3 Tone intelligence: ToneMatch, Microscope, Atlas, Smart Pairing, Genetics, Blind Audition, Passport, Diagnostics
+- [ ] 4 Recording: timeline, DI and wet, takes, loop recording, automation, fades, export, reamping,
+  Reamp Room, Rig Timeline, Session Capsule, backing player, looper, metronome, drums
+- [ ] 5 Integration: offline library, MIDI and expression, GX-1 check, all formats, optional interop
+- [ ] Interface: equipment, design system, every view, performance mode
+- [ ] Release: before and after benchmarks, validators, install to /Applications, launch, report
+
+## Workstreams
+
+One branch and worktree each, under `~/Developer/resoniq-studio-worktrees/`. Only the lead merges to `main`.
+
+| Branch | Owns | Must not touch |
+|---|---|---|
+| `ws/practice` | `studio/**/practice/` | anything else |
+| `ws/recording` | `studio/**/recording/` | anything else |
+| `ws/analysis` | `studio/**/analysis/` | anything else |
+| `ws/fx` | `FxEngine.*`, `fx_engine_tests.cpp` | the processor |
+| `ws/engine` | processor, chain, presets, their tests | `plugin/ui`, `studio` |
+| `main` (lead) | `plugin/ui`, `design`, wiring `studio/` into the processor, docs | |
+
+`studio/README.md` holds the rules for new modules. CPU figures taken while other work is
+running do not count; the lead measures on an idle machine.
 
 ## Needs the physical guitar or GX-1
 
