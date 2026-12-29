@@ -40,6 +40,7 @@ target_sources(DspTests PRIVATE
     src/genetics_tests.cpp
     src/gapless_preset_tests.cpp
     src/gate_tests.cpp
+    src/group_tests.cpp
     src/host_program_tests.cpp
     src/ir_block_size_tests.cpp
     src/ir_classification_tests.cpp
@@ -92,6 +93,7 @@ target_sources(DspTests PRIVATE
     ../plugin/src/CabBlend.cpp
     ../plugin/src/ProcessorCabinet.cpp
     ../plugin/src/ProcessorChain.cpp
+    ../plugin/src/ProcessorGroups.cpp
     ../plugin/src/ProcessorHistory.cpp
     ../plugin/src/ProcessorMetrics.cpp
     ../plugin/src/ProcessorModelLoader.cpp

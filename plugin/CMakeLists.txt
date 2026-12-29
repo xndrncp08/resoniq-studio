@@ -401,6 +401,7 @@ target_sources(${PROJECT_NAME}
         src/CabBlend.cpp
         src/ProcessorCabinet.cpp
         src/ProcessorChain.cpp
+        src/ProcessorGroups.cpp
         src/ProcessorHistory.cpp
         src/ProcessorMetrics.cpp
         src/ProcessorPresets.cpp

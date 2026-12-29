@@ -6,6 +6,7 @@
 #include <array>
 #include <atomic>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -17,6 +18,7 @@
 #include "NAM/lstm.h"
 #include "NAM/util.h"
 #include "NAM/wavenet/model.h"
+#include "AppData.h"
 #include "ChainBlock.h"
 #include "ChainDomain.h"
 #include "ChainHistory.h"
@@ -681,6 +683,22 @@ public:
   // earlier). The custom order is user-facing truth: prev/next stepping and
   // MIDI program-change numbers follow it (see loadPresetAtIndex).
   bool movePreset(const juce::String& presetId, int delta);
+  // Effect groups (ProcessorGroups.cpp): a run of neighbouring blocks of one
+  // chain, saved under a name with everything in it, model files included.
+  // getGroups and saveGroup speak { id, name }. saveGroup takes the two ends
+  // of the run in either order, leaves empty slots out and replaces a group
+  // that already has the name; void when there is nothing to save or no way
+  // to write it. insertGroup lands the blocks at `index` the way
+  // pasteChainBlock lands one, as a single undo step.
+  juce::var getGroups() const;
+  juce::var saveGroup(const juce::String& name, const std::string& firstBlockId,
+                      const std::string& lastBlockId);
+  bool insertGroup(const juce::String& groupId, const juce::String& side, int index);
+  bool renameGroup(const juce::String& groupId, const juce::String& newName) {
+    return groupStore.rename(groupId, newName);
+  }
+  bool deleteGroup(const juce::String& groupId) { return groupStore.remove(groupId); }
+
   // Back to the factory-default state: empty mono chain, every preset-managed
   // faceplate parameter at its default, no active preset. One undoable step,
   // mute-spliced like a preset load. Returns false (leaving the audio
@@ -698,6 +716,7 @@ public:
   // Message thread only, before any preset call.
   void setPresetStoreForTesting(const juce::File& baseDir) {
     presetManager = PresetManager(baseDir);
+    groupStore = PresetManager(baseDir.getChildFile("Groups"));
     hostProgramInfoCache.clear();
   }
 
@@ -1226,7 +1245,8 @@ private:
   // waste.
   static juce::var makeToneSummary(const juce::var& toneVar);
   void serializeChainToTree(const std::vector<std::unique_ptr<ChainBlock>>& blocks,
-                            juce::ValueTree& chainState, bool includeModelData) const;
+                            juce::ValueTree& chainState, bool includeModelData, int first = 0,
+                            int last = std::numeric_limits<int>::max()) const;
 
   // The audition in progress, if any (see beginAudition). `committed` is
   // what the chain holds at the auditioning block's position as far as
@@ -1330,6 +1350,8 @@ private:
   bool isChainAtDefault() const;
 
   PresetManager presetManager;
+  // Effect groups: files like presets, holding a run of blocks.
+  PresetManager groupStore{t3k::appdata::root().getChildFile("Groups")};
   // Shown in the preset pill; guarded by chainMutex (written on the message
   // thread, read by getChainState).
   juce::String activePresetId;

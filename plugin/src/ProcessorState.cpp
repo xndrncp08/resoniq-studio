@@ -280,8 +280,9 @@ void TONE3000Processor::applyBlockSettings(ChainBlock& block, const juce::ValueT
 
 void TONE3000Processor::serializeChainToTree(
     const std::vector<std::unique_ptr<ChainBlock>>& blocks, juce::ValueTree& chainState,
-    bool includeModelData) const {
-  for (const auto& live : blocks) {
+    bool includeModelData, int first, int last) const {
+  for (int i = first; i < static_cast<int>(blocks.size()) && i <= last; ++i) {
+    const auto& live = blocks[static_cast<size_t>(i)];
     // An auditioned tone is not part of the chain: its position stores what
     // it stands in for.
     const ChainBlock* block = committedBlock(*live);
