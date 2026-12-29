@@ -1,0 +1,68 @@
+# Resoniq Studio: build state
+
+Compact working record. Read this first in a new session. Update it with every milestone.
+
+## What this is
+
+A personal native macOS guitar and bass workstation (standalone, AU, VST3, CLAP),
+built on the MIT-licensed [TONE3000 plugin](https://github.com/tone-3000/tone3000-plugin).
+Target: Apple Silicon, developed on an M4 MacBook Air with 24 GB.
+
+- `origin`: public repo `resoniq-studio`. `upstream`: tone-3000/tone3000-plugin, full history kept for merges.
+- Forked from upstream `8e30b05` (v0.0.14).
+- Keep `LICENSE` and every third-party notice. JUCE is fetched into `libs/` at configure time and is not committed.
+- Never commit `.env`, tokens, or tone files downloaded from TONE3000.
+
+## Upstream audit
+
+Already in the engine, keep and reuse:
+
+- NAM through NeuralAmpModelerCore, plus nam-a2-engine (NEON) for A2 Full and A2 Lite.
+- Chain anchored at 48 kHz, 2x/4x/8x oversampling, realtime worker pool, latency reporting.
+- Four lanes: Head, Left, Right, Tail (one branch, one merge). Block types: NAM, IR, INSERT.
+- Click-free fades for edits and preset switches, per-block 6-band EQ, gate, pitch shift, spread, auto-align.
+- Presets with embedded model bytes (offline), undo/redo, MIDI learn, tuner.
+- TONE3000 OAuth (PKCE), tone browser and auditioning.
+- UI is native JUCE with no browser engine. `plugin/ui/testbed` renders every screen to PNG and runs UI tests.
+
+Gaps against the brief:
+
+- Local `.nam` import accepts A2 only. A1 has to be allowed.
+- No effect blocks: compressor, boost, overdrive, distortion, chorus, phaser, flanger, delay, reverb, wah.
+- No snapshots, performance mode, metronome, looper, backing player or multitrack recorder.
+- UI is laid out in a fixed 1024 x 578 design box that scales as one piece.
+
+## Decisions
+
+- Extend the existing chain with an effect block type. No second audio engine.
+- Views talk to the processor only through `ui::Backend`; the redesign keeps that boundary.
+- Own bundle ID, plugin codes and data folder, so it can sit beside the official TONE3000 plugin.
+- Audio callback: no allocation, blocking lock, file access or network.
+- Equipment visuals are Blender renders of real geometry, pre-rendered to sprites. No AI-generated imagery.
+
+## Asset policy
+
+- Record source URL, author, licence and changes for every asset in `assets/ATTRIBUTION.md`.
+- The repo is public: commit a source model only if its licence allows redistribution.
+- Reject non-commercial-unclear, no-derivatives, editorial-only and unlicensed assets.
+- No real brand names, logos or recognisable proprietary designs. Model original geometry when nothing suitable exists.
+
+## Milestones
+
+- [ ] M0 Baseline: build all formats, run upstream tests, capture current screens
+- [ ] M1 Identity: name, bundle ID, plugin codes, data folder, icon
+- [ ] M2 Engine: A1 import, effect blocks, snapshots, tests
+- [ ] M3 Equipment: Blender scene, materials, lighting, sprite pipeline
+- [ ] M4 Interface: design system, signal chain, inspector, browser, performance mode
+- [ ] M5 Practice and recording: metronome, looper, backing player, multitrack recorder
+- [ ] M6 Hardware: GX-1 audio and MIDI, using only capabilities the device reports
+- [ ] M7 Release: measurements, validators, install to /Applications, verification report
+
+## Needs the physical guitar or GX-1
+
+- GX-1 was not connected on 2026-12-28. Its channels, sample rates and MIDI ports are unverified.
+- Real playing feel, round-trip latency and input calibration.
+
+## Measured results
+
+None yet.
