@@ -109,24 +109,8 @@ bool namConfigIsPlayable(const nlohmann::json& modelJson) {
 // container rotating (and the move into the App Group container).
 juce::File localModelsDir() { return t3k::appdata::root().getChildFile("LocalModels"); }
 
-// FNV-1a over the file bytes: stable across sessions and platforms without
-// pulling in juce_cryptography. The size suffix in the stash name backs up
-// the (already negligible) collision odds.
-juce::uint64 fnv1a64(const void* data, size_t size) {
-  const auto* bytes = static_cast<const uint8_t*>(data);
-  juce::uint64 hash = 1469598103934665603ULL;
-  for (size_t i = 0; i < size; ++i) {
-    hash ^= bytes[i];
-    hash *= 1099511628211ULL;
-  }
-  return hash;
-}
-
-// A stash file's content-addressed name.
-juce::File stashFile(juce::uint64 hash, size_t size, const juce::String& extension) {
-  return localModelsDir().getChildFile(juce::String::toHexString(static_cast<juce::int64>(hash)) +
-                                       "-" + juce::String(static_cast<juce::int64>(size)) + "." +
-                                       extension);
+juce::File stashFile(const void* data, size_t size, const juce::String& extension) {
+  return localModelsDir().getChildFile(t3k::appdata::contentName(data, size) + "." + extension);
 }
 
 // Caps for local file loads, the same whether the bytes arrive as a
@@ -212,8 +196,7 @@ juce::var stashLocalBytes(const juce::String& filename, juce::MemoryOutputStream
     contentHash = t3k::content_hash::ir(decoded.getData(), decoded.getDataSize());
   }
 
-  const juce::uint64 hash = fnv1a64(decoded.getData(), decoded.getDataSize());
-  const juce::File stash = stashFile(hash, decoded.getDataSize(), extension);
+  const juce::File stash = stashFile(decoded.getData(), decoded.getDataSize(), extension);
   if (!stash.existsAsFile()) {
     // The stash folder can exist without being writable (root-owned after a
     // sudo'd install script or a restored backup; github issue #76 saw every
@@ -234,7 +217,8 @@ juce::var stashLocalBytes(const juce::String& filename, juce::MemoryOutputStream
   // own block (cache key, activeModelId), so collisions across different
   // files would be harmless anyway.
   juce::DynamicObject::Ptr model = new juce::DynamicObject();
-  model->setProperty("id", static_cast<int>(hash % 0x7ffffffe) + 1);
+  model->setProperty("id", static_cast<int>(t3k::appdata::contentHash(decoded.getData(), decoded.getDataSize()) %
+                                            0x7ffffffe) + 1);
   model->setProperty("name", filename.upToLastOccurrenceOf(".", false, false));
   model->setProperty("model_url", juce::URL(stash).toString(false));
   if (gear.isNotEmpty())
@@ -791,7 +775,7 @@ juce::File TONE3000Processor::localArtworkFile(const juce::String& artworkUrl) {
 juce::String TONE3000Processor::stashLocalArtwork(const std::vector<uint8_t>& jpeg) {
   if (!isLocalArtwork(jpeg.data(), jpeg.size()))
     return {};
-  const juce::File stash = stashFile(fnv1a64(jpeg.data(), jpeg.size()), jpeg.size(), "jpg");
+  const juce::File stash = stashFile(jpeg.data(), jpeg.size(), "jpg");
   const juce::String url = juce::URL(stash).toString(false);
   refreshLocalStashCopy(url, jpeg);
   return stash.existsAsFile() ? url : juce::String();

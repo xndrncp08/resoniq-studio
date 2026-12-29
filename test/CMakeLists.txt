@@ -75,6 +75,7 @@ target_sources(DspTests PRIVATE
     src/tuner_mute_tests.cpp
     src/tuner_tests.cpp
     src/worker_pool_tests.cpp
+    src/workstation_tests.cpp
     # Compiled straight from the plugin tree so the tests exercise the real
     # processor, not a copy. GUI sources are excluded; HEADLESS=1 below
     # compiles the processor exactly like the headless plugin build.
@@ -111,6 +112,9 @@ target_sources(DspTests PRIVATE
     ../plugin/src/ProcessorMorph.cpp
     ../plugin/src/RigGenetics.cpp
     ../plugin/src/ProcessorState.cpp
+    ../plugin/src/ProcessorStudio.cpp
+    ../plugin/src/LiveRig.cpp
+    ../plugin/src/RigArchive.cpp
     ../plugin/src/Spread.cpp
     # Processor.cpp's constructor calls StandaloneStateAutosave::install().
     # Always the portable no-op stub here, never the .mm: the real observer
@@ -160,6 +164,7 @@ target_link_libraries(DspTests
     PRIVATE
         juce::juce_dsp
         juce::juce_audio_formats
+        ResoniqStudio
         juce::juce_audio_processors
         # NAM must be linked whole-archive so its self-registering config
         # parsers (WaveNet/ConvNet/LSTM static initializers) survive the

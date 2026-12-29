@@ -904,6 +904,7 @@ if (T3K_PROFILE)
     add_compile_definitions(T3K_PROFILE=1)
 endif()
 
+add_subdirectory(studio) # Recording, practice tools and analysis, linked into the plugin
 add_subdirectory(plugin) # Add plugin project
 # The DSP suite is a host-run console binary (it reads test assets off the
 # build machine's disk and is driven by script/test-dsp.sh). Cross-compiling it

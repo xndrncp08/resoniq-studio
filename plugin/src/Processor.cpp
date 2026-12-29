@@ -1,4 +1,5 @@
 #include "Processor.h"
+#include "studio/Workstation.h"
 #include "ImageGains.h"
 #if !HEADLESS
 #include "NativeEditor.h"
@@ -41,7 +42,8 @@ TONE3000Processor::TONE3000Processor()
   // model loads it queues) runs before prepareToPlay, and its diagnostics
   // would vanish with no logger attached.
   if (!juce::Logger::getCurrentLogger()) {
-    juce::Logger::setCurrentLogger(new juce::FileLogger(getLogFile(), "Resoniq Studio log"));
+    ownLogger = std::make_unique<juce::FileLogger>(getLogFile(), "Resoniq Studio log");
+    juce::Logger::setCurrentLogger(ownLogger.get());
   }
 
   // Heal the per-user app-data folder before anything writes to it: a
@@ -144,6 +146,9 @@ TONE3000Processor::TONE3000Processor()
   // state, so the signal chain would not survive a relaunch (see
   // StandaloneStateAutosave.h). A no-op everywhere else.
   StandaloneStateAutosave::install();
+
+  if (wrapperType == wrapperType_Standalone)
+    openWorkstation();
 
   DBG("TONE3000Processor constructed");
 }
@@ -578,6 +583,10 @@ int TONE3000Processor::namEngineVoiceCount(const std::string& blockId) const {
 }
 
 TONE3000Processor::~TONE3000Processor() {
+  // First, while everything it may ask for is still here. Saves the session.
+  stationClock.reset();
+  station.reset();
+
   parameters.removeParameterListener("osEnabled", this);
   parameters.removeParameterListener("osFactor", this);
   for (const auto& paramId : presetParameterIds())
@@ -606,8 +615,10 @@ TONE3000Processor::~TONE3000Processor() {
 
   juce::Logger::writeToLog("[Processor] Destructor called");
 
-  // Clean up the logger to prevent leaks
-  juce::Logger::setCurrentLogger(nullptr);
+  // Only the instance that opened the log closes it: the others may be
+  // renderers that come and go beside the one being played (LiveRig.h).
+  if (juce::Logger::getCurrentLogger() == ownLogger.get())
+    juce::Logger::setCurrentLogger(nullptr);
 }
 
 // #############
@@ -1092,6 +1103,8 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
   rtWorkerPool.start(sampleRate, samplesPerBlock);
 
   outputGuard.prepare(sampleRate, /*openAtOnce=*/isNonRealtime());
+  if (station != nullptr)
+    station->prepare(sampleRate, juce::jmax(1, samplesPerBlock));
 
   updateEqCoefficients(false);
 }
@@ -2057,6 +2070,9 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     }
   }
 
+  if (station != nullptr)
+    station->captureInput(buffer.getArrayOfReadPointers(), numChannels, numSamples);
+
   // #########################
   // Input gain + noise gate
   // #########################
@@ -2351,6 +2367,14 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
   }
 
   guardOutput(buffer);
+
+  // What is played along with the rig joins it here, so the rig is recorded
+  // without it. The guard above has only heard the rig.
+  if (station != nullptr) {
+    station->process(buffer.getArrayOfWritePointers(), numChannels, numSamples);
+    if (!allFinite(buffer.getArrayOfReadPointers(), numChannels, numSamples))
+      buffer.clear();
+  }
 }
 
 // ##################

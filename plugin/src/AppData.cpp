@@ -106,4 +106,19 @@ juce::String adoptionReport() {
   return "Adopted into " + r.root.getFullPathName() + ": " + r.adopted;
 }
 
+juce::uint64 contentHash(const void* data, size_t size) {
+  const auto* bytes = static_cast<const juce::uint8*>(data);
+  juce::uint64 hash = 1469598103934665603ULL;
+  for (size_t i = 0; i < size; ++i) {
+    hash ^= bytes[i];
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
+juce::String contentName(const void* data, size_t size) {
+  return juce::String::toHexString(static_cast<juce::int64>(contentHash(data, size))) + "-" +
+         juce::String(static_cast<juce::int64>(size));
+}
+
 }  // namespace t3k::appdata

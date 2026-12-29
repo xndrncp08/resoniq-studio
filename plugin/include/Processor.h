@@ -40,6 +40,10 @@
 
 class TONE3000Processor;
 
+namespace resoniq {
+class Workstation;
+}
+
 class TONE3000Processor : public juce::AudioProcessor,
                           private juce::AudioProcessorValueTreeState::Listener,
                           private juce::AsyncUpdater {
@@ -72,6 +76,22 @@ public:
   void setCurrentProgram(int) override;
   const juce::String getProgramName(int) override;
   void changeProgramName(int, const juce::String&) override;
+
+  // The session, its recorder and the practice tools (studio/). The standalone
+  // app has one. A plugin leaves all that to its host, and this is null.
+  resoniq::Workstation* workstation() const { return station.get(); }
+  void openWorkstation();  // audio stopped
+
+  // The rig as it is now: every setting and every file it plays. What a take
+  // keeps, so it can be played through the same rig again (see RigArchive.h).
+  // Void, with `error` set, if its files could not be kept.
+  juce::var captureRig(juce::String& error);
+  // Turns this rig into that one, as an undoable step like a preset. What
+  // belongs to the interface and the machine stays: input mode, MIDI map,
+  // oversampling, calibration.
+  juce::Result applyRig(const juce::var& rig);
+  // All of it, for an engine that plays nothing else (LiveRig.h).
+  juce::Result becomeRig(const juce::var& rig);
 
   void getStateInformation(juce::MemoryBlock& destData) override;
   void setStateInformation(const void* data, int sizeInBytes) override;
@@ -1929,6 +1949,14 @@ private:
   // this callback and no block is waiting for its first model.
   OutputGuard outputGuard;
   bool rtChainReady = false;
+
+  // Set before the first callback, if at all.
+  std::unique_ptr<resoniq::Workstation> station;
+  std::unique_ptr<juce::TimedCallback> stationClock;
+
+  juce::ValueTree stateTree();
+  void restoreState(juce::ValueTree state);
+  std::unique_ptr<juce::Logger> ownLogger;  // set in the first instance only
   void silenceFaultyBlock(ChainBlock& block, juce::AudioBuffer<float>& buffer);
   void guardOutput(juce::AudioBuffer<float>& buffer);
   // Some block has yet to play its first model. Caller holds chainMutex.

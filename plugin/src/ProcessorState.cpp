@@ -342,7 +342,7 @@ void TONE3000Processor::serializeChainToTree(
   }
 }
 
-void TONE3000Processor::getStateInformation(juce::MemoryBlock& destData) {
+juce::ValueTree TONE3000Processor::stateTree() {
   juce::ValueTree state("TONE3000State");
   state.setProperty("schemaVersion", kStateSchemaVersion, nullptr);
 
@@ -366,13 +366,16 @@ void TONE3000Processor::getStateInformation(juce::MemoryBlock& destData) {
     // (see serializeChainToTree for what qualifies).
     state.appendChild(captureChainSnapshot(true), nullptr);
   }
+  return state;
+}
 
+void TONE3000Processor::getStateInformation(juce::MemoryBlock& destData) {
   // Magic-prefixed binary ValueTree stream. Binary rather than XML so the
   // embedded model bytes go out verbatim; Base64 in XML costs 100+ ms per
   // host save on a heavy rig.
   juce::MemoryOutputStream out(destData, false);
   out.write(kStateMagic, sizeof(kStateMagic));
-  state.writeToStream(out);
+  stateTree().writeToStream(out);
   DBG("Plugin state saved successfully");
 }
 
@@ -390,7 +393,11 @@ void TONE3000Processor::setStateInformation(const void* data, int sizeInBytes) {
                              juce::String(sizeInBytes) + " bytes)");
     return;
   }
+  juce::Logger::writeToLog("[Restore] Restoring state (" + juce::String(sizeInBytes) + " bytes)");
+  restoreState(state);
+}
 
+void TONE3000Processor::restoreState(juce::ValueTree state) {
   if (static_cast<int>(state.getProperty("schemaVersion", 1)) > kStateSchemaVersion) {
     juce::Logger::writeToLog("[Restore] State schema is newer than this build; ignoring");
     return;
@@ -398,10 +405,10 @@ void TONE3000Processor::setStateInformation(const void* data, int sizeInBytes) {
 
   const juce::ValueTree snapshot = state.getChildWithName("ChainSnapshot");
   juce::Logger::writeToLog(
-      "[Restore] Restoring state (" + juce::String(sizeInBytes) + " bytes, " +
+      "[Restore] " +
       juce::String(snapshot.getChildWithName("ChainBlocks").getNumChildren()) + " left / " +
       juce::String(snapshot.getChildWithName("RightChainBlocks").getNumChildren()) +
-      " right blocks)");
+      " right blocks");
 
   // Parameter ids an older build wrote are renamed in place before anything
   // reads them (the tree is this call's own copy); the next save writes the

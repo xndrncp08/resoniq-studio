@@ -420,6 +420,9 @@ target_sources(${PROJECT_NAME}
         include/RigGenetics.h
         src/RigGenetics.cpp
         src/ProcessorState.cpp
+        src/ProcessorStudio.cpp
+        src/LiveRig.cpp
+        src/RigArchive.cpp
         src/ProcessorModelLoader.cpp
         include/ChainDomain.h
         include/NamEngine.h
@@ -530,6 +533,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE NAM_ENABLE_A2_FAST)
 # JUCE modules used
 target_link_libraries(${PROJECT_NAME}
     PRIVATE
+        ResoniqStudio
         juce::juce_core
         juce::juce_dsp
         juce::juce_events

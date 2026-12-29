@@ -2,6 +2,7 @@
 // amps, a four-microphone cabinet, a pedal, a merge, meters and guards, also
 // while controls move and the cabinet is rebuilt behind it.
 #include "chain_test_helpers.h"
+#include "studio/Workstation.h"
 
 #include <gtest/gtest.h>
 
@@ -30,6 +31,7 @@ int heapCallsWhile(TONE3000Processor& proc, int blocks, int blockSize) {
   const auto in = makeNoise(blockSize, 3, 0.1f);
   heapCalls = 0;
   for (int i = 0; i < blocks; ++i) {
+    if (auto* studio = proc.workstation(); studio != nullptr && i % 8 == 0) studio->update();
     for (int ch = 0; ch < 2; ++ch)
       buffer.copyFrom(ch, 0, in.data(), blockSize);
     watched = pthread_self();
@@ -94,5 +96,34 @@ TEST(RealtimeTest, AFullRigNeverAllocatesInTheCallback) {
     malloc_logger = nullptr;
     EXPECT_EQ(calls, 0);
   }
+}
+
+TEST(RealtimeTest, RecordingWithEverythingPlayingNeverAllocatesInTheCallback) {
+  const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("resoniq-rt", {});
+  {
+    ChainTestProcessor proc;
+    proc.setPlayConfigDetails(2, 2, 48000.0, 128);
+    proc.openWorkstation();
+    proc.prepareToPlay(48000.0, 128);
+    ASSERT_FALSE(proc.addFxBlock("overdrive").empty());
+    auto& studio = *proc.workstation();
+    ASSERT_TRUE(studio.create(folder.getChildFile("Song")).wasOk());
+    studio.metronome.setOn(true);
+    studio.drums.setOn(true);
+    heapCallsWhile(proc, 200, 128);
+    ASSERT_TRUE(studio.record({}).wasOk());
+    malloc_logger = onHeapCall;
+    const int recording = heapCallsWhile(proc, 3000, 128);
+    malloc_logger = nullptr;
+    studio.stop();
+    EXPECT_EQ(recording, 0);
+    studio.seek(0);
+    studio.play();
+    malloc_logger = onHeapCall;
+    const int playing = heapCallsWhile(proc, 3000, 128);
+    malloc_logger = nullptr;
+    EXPECT_EQ(playing, 0);
+  }
+  folder.deleteRecursively();
 }
 #endif

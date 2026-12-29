@@ -34,4 +34,10 @@ juce::File root();
 // line for the log. Empty when nothing was there to move.
 juce::String adoptionReport();
 
+// FNV-1a over the bytes: stable across sessions and platforms.
+juce::uint64 contentHash(const void* data, size_t size);
+// A name for a file kept by its contents, so the same bytes are kept once.
+// Their number backs up the (already negligible) odds of a collision.
+juce::String contentName(const void* data, size_t size);
+
 }  // namespace t3k::appdata
