@@ -63,7 +63,7 @@ void AlertCard::resized() {
 
 void AlertCard::paint(juce::Graphics& g) {
   const auto box = getLocalBounds().toFloat();
-  paint::fill(g, box, form::kCardRadius, theme::kBlack);
+  paint::fill(g, box, form::kCardRadius, theme::kBlack.withAlpha(0.45f));
   paint::border(g, box, form::kCardRadius, form::kFieldBorder);
   if (getWidth() <= 0) return;
   flowFor(static_cast<float>(getWidth()))

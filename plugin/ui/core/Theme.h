@@ -66,5 +66,7 @@ inline const juce::Colour kSegmentedTrack = juce::Colour(214, 200, 176).withAlph
 // corners like a machined cover plate.
 inline const juce::Colour kPanelBg{0xff191816};
 inline constexpr float kPanelCorner = 7.0f;
+// Whatever is pressed, and the wells things are typed into (paint::key, well).
+inline constexpr float kKeyCorner = 5.0f;
 
 }  // namespace t3k::ui::theme

@@ -11,6 +11,10 @@
 
 #include <juce_gui_extra/juce_gui_extra.h>
 
+#if JUCE_MAC
+#include <CoreFoundation/CoreFoundation.h>
+#endif
+
 #include "Bench.h"
 #include "Compare.h"
 #include "Drive.h"
@@ -28,7 +32,7 @@ namespace {
 class TestbedWindow : public juce::DocumentWindow {
 public:
   TestbedWindow(const Scenario& scenario, const juce::var& fixtures, bool live)
-      : DocumentWindow("TONE3000 UI Testbed", juce::Colours::black, allButtons),
+      : DocumentWindow("Resoniq Studio UI Testbed", juce::Colours::black, allButtons),
         backend(std::make_unique<MockBackend>(scenario.data)),
         host(*backend, scenario, fixtures) {
     backend->setLive(live);
@@ -151,6 +155,11 @@ public:
   bool moreThanOneInstanceAllowed() override { return true; }
 
   void initialise(const juce::String& commandLine) override {
+#if JUCE_MAC
+    // After a crashed or killed run macOS asks whether to reopen windows, in
+    // a modal alert that would hold up every later run.
+    CFPreferencesSetAppValue(CFSTR("ApplePersistenceIgnoreState"), kCFBooleanTrue, kCFPreferencesCurrentApplication);
+#endif
     const auto args = juce::StringArray::fromTokens(commandLine, true);
     if (args.size() >= 2 && args[0] == "--capture") {
       setApplicationReturnValue(runCapture(args));

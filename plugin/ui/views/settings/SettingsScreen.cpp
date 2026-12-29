@@ -1,6 +1,6 @@
 #include "SettingsScreen.h"
 
-#include <cmath>
+#include <algorithm>
 
 #include "core/Fonts.h"
 #include "core/NoDefaultFocus.h"
@@ -14,133 +14,164 @@
 
 namespace t3k::ui {
 
-// Header
-// "Settings" (22px/600) with the 20px close glyph in a 28px box on the right.
-class SettingsScreen::Header : public FormItem {
+namespace {
+// The sections of a page that show, top to bottom.
+std::vector<juce::Component*> sectionsOf(const juce::Component& page) {
+  std::vector<juce::Component*> sections;
+  for (auto* child : page.getChildren())
+    if (child->isVisible() && child->getHeight() > 0 && a11y::isGroup(*child)) sections.push_back(child);
+  std::stable_sort(sections.begin(), sections.end(), [](auto* a, auto* b) { return a->getY() < b->getY(); });
+  return sections;
+}
+}  // namespace
+
+// The column: a raised panel behind each section of the page in it.
+class SettingsScreen::Content : public juce::Component {
 public:
-  static constexpr float kTitlePx = 22;
-  static constexpr int kClosePad = 4, kCloseGlyph = 20;
-  static constexpr int kHeight = kCloseGlyph + 2 * kClosePad;
-
-  Header() : close_(Icon::X, kHeight, kCloseGlyph) {
-    close_.setName("Close settings");
-    addAndMakeVisible(close_);
-  }
-
-  IconButton close_;
-
-  float heightFor(float) const override { return kHeight; }
+  FormStack* page = nullptr;
 
   void paint(juce::Graphics& g) override {
-    const auto font = Fonts::sans(kTitlePx, true);
-    const float lineH = static_cast<float>(Fonts::normalLineHeight(kTitlePx));
-    paint::cssLine(g, "Settings", 0, std::floor((kHeight - lineH) / 2), lineH, static_cast<float>(getWidth()),
-                   font, theme::kWhite);
+    if (page == nullptr) return;
+    for (auto* section : sectionsOf(*page)) {
+      const auto panel = (section->getBounds() + page->getPosition()).expanded(form::kPanelPad).toFloat();
+      paint::fill(g, panel, theme::kPanelCorner, theme::kPanelBg);
+      paint::border(g, panel, theme::kPanelCorner, theme::kWhite.withAlpha(0.06f));
+    }
   }
-
-  void resized() override { close_.setBounds(getWidth() - kHeight, 0, kHeight, kHeight); }
 };
 
-// TabBar
-// Full-width tab bar: equal-width tabs (optional 16px icon + 14px/600 label)
-// with a 2px white underline on the active one over the list's 1px border.
-class SettingsScreen::TabBar : public FormItem {
+class SettingsScreen::Index : public a11y::AccessibleGroup {
 public:
-  static constexpr float kLabelPx = 14;
-  static constexpr int kPadY = 12, kIcon = 16, kIconGap = 8, kUnderline = 2;
-  static constexpr int kHeight = 2 * kPadY + 16 /* line-height */ + kUnderline;
+  static constexpr int kPad = 14, kPageHeight = 34, kSectionHeight = 28, kTop = 60;
 
-  class TabButton : public Clickable {
+  class Row : public Clickable {
   public:
-    TabButton(const juce::String& label, std::optional<Icon> icon) : Clickable(label), icon_(icon) {
+    Row(const juce::String& label, std::optional<Icon> icon) : Clickable(label), icon_(icon) {
+      setToggleable(true);
       setMouseCursor(juce::MouseCursor::PointingHandCursor);
     }
 
-    void setSelected(bool selected) {
-      selected_ = selected;
-      repaint();
-    }
+    int stripWidth() const { return juce::roundToInt(Fonts::width(Fonts::sans(13.0f, true), getButtonText())) + 48; }
 
-    void paintButton(juce::Graphics& g, bool, bool) override {
-      const auto fg = selected_ ? theme::kWhite : theme::kSubtle;
-      const auto font = Fonts::sans(kLabelPx, true);
-      const float lineH = static_cast<float>(Fonts::normalLineHeight(kLabelPx));
-      const float textW = Fonts::width(font, getButtonText());
-      const float contentW = textW + (icon_ ? kIcon + kIconGap : 0);
-      float x = std::round((getWidth() - contentW) / 2);
+    void paintButton(juce::Graphics& g, bool over, bool down) override {
+      const bool on = getToggleState();
+      auto box = getLocalBounds().toFloat();
       if (icon_) {
-        Icons::draw(g, *icon_, juce::Rectangle<float>(x, kPadY + (lineH - kIcon) / 2, kIcon, kIcon), fg);
-        x += kIcon + kIconGap;
+        if (on) paint::key(g, box, {over, down, false});
+        else if (over) paint::fill(g, box, theme::kKeyCorner, theme::kHighlight);
+        const auto fg = on ? theme::kWhite : theme::kMuted;
+        Icons::draw(g, *icon_, box.removeFromLeft(34).withSizeKeepingCentre(15, 15), on ? theme::kAmber : fg);
+        paint::text(g, getButtonText(), box.toNearestInt(), Fonts::sans(13.0f, true), fg);
+        return;
       }
-      paint::cssLine(g, getButtonText(), x, kPadY, lineH, textW + 2, font, fg);
-      if (selected_) {
-        g.setColour(theme::kWhite);
-        g.fillRect(0, getHeight() - kUnderline, getWidth(), kUnderline);
-      }
+      if (on) paint::fill(g, {16.0f, box.getCentreY() - 6.0f, 2.0f, 12.0f}, 1.0f, theme::kAmber);
+      paint::text(g, getButtonText(), getLocalBounds().withTrimmedLeft(34), Fonts::sans(13.0f), on || over ? theme::kWhite : theme::kGray);
     }
 
   private:
     std::optional<Icon> icon_;
-    bool selected_ = false;
   };
 
-  TabBar() : system_("System Settings", Icon::Laptop), plugin_("Plugin Settings", std::nullopt) {
-    addAndMakeVisible(system_);
-    addAndMakeVisible(plugin_);
+  Index() : a11y::AccessibleGroup("Settings pages"), close(Icon::X, 28, 16) {
+    close.setName("Close settings");
+    addAndMakeVisible(close);
+    for (auto* row : {&audio, &studio}) addAndMakeVisible(row);
   }
 
-  TabButton system_, plugin_;
+  Row audio{"Audio", Icon::AudioLines}, studio{"Studio", Icon::Settings};
+  IconButton close;
+  std::function<void(juce::Component&)> onSection;
 
-  void setSelected(Tab tab) {
-    system_.setSelected(tab == Tab::system);
-    plugin_.setSelected(tab == Tab::plugin);
+  void setSections(const std::vector<juce::Component*>& sections) {
+    std::vector<juce::Component::SafePointer<juce::Component>> next(sections.begin(), sections.end());
+    if (next == sections_) return;
+    sections_ = std::move(next);
+    rows_.clear();
+    for (auto* section : sections) {
+      auto& row = *rows_.emplace_back(std::make_unique<Row>(section->getTitle(), std::nullopt));
+      row.onClick = [this, safe = juce::Component::SafePointer<juce::Component>(section)] {
+        if (safe != nullptr && onSection) onSection(*safe);
+      };
+      addAndMakeVisible(row);
+    }
+    resized();
   }
-
-  float heightFor(float) const override { return kHeight; }
+  void mark(int section) {
+    for (int i = 0; i < static_cast<int>(rows_.size()); ++i) rows_[static_cast<size_t>(i)]->setToggleState(i == section, juce::dontSendNotification);
+  }
 
   void paint(juce::Graphics& g) override {
-    // The list's border sits 1px above the bottom (the buttons overlap it by
-    // their -1px margin so the active underline covers it).
-    g.setColour(form::kFieldBorder);
-    g.fillRect(0, getHeight() - 1, getWidth(), 1);
+    const auto box = getLocalBounds().toFloat();
+    paint::fill(g, box, 0, theme::kPanelBg);
+    g.setColour(theme::kWhite.withAlpha(0.08f));
+    g.fillRect(strip() ? box.withTop(box.getBottom() - 1) : box.withLeft(box.getRight() - 1));
+    paint::panelHeading(g, strip() ? juce::Rectangle<int>(20, 0, 100, getHeight()) : juce::Rectangle<int>(kPad + 10, 18, getWidth(), 28), "Settings");
   }
 
   void resized() override {
-    const int half = getWidth() / 2;
-    system_.setBounds(0, 0, half, getHeight());
-    plugin_.setBounds(half, 0, getWidth() - half, getHeight());
+    if (strip()) {
+      int x = 110;
+      for (auto* row : {&audio, &studio}) {
+        if (!row->isVisible()) continue;
+        row->setBounds(x, (getHeight() - 32) / 2, row->stripWidth(), 32);
+        x = row->getRight() + 6;
+      }
+      for (auto& row : rows_) row->setVisible(false);
+      close.setTopLeftPosition(getWidth() - 14 - close.getWidth(), (getHeight() - close.getHeight()) / 2);
+      return;
+    }
+    close.setTopLeftPosition(getWidth() - kPad - close.getWidth(), 18);
+    int y = kTop;
+    for (auto* page : {&audio, &studio}) {
+      if (!page->isVisible()) continue;
+      page->setBounds(kPad, y, getWidth() - 2 * kPad, kPageHeight);
+      y = page->getBottom() + 4;
+      if (!page->getToggleState()) continue;
+      for (auto& row : rows_) {
+        row->setVisible(true);
+        row->setBounds(kPad, y, getWidth() - 2 * kPad, kSectionHeight);
+        y = row->getBottom();
+      }
+      y += 10;
+    }
   }
+
+private:
+  bool strip() const { return getHeight() == kStripHeight; }
+
+  std::vector<juce::Component::SafePointer<juce::Component>> sections_;
+  std::vector<std::unique_ptr<Row>> rows_;
 };
 
 // SettingsScreen
 SettingsScreen::SettingsScreen(Services& services, Tab initialTab)
     : standalone_(services.chain.state().standalone),
       tab_(standalone_ ? initialTab : Tab::plugin),
-      header_(std::make_unique<Header>()),
+      content_(std::make_unique<Content>()),
+      index_(std::make_unique<Index>()),
       plugin_(services) {
   // Its own Tab cycle while it covers the window: the controls underneath
   // are still showing to JUCE, and the walk must not reach them.
   setFocusContainerType(FocusContainerType::keyboardFocusContainer);
-  header_->close_.onClick = [this] {
+  index_->close.onClick = [this] {
     if (onClose) onClose();
   };
-  stack_.add(*header_);
-  if (standalone_) {
-    tabBar_ = std::make_unique<TabBar>();
-    a11y::makeGroup(*tabBar_, "Settings pages");
-    tabBar_->system_.onClick = [this] { setTab(Tab::system); };
-    tabBar_->plugin_.onClick = [this] { setTab(Tab::plugin); };
-    stack_.add(*tabBar_, kHeaderGap);
-    system_ = std::make_unique<SystemSettingsPage>(services);
-    stack_.add(*system_, kTabBarGap);
-    stack_.add(plugin_, kTabBarGap);
-  } else {
-    stack_.add(plugin_, kHeaderGap);
-  }
-  content_.addAndMakeVisible(stack_);
+  index_->audio.setVisible(standalone_);
+  index_->audio.onClick = [this] { setTab(Tab::system); };
+  index_->studio.onClick = [this] { setTab(Tab::plugin); };
+  index_->onSection = [this](juce::Component& section) {
+    viewport_.setViewPosition(0, content_->getLocalPoint(&section, juce::Point<int>()).y - kPadY - form::kPanelPad);
+  };
+  addAndMakeVisible(*index_);
 
-  viewport_.setViewedComponent(&content_, false);
+  if (standalone_) {
+    system_ = std::make_unique<SystemSettingsPage>(services);
+    content_->addChildComponent(*system_);
+  }
+  content_->addChildComponent(plugin_);
+  viewport_.setViewedComponent(content_.get(), false);
   viewport_.setFocusMargin(kFocusMargin);
+  viewport_.onScroll = [this] { markSection(); };
   addAndMakeVisible(viewport_);
 
   setTab(tab_);
@@ -152,16 +183,24 @@ std::unique_ptr<juce::ComponentTraverser> SettingsScreen::createKeyboardFocusTra
   return std::make_unique<NoDefaultFocus>();
 }
 
+FormStack& SettingsScreen::page() const {
+  return tab_ == Tab::system ? static_cast<FormStack&>(*system_) : const_cast<PluginSettingsPage&>(plugin_);
+}
+
 void SettingsScreen::setTab(Tab tab) {
   tab_ = standalone_ ? tab : Tab::plugin;
-  if (tabBar_) tabBar_->setSelected(tab_);
-  if (system_) stack_.setShown(*system_, tab_ == Tab::system);
-  stack_.setShown(plugin_, tab_ == Tab::plugin);
+  index_->audio.setToggleState(tab_ == Tab::system, juce::dontSendNotification);
+  index_->studio.setToggleState(tab_ == Tab::plugin, juce::dontSendNotification);
+  if (system_) system_->setVisible(tab_ == Tab::system);
+  plugin_.setVisible(tab_ == Tab::plugin);
+  content_->page = &page();
+  viewport_.setViewPosition(0, 0);
+  layoutColumn();
 }
 
 void SettingsScreen::scrollToHeading(const juce::String& label, bool centre) {
   juce::Component* heading = nullptr;
-  // Walks visible components only (the other tab's page is hidden), without
+  // Walks visible components only (the other page is hidden), without
   // isShowing(), which needs a window and fails in the headless testbed.
   std::function<void(juce::Component&)> visit = [&](juce::Component& c) {
     if (heading != nullptr || !c.isVisible()) return;
@@ -171,29 +210,46 @@ void SettingsScreen::scrollToHeading(const juce::String& label, bool centre) {
     }
     for (auto* child : c.getChildren()) visit(*child);
   };
-  visit(stack_);
+  visit(*content_);
   if (heading == nullptr) return;
-  const int top = content_.getLocalPoint(heading, juce::Point<int>()).y;
-  viewport_.setViewPosition(0, centre ? top - (viewport_.getHeight() - heading->getHeight()) / 2 : top - kPadTop);
-}
-
-juce::Rectangle<int> SettingsScreen::columnBounds() const {
-  const int width = juce::jmin(kMaxWidth, getWidth());
-  return {(getWidth() - width) / 2, 0, width, 0};
+  const int top = content_->getLocalPoint(heading, juce::Point<int>()).y;
+  viewport_.setViewPosition(0, centre ? top - (viewport_.getHeight() - heading->getHeight()) / 2 : top - kPadY - form::kPanelPad);
 }
 
 void SettingsScreen::layoutColumn() {
-  const auto column = columnBounds().reduced(kPadX, 0);
-  const int stackH = juce::roundToInt(stack_.heightFor(static_cast<float>(column.getWidth())));
-  const int contentH = juce::jmax(getHeight(), kPadTop + stackH + kPadBottom);
-  content_.setSize(getWidth(), contentH);
-  stack_.setBounds(column.getX(), kPadTop, column.getWidth(), stackH);
+  const int width = juce::jmin(kMaxWidth, viewport_.getWidth() - 2 * juce::jmin(kPadY, viewport_.getWidth() / 24)) - 2 * form::kPanelPad;
+  if (width <= 0) return;
+  auto& stack = page();
+  const int height = juce::roundToInt(stack.heightFor(static_cast<float>(width)));
+  const int top = kPadY + form::kPanelPad;
+  content_->setSize(viewport_.getWidth(), juce::jmax(viewport_.getHeight(), top + height + kPadY));
+  stack.setBounds((viewport_.getWidth() - width) / 2, top, width, height);
+  index_->setSections(sectionsOf(stack));
+  index_->resized();
+  markSection();
+  content_->repaint();
 }
 
-void SettingsScreen::paint(juce::Graphics& g) { g.fillAll(theme::kBlack); }
+void SettingsScreen::markSection() {
+  const auto sections = sectionsOf(page());
+  // The last to have reached the top; at the foot of the page, the last.
+  const int line = viewport_.getViewPositionY() + kPadY + 2 * form::kPanelPad;
+  int at = 0;
+  for (int i = 0; i < static_cast<int>(sections.size()); ++i)
+    if (page().getY() + sections[static_cast<size_t>(i)]->getY() <= line) at = i;
+  if (viewport_.getViewPositionY() > 0 && viewport_.getViewPositionY() + viewport_.getHeight() >= content_->getHeight())
+    at = static_cast<int>(sections.size()) - 1;
+  index_->mark(at);
+}
+
+void SettingsScreen::paint(juce::Graphics& g) {
+  g.fillAll(theme::kBlack);
+}
 
 void SettingsScreen::resized() {
-  viewport_.setBounds(getLocalBounds());
+  auto area = getLocalBounds();
+  index_->setBounds(getWidth() >= kIndexFrom ? area.removeFromLeft(kIndexWidth) : area.removeFromTop(kStripHeight));
+  viewport_.setBounds(area);
   layoutColumn();
 }
 

@@ -92,9 +92,9 @@ public:
     repaint();
   }
 
-  void paintButton(juce::Graphics& g, bool, bool) override {
+  void paintButton(juce::Graphics& g, bool over, bool down) override {
     const auto box = getLocalBounds().toFloat();
-    paint::border(g, box, form::kFieldRadius, form::kFieldBorder);
+    paint::key(g, box, {over && isEnabled(), down && isEnabled(), false}, form::kFieldRadius);
     const auto fg = playing_ ? form::kToggleOn : disabled_ ? theme::kSubtle : theme::kWhite;
     const auto font = Fonts::sans(form::kFieldPx);
     const float lineH = static_cast<float>(Fonts::normalLineHeight(form::kFieldPx));
@@ -273,13 +273,12 @@ SystemSettingsPage::SystemSettingsPage(Services& services)
   panelButtons_->right.onClick = [this, &dev] { apply([&] { return dev.restartDevice(); }); };
   driverSettings_.content().add(*panelButtons_);
   group_.content().add(driverSettings_);
-  add(group_);
+  add(group_, form::kPanelLead);
 
-  // MIDI hardware: which devices feed the plugin. Every section carries the
-  // SECTION_GAP below it, the last one included.
+  // MIDI hardware: which devices feed the plugin.
   a11y::makeGroup(midiInputs_, "MIDI Inputs");
-  add(midiInputs_);
-  setTrailing(form::kSectionGap);
+  add(midiInputs_, form::kPanelLead);
+  setTrailing(form::kPanelPad);
 
   dev.addListener(this);
   sync();

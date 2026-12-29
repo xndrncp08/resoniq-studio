@@ -46,6 +46,38 @@ inline void dashedBorder(juce::Graphics& g, juce::Rectangle<float> box, float ra
   g.fillPath(dashed);
 }
 
+// A key: the one shape of whatever is pressed, a cap standing a little proud
+// of the panel. A lit one is on.
+struct KeyLook {
+  bool over = false, down = false, lit = false;
+};
+inline void key(juce::Graphics& g, juce::Rectangle<float> box, KeyLook look, float radius = theme::kKeyCorner) {
+  const auto cap = box.reduced(0.5f).withTrimmedBottom(1.0f).translated(0, look.down ? 1.0f : 0.0f);
+  g.setColour(theme::kBlack.withAlpha(0.6f));  // the gap it sits in
+  g.fillRoundedRectangle(box, radius + 0.5f);
+  const float lift = look.down ? -0.10f : look.over ? 0.10f : 0.0f;
+  auto top = juce::Colour(0xff35302a), foot = juce::Colour(0xff221f1b);
+  if (look.lit) {
+    top = top.interpolatedWith(theme::kAmber, 0.20f);
+    foot = foot.interpolatedWith(theme::kAmber, 0.12f);
+  }
+  g.setGradientFill(juce::ColourGradient::vertical(top.brighter(lift), cap.getY(), foot.brighter(lift), cap.getBottom()));
+  g.fillRoundedRectangle(cap, radius);
+  if (look.lit) {
+    border(g, cap, radius, theme::kAmber.withAlpha(0.65f));
+  } else {
+    g.setColour(theme::kWhite.withAlpha(look.over ? 0.22f : 0.14f));
+    g.fillRect(cap.withHeight(1.0f).reduced(radius * 0.8f, 0));
+  }
+}
+
+// A well let into the panel, for text fields and the tracks of switches.
+inline void well(juce::Graphics& g, juce::Rectangle<float> box, float radius = theme::kKeyCorner) {
+  g.setColour(juce::Colour(0xff0a0908));
+  g.fillRoundedRectangle(box, radius);
+  border(g, box, radius, theme::kWhite.withAlpha(0.10f));
+}
+
 // Single line of text, ellipsised when too wide (CSS text-overflow: ellipsis).
 inline void text(juce::Graphics& g, const juce::String& s, juce::Rectangle<int> area,
                  const juce::Font& font, juce::Colour colour,

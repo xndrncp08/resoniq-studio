@@ -38,7 +38,7 @@ int MenuRow::preferredWidth() const {
 void MenuRow::paintButton(juce::Graphics& g, bool highlighted, bool) {
   auto box = getLocalBounds();
   if (highlighted && isEnabled() && !disabledLook_)
-    paint::fill(g, box.toFloat(), 8.0f, juce::Colours::white.withAlpha(0.08f));
+    paint::fill(g, box.toFloat(), theme::kKeyCorner, juce::Colours::white.withAlpha(0.08f));
 
   const float alpha = disabledLook_ ? theme::kDisabledOpacity : 1.0f;
   if (glyph_ != nullptr) {

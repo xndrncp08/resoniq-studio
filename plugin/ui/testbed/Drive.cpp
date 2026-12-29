@@ -198,7 +198,7 @@ void openSettings(PluginRoot& root) {
 
 void openSystemSettings(PluginRoot& root) {
   openSettings(root);
-  if (auto* tab = buttonNamed(root, "System Settings")) click(root, *tab);
+  if (auto* tab = buttonNamed(root, "Audio")) click(root, *tab);
   wait(500);
 }
 

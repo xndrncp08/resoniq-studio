@@ -64,7 +64,7 @@ public:
 
   void paint(juce::Graphics& g) override {
     const auto box = getLocalBounds().toFloat();
-    paint::fill(g, box, form::kFieldRadius, theme::kBlack);
+    paint::fill(g, box, form::kFieldRadius, theme::kSurfaceRaised);
     paint::border(g, box, form::kFieldRadius, form::kFieldBorder);
   }
   void resized() override { viewport_.setBounds(contentBounds()); }
@@ -227,7 +227,7 @@ void SelectField::mouseUp(const juce::MouseEvent& e) {
 
 void SelectField::paint(juce::Graphics& g) {
   const auto box = getLocalBounds().toFloat();
-  paint::border(g, box, form::kFieldRadius, form::kFieldBorder);
+  paint::key(g, box, {isMouseOver(), false, false}, form::kFieldRadius);
   const auto* option = selected();
   const bool muted = disabled_ || option == nullptr;
   const auto font = Fonts::sans(form::kFieldPx);

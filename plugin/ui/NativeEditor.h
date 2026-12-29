@@ -17,6 +17,7 @@
 #include "services/HttpClient.h"
 #include "services/Services.h"
 #include "services/Tone3000Session.h"
+#include "views/AppMenu.h"
 #include "views/PluginRoot.h"
 #include "views/RootViewport.h"
 #include "widgets/KnobFace.h"
@@ -116,6 +117,9 @@ private:
   FontsReady fontsReady_;
   PluginRoot root_;
   RootViewport viewport_;
+#if JUCE_MAC
+  std::unique_ptr<AppMenu> menu_;  // the standalone app's
+#endif
 };
 
 }  // namespace t3k::ui

@@ -115,6 +115,9 @@ NativeEditor::NativeEditor(TONE3000Processor& owner)
     setResizeLimits(kMinWidth, kMinHeight, kMaxSide, kMaxSide);
   }
   setSize(start.x, start.y);
+#if JUCE_MAC
+  if (StandaloneAudioSettings::isAvailable()) menu_ = std::make_unique<AppMenu>(root_);
+#endif
   // Separates a crash inside PluginRoot's construction (log stops at "Fonts
   // ready") from one in the host's window attach (stops here).
   trace("Constructed: " + juce::String(getWidth()) + "x" + juce::String(getHeight()));

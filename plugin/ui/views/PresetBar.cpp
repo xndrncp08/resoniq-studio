@@ -166,7 +166,7 @@ public:
     // Outline pill: border rgba(235,235,245,0.6), label white / muted.
     const bool enabled = name_.text().trim().isNotEmpty();
     const auto b = saveButton_.getBounds().toFloat();
-    paint::border(g, b, b.getHeight() / 2, juce::Colour(240, 230, 212).withAlpha(0.6f));
+    paint::border(g, b, theme::kKeyCorner, juce::Colour(240, 230, 212).withAlpha(0.6f));
     paint::text(g, "Save", saveButton_.getBounds(), Fonts::sans(13),
                 enabled ? theme::kWhite : kMutedText, juce::Justification::centred);
   }

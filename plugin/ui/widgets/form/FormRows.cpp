@@ -204,7 +204,7 @@ void RadioOption::mouseUp(const juce::MouseEvent& e) {
 
 // SettingsGroup
 SettingsGroup::SettingsGroup(const juce::String& title, const char* iconSvg)
-    : title_(title.toUpperCase()), iconSvg_(iconSvg) {
+    : title_(title), iconSvg_(iconSvg) {
   a11y::makeGroup(*this, title);
   addAndMakeVisible(content_);
 }
@@ -215,25 +215,22 @@ float SettingsGroup::headerHeight() {
 
 float SettingsGroup::heightFor(float width) const {
   const float headerH = headerHeight();
-  return 2 * (1 + kPad) + headerH + kTitleGap + content_.heightFor(width - 2 * (1 + kPad));
+  return headerH + kTitleGap + content_.heightFor(width);
 }
 
 void SettingsGroup::resized() {
   const float headerH = headerHeight();
-  const float inner = static_cast<float>(getWidth() - 2 * (1 + kPad));
-  placeChild(content_, {1 + kPad, 1 + kPad + headerH + kTitleGap, inner, content_.heightFor(inner)});
+  const float width = static_cast<float>(getWidth());
+  placeChild(content_, {0, headerH + kTitleGap, width, content_.heightFor(width)});
 }
 
 void SettingsGroup::paint(juce::Graphics& g) {
-  const auto box = getLocalBounds().toFloat();
-  paint::border(g, box, form::kCardRadius, form::kFieldBorder);
-  const float top = 1 + kPad;
   const float headerH = headerHeight();
-  Icons::draw(g, iconSvg_, juce::Rectangle<float>(1 + kPad, top + (headerH - kIcon) / 2, kIcon, kIcon), theme::kWhite);
+  Icons::draw(g, iconSvg_, juce::Rectangle<float>(0, (headerH - kIcon) / 2, kIcon, kIcon), theme::kWhite);
   const auto font = Fonts::sans(kTitlePx, true);
   const float lineH = static_cast<float>(Fonts::normalLineHeight(kTitlePx));
-  paint::cssLine(g, title_, 1 + kPad + kIcon + kIconGap, subpixelTop() + top + (headerH - lineH) / 2, lineH,
-                 box.getWidth() - 2 * (1 + kPad) - kIcon - kIconGap, font, theme::kWhite);
+  paint::cssLine(g, title_, kIcon + kIconGap, subpixelTop() + (headerH - lineH) / 2, lineH,
+                 static_cast<float>(getWidth() - kIcon - kIconGap), font, theme::kWhite);
 }
 
 // TipRow

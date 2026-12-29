@@ -11,6 +11,7 @@
 #include "core/Workspace.h"
 #include "services/Panels.h"
 #include "services/Zoom.h"
+#include "views/AppMenu.h"
 #include "views/Faceplate.h"
 #include "views/HintBar.h"
 #include "views/PluginHeader.h"
@@ -290,6 +291,45 @@ struct WindowTests : juce::UnitTest {
     expectEquals(appZoom.factor(), 0.9);
     expect(press('0'));
     expectEquals(appZoom.factor(), 1.0);
+
+#if JUCE_MAC
+    beginTest("the menu bar's commands do what the window's own controls do");
+    {
+      AppMenu menu(appRoot);
+      const auto choose = [&](AppMenu::Command command) {
+        expect(menu.perform(juce::ApplicationCommandTarget::InvocationInfo(command)));
+        drive::wait(20);
+      };
+      auto& panels = appRoot.services().panels;
+      const bool tones = panels.isOpen(Panels::Id::library);
+      choose(AppMenu::library);
+      expect(panels.isOpen(Panels::Id::library) != tones && appRoot.browserShown() != tones);
+      choose(AppMenu::library);
+      choose(AppMenu::stage);
+      expect(appRoot.view() == StudioView::stage);
+      choose(AppMenu::console);
+      expect(appRoot.view() == StudioView::rig && panels.isOpen(Panels::Id::console), "a panel brings the rig to the front");
+      choose(AppMenu::fitWindow);
+      expect(appZoom.fitsWindow());
+      choose(AppMenu::actualSize);
+      expect(!appZoom.fitsWindow() && juce::exactlyEqual(appZoom.factor(), 1.0));
+      choose(AppMenu::settings);
+      expect(appRoot.settings() != nullptr);
+      choose(AppMenu::rig);
+      expect(appRoot.settings() == nullptr);
+      juce::Array<juce::CommandID> all;
+      menu.getAllCommands(all);
+      juce::StringArray keys;
+      for (const auto id : all) {
+        juce::ApplicationCommandInfo info(id);
+        menu.getCommandInfo(id, info);
+        expect(info.shortName.isNotEmpty() && info.defaultKeypresses.size() == 1, "command " + juce::String(id));
+        keys.add(info.defaultKeypresses[0].getTextDescription());
+      }
+      keys.removeDuplicates(false);
+      expectEquals(keys.size(), all.size(), "no two share a shortcut");
+    }
+#endif
 
     beginTest("a click on gear opens the inspector on it, and the panel closes again");
     auto* tile = findView<ToneTile>(root);

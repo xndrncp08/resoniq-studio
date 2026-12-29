@@ -1,14 +1,14 @@
-// Settings takeover (Settings.tsx): a full-window black page with a 480px
-// column (title + close, then the form) that scrolls as one. The standalone
-// app adds a tab bar between System Settings (audio device + MIDI hardware;
-// first, because setup is the main abandon risk) and Plugin Settings; hosted
-// builds have one page and no tab bar. Mounted only while open, so page
-// state resets for free each time.
+// Settings, over the whole window: an index down the left (the pages, and
+// under the open one its sections) beside a column of section panels that
+// scrolls. In a narrow window the index is a strip across the top, pages
+// only. The standalone app has two pages, Audio (device and MIDI hardware;
+// first, because setup is where people give up) and Studio; hosted builds
+// have Studio alone. Mounted only while open, so page state resets for free.
 //
-// The page is a DragScroller (wheel, any pointer's drag, the keyboard, and
+// The column is a DragScroller (wheel, any pointer's drag, the keyboard, and
 // it follows focus), the screen's main scroller while it is up
 // (PluginRoot::FocusPolicy sends it the scroll keys with nothing focused).
-// The Tab walk is the page's own while it is up: a keyboard focus
+// The Tab walk is the screen's own while it is up: a keyboard focus
 // container, since the chrome underneath is still showing to JUCE and must
 // stay out of reach.
 #pragma once
@@ -30,9 +30,9 @@ class SettingsScreen : public juce::Component, public FormHost {
 public:
   enum class Tab { system, plugin };
 
-  static constexpr int kMaxWidth = 480;
-  static constexpr int kPadTop = 28, kPadX = 24, kPadBottom = 40;
-  static constexpr int kHeaderGap = 20, kTabBarGap = 28;
+  static constexpr int kMaxWidth = 640, kPadY = 28;
+  static constexpr int kIndexWidth = 216, kStripHeight = 52;
+  static constexpr int kIndexFrom = 780;  // the narrowest window with an index
   // Kept around a control the keyboard focuses when the page scrolls to
   // it: a field's label and help line above it, the next row's label below.
   static constexpr int kFocusMargin = 48;
@@ -45,8 +45,8 @@ public:
 
   void setTab(Tab tab);
 
-  // Scroll so the section headed `label` sits at the top of the page (under
-  // the top padding), the way a reader lands on it; `centre` puts it mid-
+  // Scroll so the section headed `label` sits at the top of the page, the
+  // way a reader lands on it; `centre` puts it mid-
   // viewport instead (scrollIntoViewIfNeeded).
   void scrollToHeading(const juce::String& label, bool centre = false);
   // The page itself: the screen's main scroller.
@@ -60,20 +60,19 @@ public:
   void itemHeightChanged() override { layoutColumn(); }
 
 private:
-  class Header;
-  class TabBar;
+  class Index;
+  class Content;
 
+  FormStack& page() const;
   void layoutColumn();
-  // The column's left edge and width at the current window width.
-  juce::Rectangle<int> columnBounds() const;
+  // The section the reader is in, lit in the index.
+  void markSection();
 
   bool standalone_;
   Tab tab_;
   DragScroller viewport_{DragScroller::Axis::vertical};
-  juce::Component content_;
-  FormStack stack_;
-  std::unique_ptr<Header> header_;
-  std::unique_ptr<TabBar> tabBar_;
+  std::unique_ptr<Content> content_;
+  std::unique_ptr<Index> index_;
   std::unique_ptr<SystemSettingsPage> system_;
   PluginSettingsPage plugin_;
 };

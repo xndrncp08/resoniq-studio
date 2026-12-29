@@ -69,10 +69,9 @@ void StereoModeToggle::setStereoEnabled(bool enabled) {
 
 void StereoModeToggle::paint(juce::Graphics& g) {
   const auto box = getLocalBounds().toFloat();
-  paint::fill(g, box, kHeight / 2.0f, theme::kSurfaceRaised);
+  paint::well(g, box);
   const float x = kOuterInset + (stereoEnabled_ ? kHighlightWidth : 0);
-  paint::fill(g, {x, 4.0f, static_cast<float>(kHighlightWidth), static_cast<float>(kHighlightHeight)},
-              kHighlightHeight / 2.0f, theme::kHighlight);
+  paint::key(g, {x, 4.0f, static_cast<float>(kHighlightWidth), static_cast<float>(kHighlightHeight)}, {}, theme::kKeyCorner - 1.0f);
 }
 
 void StereoModeToggle::resized() {

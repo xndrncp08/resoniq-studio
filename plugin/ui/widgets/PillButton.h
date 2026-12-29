@@ -1,5 +1,4 @@
-// Text pill buttons (theme.ts pillButtonStyle / filledPillButtonStyle): the
-// outline pill is the house secondary action, the filled white pill the one
+// Text buttons: a key for a secondary action, an ivory cap for the one
 // primary action of a panel (Retry, Save, Try again...). Sizes itself from its
 // label; callers may override the padding and font for the compact variants.
 #pragma once
@@ -35,7 +34,7 @@ public:
   // The TONE3000 mark after the label (the browser's Browse CTA), `height`
   // px tall at its 3:1 aspect.
   void setTrailingMark(float height);
-  // Full pill (default) or a fixed radius (the info panel's 8px link box).
+  // A corner other than the keys'.
   void setCornerRadius(std::optional<float> radius);
   // Busy (the web Button's `loading`): a gray pill, the label followed by
   // the blinking dots. The caller disables the press and sets the label.

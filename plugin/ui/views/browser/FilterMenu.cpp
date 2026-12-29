@@ -48,7 +48,7 @@ public:
 
   void paintButton(juce::Graphics& g, bool highlighted, bool) override {
     auto box = getLocalBounds();
-    if (highlighted) paint::fill(g, box.toFloat(), 8.0f, juce::Colours::white.withAlpha(0.08f));
+    if (highlighted) paint::fill(g, box.toFloat(), theme::kKeyCorner, juce::Colours::white.withAlpha(0.08f));
     const auto fg = picked_ ? theme::kWhite : theme::kMuted;
     auto content = box.reduced(kPadX, 0);
     if (checks_) {
@@ -76,7 +76,7 @@ FilterMenu::FilterMenu(ImageLoader& images, Picks picks, juce::String searchPlac
     : images_(images), picks_(picks), searchable_(searchPlaceholder.isNotEmpty()) {
   if (searchable_) {
     search_.setPlaceholder(searchPlaceholder);
-    search_.setCornerRadius(8);
+    search_.setCornerRadius(theme::kKeyCorner);
     search_.setPadding(6, 32, 10);
     search_.setLeadingIcon(Icon::Search, 14, 11, theme::kGray);
     search_.setBackground(theme::kSurfaceRaised);

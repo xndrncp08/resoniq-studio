@@ -8,9 +8,6 @@
 namespace t3k::ui {
 
 namespace {
-// Outline pill border/label colours (rgba(235,235,245,0.6) when the form
-// state mutes it, WHITE otherwise).
-const juce::Colour kMutedOutline = juce::Colour(240, 230, 212).withAlpha(0.6f);
 // assets/t3k-mark.svg is 36 x 12.
 constexpr float kMarkAspect = 3.0f;
 // Busy (Button.module.css .loading): zinc-800 under zinc-500, the dots 8px
@@ -98,19 +95,21 @@ void PillButton::fitToContent() {
   setSize(w, h);
 }
 
-void PillButton::paintButton(juce::Graphics& g, bool, bool) {
+void PillButton::paintButton(juce::Graphics& g, bool over, bool down) {
   const auto box = getLocalBounds().toFloat();
   const bool enabled = isEnabled();
-  const float radius = radius_.value_or(box.getHeight() / 2);
+  const float radius = radius_.value_or(theme::kKeyCorner);
   juce::Colour fg;
   if (loading_) {
     paint::fill(g, box, radius, kLoadingFill);
     fg = kLoadingText;
   } else if (style_ == Style::filled) {
-    paint::fill(g, box, radius, enabled ? theme::kWhite : theme::kWhite.withAlpha(theme::kDisabledOpacity));
+    // The one action of its panel: an ivory cap.
+    const auto cap = theme::kWhite.withMultipliedBrightness(down ? 0.86f : over ? 1.0f : 0.95f);
+    paint::fill(g, box, radius, enabled ? cap : cap.withAlpha(theme::kDisabledOpacity));
     fg = theme::kBlack;
   } else {
-    paint::border(g, box, radius, enabled ? theme::kWhite : kMutedOutline);
+    paint::key(g, box, {over && enabled, down && enabled, false}, radius);
     fg = enabled ? theme::kWhite : theme::kGray;
   }
 

@@ -62,6 +62,7 @@ public:
     bool operator==(const Ledge&) const = default;
   };
   std::vector<Ledge> ledges;
+  int promptAbove = 0;  // the top of the sockets of a rig with nothing in it, else 0
 
   explicit Column(MeterStore& meters) : meters_(meters) {}
 
@@ -90,6 +91,12 @@ public:
       g.setGradientFill(juce::ColourGradient::vertical(theme::kBlack.withAlpha(0.7f), under.getY(), theme::kBlack.withAlpha(0.0f), under.getBottom()));
       g.fillRect(under);
       equipment::tile(g, "ledge", board, kTall);
+    }
+    if (promptAbove > 0) {
+      const auto prompt = juce::Rectangle<int>(0, promptAbove - 74, getWidth(), 56);
+      paint::text(g, "Nothing plugged in yet", prompt.withHeight(30), Fonts::panel(19.0f), theme::kWhite, juce::Justification::centred);
+      paint::text(g, "Pick a socket to add a tone, or drop a NAM or IR file on one.", prompt.withTrimmedTop(34), Fonts::sans(13.0f), theme::kGray,
+                  juce::Justification::centred);
     }
     const float middle = (topRow + bottomRow) / 2;
     for (size_t p = 0; p < points.size(); ++p) {
@@ -463,6 +470,11 @@ void ChainView::layoutColumn() {
   ledges.push_back({branched ? from + gap / 2 : 0, merged ? to - gap / 2 : width, top + tile});
   if (twoRows) ledges.push_back({branched ? from + gap / 2 : 0, merged ? to - gap / 2 : width, bottom + tile});
   if (merged) ledges.push_back({to + gap / 2, width, middle + tile});
+  const auto isEmpty = [this](ChainSide side) {
+    return !live(side) || std::none_of(lanes_.of(side).begin(), lanes_.of(side).end(), [](const ChainItem& item) { return item.isTone(); });
+  };
+  const int sockets = top + (tile - juce::roundToInt(gallery::socketSize(tile))) / 2;
+  column_->promptAbove = std::all_of(std::begin(kChainSides), std::end(kChainSides), isEmpty) && sockets > 74 ? sockets : 0;
   column_->repaint();
   placeRail();
 

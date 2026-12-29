@@ -37,14 +37,10 @@ public:
     repaint();
   }
 
-  void paintButton(juce::Graphics& g, bool over, bool) override {
+  void paintButton(juce::Graphics& g, bool over, bool down) override {
     const bool on = getToggleState();
     auto box = getLocalBounds().toFloat().reduced(0, 6);
-    paint::fill(g, box, 5.0f, on ? theme::kAmber.withAlpha(0.16f) : theme::kWhite.withAlpha(over ? 0.09f : 0.05f));
-    if (on) {
-      g.setColour(theme::kAmber.withAlpha(0.55f));
-      g.drawRoundedRectangle(box.reduced(0.5f), 4.5f, 1.0f);
-    }
+    paint::key(g, box, {over, down, on});
     g.setColour(on ? theme::kAmber : over ? theme::kWhite : theme::kGray);
     g.setFont(Fonts::panel(12.0f));
     g.drawText(letter_, box.removeFromLeft(static_cast<float>(kKeyWidth)), juce::Justification::centred, false);

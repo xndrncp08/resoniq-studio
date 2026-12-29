@@ -1,6 +1,5 @@
-// Tokens of the settings form language (controls.tsx): outlined black
-// fields with 1px zinc-700 borders, green pill switches, white radio/check
-// indicators, 15px/600 section labels over 14px muted body copy. Every
+// Tokens of the settings form language: keys and wells on raised section
+// panels, amber switches, 15px/600 labels over 14px muted body copy. Every
 // settings-style surface (the Settings takeover, System Settings, inline
 // alerts) draws from here so the fields render identically.
 #pragma once
@@ -14,15 +13,17 @@ namespace t3k::ui::form {
 
 // FIELD_BORDER: zinc-700.
 inline const juce::Colour kFieldBorder{0xff3d3933};
-// Vertical gap between top-level settings sections.
-inline constexpr int kSectionGap = 48;
+// Between the rows of a section, and what a new section adds: the padding of
+// the two panels that meet there and the space between them.
+inline constexpr int kSectionGap = 26;
+inline constexpr int kPanelPad = 22, kPanelGap = 14;
+inline constexpr int kPanelLead = 2 * kPanelPad + kPanelGap - kSectionGap;
 // Help line → control, and control → caption.
 inline constexpr int kControlGap = 16;
 
-inline constexpr float kFieldRadius = 6;
-inline constexpr float kCardRadius = 10;
-// outlinedFieldStyle controls: padding 12px 16px around a 14px label.
-inline constexpr int kFieldPadY = 12, kFieldPadX = 16;
+inline constexpr float kFieldRadius = theme::kKeyCorner;
+inline constexpr float kCardRadius = theme::kPanelCorner;
+inline constexpr int kFieldPadY = 9, kFieldPadX = 14;
 inline constexpr float kFieldPx = 14;
 // A one-line outlined field's border-box height.
 inline int fieldHeight() { return 2 * kFieldPadY + Fonts::normalLineHeight(kFieldPx) + 2; }

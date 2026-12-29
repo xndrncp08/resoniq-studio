@@ -11,7 +11,7 @@ namespace t3k::ui {
 namespace {
 constexpr int kMenuMinWidth = 190;
 constexpr int kMenuPad = 8;
-constexpr int kMenuRadius = 12;
+constexpr float kMenuRadius = theme::kPanelCorner;
 constexpr int kMenuGap = 8;  // top: calc(100% + 8)
 }  // namespace
 
@@ -87,9 +87,8 @@ void AccountMenu::updateDescription() {
 
 void AccountMenu::openMenu() { menu_.open(*this, Popover::Align::right, kMenuGap); }
 
-void AccountMenu::paintButton(juce::Graphics& g, bool, bool) {
-  const auto box = getLocalBounds().toFloat();
-  paint::border(g, box, kHeight / 2.0f, theme::kBorder);
+void AccountMenu::paintButton(juce::Graphics& g, bool over, bool) {
+  if (over) paint::fill(g, getLocalBounds().toFloat().reduced(0, 3.0f), theme::kKeyCorner, theme::kHighlight);
   // padding: 0 5px 0 12px (inside the 1px border), gap 10px.
   const auto glyph = juce::Rectangle<float>(18, 18).withCentre({1 + 12 + 9.0f, kHeight / 2.0f});
   Icons::draw(g, custom_icons::kHamburger, glyph, theme::kWhite);

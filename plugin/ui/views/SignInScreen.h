@@ -55,7 +55,7 @@ public:
   // padding round a 192px QR code; the code card matches the QR card's
   // height, and OR sits in the 32px gaps between them.
   static constexpr int kCardWidth = 224, kCardHeight = 280, kCardPad = 16, kCardGap = 32;
-  static constexpr float kCardCorner = 16;
+  static constexpr float kCardCorner = 9;
   static constexpr int kQrSize = 192;
   static constexpr int kCopyMaxWidth = 256, kWideMaxWidth = 400;
   static constexpr const char* kDefaultError = "Something went wrong completing TONE3000 sign-in.";

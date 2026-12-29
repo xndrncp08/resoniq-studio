@@ -9,7 +9,7 @@ namespace t3k::ui {
 
 namespace {
 constexpr int kPadX = 24, kPadY = 14;
-constexpr float kRadius = 16;
+constexpr float kRadius = theme::kPanelCorner;
 }  // namespace
 
 ToastView::ToastView(Toast& toast) : toast_(toast) {

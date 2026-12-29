@@ -10,7 +10,7 @@ import pathlib
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFilter
 
 src, root = map(pathlib.Path, sys.argv[1:3])
 out = root / "plugin/ui/assets/equipment"
@@ -54,10 +54,33 @@ def save(im, name, longest=None):
     im.save(out / f"{name}.webp", quality=90, alpha_quality=96, method=6, exact=False)
 
 
+def through_cloth(im, name):
+    """What stands behind a cabinet's cloth, faintly, as the light through a
+    loose weave shows it."""
+    behind = np.asarray(load(f"{name}-behind").filter(ImageFilter.GaussianBlur(1.2))).astype(np.float32)[..., :3]
+    a = np.asarray(im).astype(np.float32)
+    mask = Image.new("L", im.size, 0)
+    corners = [(x * im.width, y * im.height) for x, y in layout[f"{name}-cloth"]["corners"]]
+    ImageDraw.Draw(mask).polygon(corners, fill=255)
+    m = (np.asarray(mask.filter(ImageFilter.GaussianBlur(1.5))).astype(np.float32) / 255)[..., None]
+    # The speakers as shades of the cloth, about their own middle grey.
+    shade = behind.mean(axis=2, keepdims=True)
+    inside = m[..., 0] > 0.5
+    lo, hi = np.percentile(shade[inside], (3, 97))
+    t = np.clip((shade - lo) / (hi - lo), 0, 1)
+    a[..., :3] *= 1 + m * (0.62 + 0.80 * t - 1)
+    return Image.fromarray(np.clip(a, 0, 255).round().astype(np.uint8), "RGBA")
+
+
+layout = json.loads((src / "layout.json").read_text())
 SHADOWED = {"knob-pedal", "toggle-up", "toggle-down", "stomp-up", "stomp-down"}
 for path in sorted(src.glob("*.png")):
     name = path.stem
     im = load(name)
+    if name.endswith("-behind"):
+        continue
+    if f"{name}-cloth" in layout:
+        im = through_cloth(im, name)
     if name == "icon":
         im.save(root / "plugin/icon/icon-macos.png", optimize=True)
         continue
@@ -73,7 +96,7 @@ for path in sorted(src.glob("*.png")):
         im = amber(im)
     save(feather(im, 0.40, 0.5) if name in SHADOWED else im, name, 1200)
 
-layout = json.loads((src / "layout.json").read_text())
+layout = {k: v for k, v in layout.items() if not k.endswith("-cloth")}
 (out / "equipment.json").write_text(json.dumps(layout, separators=(",", ":"), sort_keys=True))
 total = sum(p.stat().st_size for p in out.iterdir())
 print(f"{len(list(out.iterdir()))} files, {total / 1e6:.2f} MB")

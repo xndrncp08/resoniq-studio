@@ -24,7 +24,7 @@ namespace t3k::ui {
 
 class UpdateNotice : public ModalLayer {
 public:
-  static constexpr int kCardW = 420, kCardPad = 24, kCardRadius = 16, kGap = 16;
+  static constexpr int kCardW = 420, kCardPad = 24, kCardRadius = 9, kGap = 16;
   static constexpr int kMessageMaxW = 340;
   static constexpr float kTitlePx = 14, kMessagePx = 13, kMessageLineHeight = 13 * 1.5f, kRemindPx = 12;
   static constexpr int kRemindGap = 10, kCloseInset = 12;

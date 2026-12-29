@@ -118,13 +118,13 @@ private:
   bool selected_ = false;
 };
 
-// Bordered settings card with an icon + uppercase title (AUDIO INTERFACE).
+// A section of rows under an icon and a title (Audio Interface).
 // Children stack with a tighter internal gap; the card's outer SECTION_GAP
 // is the page's business.
 class SettingsGroup : public FormItem {
 public:
-  static constexpr int kPad = 20, kIcon = 20, kIconGap = 10, kTitleGap = 16;
-  static constexpr float kTitlePx = 16;
+  static constexpr int kIcon = 18, kIconGap = 10, kTitleGap = 16;
+  static constexpr float kTitlePx = 15;
 
   // `iconSvg` is a CustomIcons.h constant drawn white at 20px.
   SettingsGroup(const juce::String& title, const char* iconSvg);

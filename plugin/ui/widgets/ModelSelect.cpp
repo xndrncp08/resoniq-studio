@@ -25,7 +25,7 @@ constexpr float kNameFontPx = 14;
 constexpr float kCountFontPx = 13;
 constexpr int kCountIcon = 14;
 constexpr int kCountGap = 6;
-constexpr float kTrackRadius = 8;
+constexpr float kTrackRadius = theme::kKeyCorner;
 constexpr int kListGap = 4;
 constexpr int kRowPadX = 16;
 // The search field, as the preset browser's: 13px text + 8px padding + 1px

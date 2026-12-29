@@ -49,9 +49,9 @@ AudioButton::AudioButton() : Clickable(kButtonLabel) {
   setSize(w, kHeight);
 }
 
-void AudioButton::paintButton(juce::Graphics& g, bool highlighted, bool) {
+void AudioButton::paintButton(juce::Graphics& g, bool highlighted, bool down) {
   const auto box = getLocalBounds().toFloat();
-  paint::fill(g, box, box.getHeight() / 2, highlighted ? kChipFill.brighter(0.08f) : kChipFill);
+  paint::key(g, box, {highlighted, down, false}, theme::kKeyCorner - 1.0f);
   const auto icon = juce::Rectangle<float>(kButtonPadX, (box.getHeight() - kButtonIcon) / 2, kButtonIcon, kButtonIcon);
   Icons::draw(g, Icon::Upload, icon, kButtonText);
   paint::text(g, kButtonLabel, getLocalBounds().withTrimmedLeft(kButtonPadX + kButtonIcon + kButtonGap),
@@ -128,15 +128,13 @@ void AudioSearchField::layoutChip() {
 
 void AudioSearchField::paint(juce::Graphics& g) {
   const auto box = getLocalBounds().toFloat();
-  const float radius = box.getHeight() / 2;
-  paint::fill(g, box, radius, theme::kSurfaceRaised);
-  paint::border(g, box, radius, kFieldBorder);
+  paint::well(g, box);
   Icons::draw(g, Icon::Search,
               juce::Rectangle<float>(kFieldPadLeft, (box.getHeight() - kSearchIcon) / 2, kSearchIcon, kSearchIcon),
               theme::kGray);
 
   const bool failed = state_ == State::failed;
-  paint::fill(g, chip_.toFloat(), kChipHeight / 2.0f, failed ? kFailedFill : kChipFill);
+  paint::fill(g, chip_.toFloat(), theme::kKeyCorner - 1.0f, failed ? kFailedFill : kChipFill);
   const auto icon = iconBox_.toFloat();
   if (failed) {
     Icons::draw(g, Icon::TriangleAlert, icon, kFailedIcon);

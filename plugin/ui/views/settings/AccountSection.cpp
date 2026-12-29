@@ -100,7 +100,7 @@ AccountSection::~AccountSection() { services_.session.removeListener(this); }
 
 void AccountSection::addTo(FormStack& page) {
   page_ = &page;
-  page.add(*this);
+  page.add(*this, form::kPanelLead);
   sync();
 }
 

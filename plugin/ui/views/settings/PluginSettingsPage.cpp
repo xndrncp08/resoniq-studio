@@ -207,7 +207,7 @@ PluginSettingsPage::PluginSettingsPage(Services& services)
   midi_.setInlineLabel();
   midi_.content().add(midiSection_);
   a11y::makeGroup(midi_, "MIDI Mapping");
-  add(midi_);
+  add(midi_, form::kPanelLead);
 
   // Native Files/document picker also exposes iCloud Drive on iPad.
   presets_.setInlineLabel();
@@ -221,7 +221,7 @@ PluginSettingsPage::PluginSettingsPage(Services& services)
     openPresets_.onClick = [this] { services_.backend.openPresetsFolder(); };
   }
   a11y::makeGroup(presets_, "Presets");
-  add(presets_);
+  add(presets_, form::kPanelLead);
 
   // Diagnostics.
   diagnostics_.setInlineLabel();
@@ -237,19 +237,22 @@ PluginSettingsPage::PluginSettingsPage(Services& services)
     showLogStatus(services_.backend.revealLogs().isNotEmpty() ? "Revealed log file" : "No log file found yet");
   };
   a11y::makeGroup(diagnostics_, "Diagnostics");
-  add(diagnostics_);
+  add(diagnostics_, form::kPanelLead);
 
   // Account: the links to tone3000.com, while signed in.
+  a11y::makeGroup(account_, "Account");
   account_.addTo(*this);
 
   // Version / update footer.
   footer_.add(updateBox_);
-  footer_.add(version_, form::kControlGap);
+  footer_.setGap(form::kControlGap);
+  footer_.add(version_);
   update_.onClick = [this] {
     if (const auto& u = services_.updates.update()) juce::URL(u->url).launchInDefaultBrowser();
   };
   a11y::makeGroup(footer_, "Updates");
-  add(footer_);
+  add(footer_, form::kPanelLead);
+  setTrailing(form::kPanelPad);
 
   for (auto* p : {&calibrateParam_, &dbuParam_, &osEnabledParam_, &osFactorParam_})
     p->onChange = [this] { syncParams(); };
@@ -424,7 +427,6 @@ void PluginSettingsPage::syncFooter() {
   const bool footer = update.has_value() || version.isNotEmpty();
   setShown(footer_, footer);
   // Every section carries SECTION_GAP below it; only the footer doesn't.
-  setTrailing(footer ? 0 : form::kSectionGap);
 }
 
 void PluginSettingsPage::showLogStatus(const juce::String& status) {

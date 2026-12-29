@@ -32,7 +32,7 @@ juce::String fileErrorCopy() {
 }
 
 // The card (design px).
-constexpr int kCardPad = 25, kCorner = 16;
+constexpr int kCardPad = 25, kCorner = 9;
 constexpr int kCloseBox = 20, kCloseGlyph = 16, kCloseInset = 11;
 constexpr int kTitleTop = 4, kTitleLine = 16, kTitleIcon = 18, kTitleGap = 8;
 constexpr float kTitlePx = 14, kBodyPx = 14, kSmallPx = 12, kTimePx = 11;

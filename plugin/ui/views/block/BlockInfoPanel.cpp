@@ -106,7 +106,6 @@ BlockInfoPanel::BlockInfoPanel()
   addChildComponent(*more_);
 
   view_->setMetrics({16, 8, 14, 8});
-  view_->setCornerRadius(8.0f);
   view_->setLeadingIcon(Icon::ExternalLink, 16);
   view_->setHelpText(help::text(help::Key::viewOnT3k));
   view_->onClick = [this] {
@@ -319,7 +318,7 @@ void BlockInfoPanel::paint(juce::Graphics& g) {
       case Item::Kind::tags:
         for (size_t i = 0; i < item.boxes.size(); ++i) {
           const auto box = item.boxes[i].translated(b.getX(), b.getY()).toFloat();
-          paint::border(g, box, box.getHeight() / 2, theme::kBorder);
+          paint::border(g, box, theme::kKeyCorner, theme::kBorder);
           paint::text(g, item.labels[i], box.toNearestInt(), Fonts::sans(kTagPx), theme::kWhite,
                       juce::Justification::centred);
         }

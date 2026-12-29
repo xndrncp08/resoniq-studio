@@ -1,5 +1,6 @@
 #include "FormItem.h"
 
+#include "FormStyle.h"
 #include "widgets/AccessibleGroup.h"
 
 #include <cmath>
@@ -71,6 +72,7 @@ void FormStack::add(FormItem& item, float marginTop) {
 }
 
 void FormStack::add(FormGroup& group, FormItem& item, float marginTop) {
+  if (!entries_.empty() && entries_.back().group != &group) marginTop += form::kPanelLead;
   entries_.push_back({&item, marginTop, &group});
   group.addAndMakeVisible(item);
   addAndMakeVisible(group);

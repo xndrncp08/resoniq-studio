@@ -78,7 +78,7 @@ void FilterChip::setLocked(bool locked) {
   setMouseCursor(locked_ ? juce::MouseCursor::NormalCursor : juce::MouseCursor::PointingHandCursor);
 }
 
-// A lone glyph pads only enough to be a circle; anything more takes the
+// A lone glyph pads only enough to be a square; anything more takes the
 // text pads.
 int FilterChip::sidePad() const {
   return label_.isEmpty() && trailing_ == Trailing::none ? (kHeight - kGlyph) / 2 : 1 + kPadX;
@@ -143,11 +143,10 @@ juce::String FilterChip::spokenKeys() const {
   return trailing_ == Trailing::clear && !locked_ && onClear ? juce::String("Delete clears.") : juce::String();
 }
 
-void FilterChip::paintButton(juce::Graphics& g, bool, bool) {
+void FilterChip::paintButton(juce::Graphics& g, bool over, bool down) {
   const auto box = getLocalBounds().toFloat();
-  const float radius = box.getHeight() / 2;
-  paint::border(g, box, radius, active_ ? theme::kWhite : theme::kBorder);
-  const auto fg = active_ ? theme::kWhite : theme::kGray;
+  paint::key(g, box, {over && !locked_, down && !locked_, active_});
+  const auto fg = active_ ? theme::kAmber : over && !locked_ ? theme::kWhite : theme::kMuted;
 
   const auto glyph = glyphBox();
   switch (glyph_) {

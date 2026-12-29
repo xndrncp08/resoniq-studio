@@ -774,7 +774,7 @@ def amp(kind):
             y0 = yl + (yr - yl) * (x - l) / iw
             slab("bar", 0.62, t - y0, 0.55, 0.12, bar, (x, (t + y0) / 2, face - 0.55), bevel=0.08)
     else:
-        polygon("grille", [(l, yl), (r, yr), (r, t), (l, t)], face - 1.0, face - 0.15, cloth("weave", weave, 5.5), 0.25)
+        polygon("grille", [(l, yl), (r, yr), (r, t), (l, t)], face - 1.0, face - 0.15, cloth("weave", weave, 11.0), 0.25)
     polygon("control", [(l, b), (r, b), (r, yr - 0.35), (l, yl - 0.35)], face - 1.0, face + 0.15, plate, 0.14)
     z = face + 0.15
     ky = b + 4.0
@@ -834,7 +834,10 @@ def speaker_mats():
     return plain("basket", (0.05, 0.048, 0.045), 0.35, 1.0), paper.m, plain("doping", (0.012, 0.0115, 0.011), 0.24), cap_mat.m
 
 
-def cab(kind, open_front=False):
+def cab(kind, open_front=False, behind=False):
+    """`behind` is the open cabinet from the closed one's camera: what shows
+    through the cloth (finish.py lays it in)."""
+    open_front = open_front or behind
     w, h, nx, ny, dia, colour, weave = CABS[kind]
     reset()
     world(0.55, math.radians(160))
@@ -859,13 +862,18 @@ def cab(kind, open_front=False):
     else:
         # The cloth's lower corner is cut on the slant, showing the plate.
         l, r, t, b = -iw / 2, iw / 2, ih / 2, -ih / 2
-        polygon("grille", [(l, b + 3.2), (r, b + 6.4), (r, t), (l, t)], face - 1.0, face, cloth("weave", weave, 5.5), 0.3)
+        polygon("grille", [(l, b + 3.2), (r, b + 6.4), (r, t), (l, t)], face - 1.0, face, cloth("weave", weave, 13.0), 0.3)
         polygon("kick", [(l, b), (r, b), (r, b + 6.05), (l, b + 2.85)], face - 1.0, face + 0.1, brushed("plate", (0.40, 0.385, 0.36) if kind in ("cab-412", "cab-810") else (0.20, 0.19, 0.178), 0.32), 0.14)
         mark(4.6, 0.35, brushed("badge", (0.60, 0.575, 0.54) if kind != "cab-212" else (0.13, 0.125, 0.118), 0.24), (l + 5.0, t - 4.6, face), 0.06)
     amp_light(max(w, h))
     fw, fh = w + 6, h + 9
-    name = kind + ("-open" if open_front else "")
-    cam = camera((0, 1.0, d * 0.5), 0 if open_front else AMP_TILT, fw, fh, 15 if max(w, h) > 60 else 20)
+    name = kind + ("-behind" if behind else "-open" if open_front else "")
+    cam = camera((0, 1.0, d * 0.5), 0 if open_front and not behind else AMP_TILT, fw, fh, 15 if max(w, h) > 60 else 20)
+    if behind:
+        return shoot(name)
+    if not open_front:
+        corners = [(l, b + 3.2), (r, b + 6.4), (r, t), (l, t)]
+        note(name + "-cloth", {"corners": [project(cam, (x, y, face), fw, fh) for x, y in corners]})
     note(name, {"cm": [fw, fh], "speakers": [project(cam, (x, y, face), fw, fh) for x, y in places], "speakerCm": dia})
     shoot(name)
 
@@ -1160,6 +1168,7 @@ SHOTS = {
     **{k: (lambda k=k: amp(k)) for k in AMPS},
     **{k: (lambda k=k: cab(k)) for k in CABS},
     **{k + "-open": (lambda k=k: cab(k, True)) for k in CABS},
+    **{k + "-behind": (lambda k=k: cab(k, behind=True)) for k in CABS},
     "speaker": speaker, "speaker-side": speaker_side, "mic-dynamic": lambda: mic("mic-dynamic"), "mic-ribbon": lambda: mic("mic-ribbon"),
     "mic-condenser": lambda: mic("mic-condenser"), "rack": rack,
     "stomp-up": lambda: stage_switch(False), "stomp-down": lambda: stage_switch(True),

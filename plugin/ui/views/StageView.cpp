@@ -1,5 +1,7 @@
 #include "StageView.h"
 
+#include "TunerTape.h"
+
 #include <cmath>
 
 #include "core/Brand.h"
@@ -216,7 +218,7 @@ void StageView::resized() {
 }
 
 juce::Rectangle<int> StageView::tunerArea() const {
-  return juce::Rectangle<int>(prev_->getRight(), next_->getY() + kArrowSize + 14, next_->getX() - prev_->getRight(), 92);
+  return juce::Rectangle<int>(prev_->getRight(), next_->getY() + kArrowSize + 14, next_->getX() - prev_->getRight(), 112);
 }
 
 void StageView::paint(juce::Graphics& g) {
@@ -240,26 +242,13 @@ void StageView::paint(juce::Graphics& g) {
   g.setFont(Fonts::mono(13.0f));
   g.drawText(place_, name.withY(name.getY() - 18).withHeight(18), juce::Justification::centred, false);
 
-  // The tuner: the note, and a lamp on a rail that sits still when in tune.
+  // The tuner: the note over its tape.
   const auto& reading = tuner_.state();
   auto area = tunerArea().toFloat();
-  const bool inTune = reading.hasSignal && std::abs(reading.cents) < 3.0f;
-  g.setColour(!reading.hasSignal ? theme::kGray.withAlpha(0.5f) : inTune ? theme::kInTune : theme::kAmber);
+  g.setColour(tuner::colourOf(reading));
   g.setFont(Fonts::panel(44.0f));
-  g.drawText(reading.note.isEmpty() ? juce::String("–") : reading.note, area.removeFromTop(54.0f), juce::Justification::centred, false);
-  const auto rail = area.withTrimmedTop(8.0f).removeFromTop(24.0f).withSizeKeepingCentre(juce::jmin(340.0f, area.getWidth() - 40.0f), 24.0f);
-  g.setColour(theme::kGray.withAlpha(0.45f));
-  for (int i = -5; i <= 5; ++i) {
-    const float h = i == 0 ? 14.0f : 6.0f;
-    g.fillRect(juce::Rectangle<float>(1.0f, h).withCentre({rail.getCentreX() + static_cast<float>(i) * rail.getWidth() / 10.0f, rail.getCentreY()}));
-  }
-  if (!reading.hasSignal) return;
-  const juce::Point<float> lamp(rail.getCentreX() + juce::jlimit(-50.0f, 50.0f, reading.cents) / 50.0f * rail.getWidth() / 2.0f, rail.getCentreY());
-  const auto colour = inTune ? theme::kInTune : theme::kAmber;
-  g.setColour(colour.withAlpha(0.25f));
-  g.fillEllipse(juce::Rectangle<float>(20, 20).withCentre(lamp));
-  g.setColour(colour);
-  g.fillEllipse(juce::Rectangle<float>(9, 9).withCentre(lamp));
+  g.drawText(reading.note.isEmpty() ? juce::String::fromUTF8("\xe2\x80\x93") : reading.note, area.removeFromTop(54.0f), juce::Justification::centred, false);
+  tuner::drawTape(g, area.withTrimmedTop(8.0f).withSizeKeepingCentre(juce::jmin(460.0f, area.getWidth() - 24.0f), area.getHeight() - 8.0f), reading);
 }
 
 }  // namespace t3k::ui

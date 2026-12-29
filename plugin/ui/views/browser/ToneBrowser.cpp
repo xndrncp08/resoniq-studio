@@ -70,7 +70,7 @@ ToneBrowser::ToneBrowser(Services& services)
 
   search_.setPlaceholder(juce::String::fromUTF8("Search\xe2\x80\xa6"));
   search_.setFontSize(kSearchPx);
-  search_.setCornerRadius(kSearchHeight / 2.0f);
+  search_.setCornerRadius(theme::kKeyCorner);
   // The right end holds the × while there is text, the Audio button otherwise.
   search_.setPadding(0, kSearchPadX + kSearchIcon + kSearchIconGap,
                      std::max(kSearchPadX + kSearchIcon + kSearchIconGap,

@@ -49,6 +49,7 @@
 #include "views/HintBar.h"
 #include "views/PluginHeader.h"
 #include "views/PresetBar.h"
+#include "views/TunerTape.h"
 #include "views/block/BlockCard.h"
 #include "views/browser/FilterChip.h"
 #include "views/browser/Paginator.h"
@@ -617,9 +618,9 @@ struct PitchTests : juce::UnitTest {
     const auto sharp = pitch::fromFrequency(277.18f);
     expectEquals(sharp.name, juce::String::fromUTF8("C\xe2\x99\xaf"));
     expectEquals(sharp.octave, 4);
-    beginTest("lit bars");
-    expectEquals(pitch::litCount(0), 1);
-    expectEquals(pitch::litCount(50), pitch::kBarsPerSide);
+    beginTest("the tape puts a note in tune under the index, and a flat one's mark to its right");
+    expectEquals(tuner::tapeX(900, 0, 0), 450.0f);
+    expect(tuner::tapeX(900, 0, -20) > 450.0f && tuner::tapeX(900, 0, 20) < 450.0f);
   }
 };
 

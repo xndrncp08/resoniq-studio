@@ -97,7 +97,7 @@ public:
 
   void paintButton(juce::Graphics& g, bool, bool) override {
     const bool on = owner_.selected_ == index_;
-    if (on) paint::fill(g, getLocalBounds().toFloat(), 6.0f, juce::Colours::white.withAlpha(0.16f));
+    if (on) paint::key(g, getLocalBounds().toFloat(), {}, theme::kKeyCorner - 1.0f);
     const float lineH = static_cast<float>(Fonts::normalLineHeight(kCellPx));
     g.setColour(on ? theme::kWhite : theme::kMuted);
     g.setFont(font());
@@ -139,8 +139,7 @@ int SegmentedControl::preferredHeight() {
 
 void SegmentedControl::paint(juce::Graphics& g) {
   const auto box = getLocalBounds().toFloat();
-  paint::fill(g, box, 8.0f, juce::Colour(0xff0f0e0d));
-  paint::border(g, box, 8.0f, form::kFieldBorder);
+  paint::well(g, box);
 }
 
 void SegmentedControl::resized() {
@@ -155,7 +154,7 @@ FormButton::Look FormButton::outlined() {
 }
 
 FormButton::Look FormButton::cta() {
-  return {theme::kWhite, form::kCardRadius, 16, 12, 15, false, theme::kWhite};
+  return {theme::kWhite, form::kFieldRadius, 16, 9, 14, false, theme::kWhite};
 }
 
 FormButton::Look FormButton::text(float px, bool bold, juce::Colour colour, int padX, int padY,
@@ -194,10 +193,10 @@ int FormButton::preferredHeight() const {
   return Fonts::normalLineHeight(look_.fontPx) + 2 * (look_.padY + border);
 }
 
-void FormButton::paintButton(juce::Graphics& g, bool, bool) {
+void FormButton::paintButton(juce::Graphics& g, bool over, bool down) {
   const auto box = getLocalBounds().toFloat();
   const int border = look_.border ? 1 : 0;
-  if (look_.border) paint::border(g, box, look_.radius, *look_.border);
+  if (look_.border) paint::key(g, box, {over && isEnabled(), down && isEnabled(), false}, look_.radius);
 
   const auto f = font();
   const float lineH = static_cast<float>(Fonts::normalLineHeight(look_.fontPx));

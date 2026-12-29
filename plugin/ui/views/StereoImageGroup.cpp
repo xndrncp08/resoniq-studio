@@ -50,8 +50,8 @@ Knob::Options offsetKnob(const Copy& copy) {
 }  // namespace
 
 // Advert
-// What sits in the slot while the feature is off: an outline pill CTA
-// (pillButtonStyle) flanked by elongated hollow triangles, pointing out for
+// What sits in the slot while the feature is off: a key,
+// its name flanked by elongated hollow triangles, pointing out for
 // Spread (◁ SPREAD ▷) and in for Align (▷ ALIGN ◁).
 class StereoImageGroup::Advert : public Clickable {
 public:
@@ -70,11 +70,11 @@ public:
       juce::Button::mouseDown(e);
   }
 
-  void paintButton(juce::Graphics& g, bool, bool) override {
-    const auto box = getLocalBounds().toFloat();
-    paint::border(g, box, box.getHeight() / 2, theme::kWhite);
+  void paintButton(juce::Graphics& g, bool over, bool down) override {
+    const auto box = getLocalBounds().toFloat().reduced(0, 6.0f);
+    paint::key(g, box, {over, down, false});
 
-    const auto font = Fonts::sans(12);
+    const auto font = Fonts::panel(10.5f);
     const float textW = Fonts::width(font, label_);
     const float total = kArrowW + kArrowGap + textW + kArrowGap + kArrowW;
     float x = box.getCentreX() - total / 2;

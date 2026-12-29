@@ -12,6 +12,8 @@
 // meter. Clicking the card itself chooses the tone.
 #pragma once
 
+#include "core/Theme.h"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
@@ -37,7 +39,7 @@ class ToneCard : public Clickable, public a11y::ContextMenuTarget {
 public:
   static constexpr int kPad = 12;
   static constexpr int kImage = 112;
-  static constexpr float kCorner = 12;
+  static constexpr float kCorner = theme::kPanelCorner;
   static constexpr int kStatIcon = 14;
   static constexpr int kStatGap = 6;
   static constexpr int kStatIconWidth = kStatIcon + kStatGap;
@@ -79,7 +81,7 @@ private:
   std::unique_ptr<ContextMenu> menu_;
   static constexpr int kGapX = 16;
   static constexpr int kPlayInset = 8;  // the play button from the artwork's corner
-  static constexpr float kImageCorner = 8;
+  static constexpr float kImageCorner = theme::kKeyCorner;
   static constexpr int kRowGap = 8;
   static constexpr float kTitlePx = 14;
   static constexpr float kTitleLine = kTitlePx * 1.3f;
