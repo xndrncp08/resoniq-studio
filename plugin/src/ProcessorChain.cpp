@@ -1707,7 +1707,8 @@ juce::var TONE3000Processor::getMeterLevels() const {
         const float outL = block->outputMeterDbL.load(), outR = block->outputMeterDbR.load();
         levels->setProperty("out", std::max(outL, outR));
         levels->setProperty("outLR", channelPair(outL, outR));
-        if (block->type == ChainBlockType::FX && block->fxKind == FxKind::Compressor)
+        if (block->type == ChainBlockType::FX &&
+            (block->fxKind == FxKind::Compressor || block->fxKind == FxKind::Limiter))
           levels->setProperty("reduction", block->fxEngine->gainReductionDb());
         blocks->setProperty(juce::String(block->id), juce::var(levels.get()));
       }

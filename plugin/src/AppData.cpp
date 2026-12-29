@@ -66,6 +66,10 @@ juce::String adoptLegacyContainer(const juce::File& root) {
 #else
 
 juce::File resolveRoot() {
+  // Somewhere else for this one process: how the tests stay out of the real folder.
+  const juce::String elsewhere = juce::SystemStats::getEnvironmentVariable("RESONIQ_STUDIO_DATA", {});
+  if (juce::File::isAbsolutePath(elsewhere))
+    return juce::File(elsewhere);
   auto base = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
 #if JUCE_MAC
   base = base.getChildFile("Application Support");

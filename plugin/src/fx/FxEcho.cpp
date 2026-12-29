@@ -38,7 +38,6 @@ private:
   }
 
   void update(const FxValues& v, int, bool) noexcept override {
-
     const float worn = wear.block(0.01f * v[2]);
     wow.advance(kWowHz);
     flutter.advance(kFlutterHz);

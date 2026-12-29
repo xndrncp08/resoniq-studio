@@ -864,10 +864,18 @@ TEST(IrConvolutionTest, ChunkedCappedConvolverMatchesHostSizedConvolver) {
 int main(int argc, char** argv) {
   // JUCE convolution/format readers want the usual JUCE runtime scaffolding.
   juce::ScopedJuceInitialiser_GUI juceInit;
+  // The app's own presets, models and settings are not the tests' to touch.
+  // One folder per process: test.sh runs several at once.
+  const juce::TemporaryFile data("resoniq-studio-tests");
+#if !JUCE_WINDOWS
+  setenv("RESONIQ_STUDIO_DATA", data.getFile().getFullPathName().toRawUTF8(), 1);
+#endif
   // Every processor the tests construct must start at the parameter
   // defaults, whatever calibration/oversampling the developer's own
   // machine-wide settings file holds.
   TONE3000Processor::disableMachineDefaultParametersForTesting();
   ::testing::InitGoogleTest(&argc, argv);
-  return RUN_ALL_TESTS();
+  const int failures = RUN_ALL_TESTS();
+  data.getFile().deleteRecursively();
+  return failures;
 }

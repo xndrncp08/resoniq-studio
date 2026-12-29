@@ -215,6 +215,18 @@ TEST_F(FxChainTest, PingPongAheadOfAnAmpKeepsEveryEcho) {
     EXPECT_NEAR(rmsOf(pingPong, at, at + 3000) / rmsOf(plain, at, at + 3000), 1.0, 0.05) << at;
 }
 
+// The meter poll carries how hard the pedals that hold a level down are working.
+TEST_F(FxChainTest, ReportsReductionOfCompressorAndLimiter) {
+  for (const char* kind : {"compressor", "limiter"}) {
+    const std::string id = add(kind);
+    ASSERT_FALSE(id.empty());
+    processStereo(proc, makeSine(24000, 220.0, 0.9f));
+    const juce::var levels = proc.getMeterLevels()["blocks"][juce::Identifier(id)];
+    EXPECT_GT(static_cast<double>(levels["reduction"]), 1.0) << kind;
+    proc.removeChainBlock(id);
+  }
+}
+
 TEST_F(FxChainTest, SwitchesWithPresets) {
   const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
                        .getChildFile("resoniq-fx-preset-tests-" + juce::Uuid().toString());
