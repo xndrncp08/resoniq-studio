@@ -21,6 +21,7 @@ add_test(NAME EqPinchTests COMMAND EqPinchTests)
 juce_add_console_app(DspTests PRODUCT_NAME "DspTests")
 
 target_sources(DspTests PRIVATE
+    src/cabinet_tests.cpp
     src/chain_snapshot_migration_tests.cpp
     src/audition_tests.cpp
     src/auto_offset_tests.cpp
@@ -85,6 +86,8 @@ target_sources(DspTests PRIVATE
     ../plugin/src/PresetBackup.cpp
     ../plugin/src/PresetManager.cpp
     ../plugin/src/Processor.cpp
+    ../plugin/src/CabBlend.cpp
+    ../plugin/src/ProcessorCabinet.cpp
     ../plugin/src/ProcessorChain.cpp
     ../plugin/src/ProcessorHistory.cpp
     ../plugin/src/ProcessorMetrics.cpp

@@ -397,6 +397,8 @@ target_sources(${PROJECT_NAME}
         src/Processor.cpp
         include/MidiMapper.h
         src/MidiMapper.cpp
+        src/CabBlend.cpp
+        src/ProcessorCabinet.cpp
         src/ProcessorChain.cpp
         src/ProcessorHistory.cpp
         src/ProcessorMetrics.cpp

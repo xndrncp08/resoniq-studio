@@ -202,6 +202,11 @@ juce::ValueTree TONE3000Processor::serializeBlockSettings(const ChainBlock& bloc
     blockState.setProperty("activeModelId", block.activeModelId, nullptr);
     blockState.appendChild(block.eq.toValueTree(), nullptr);
   }
+  // Only a cabinet that uses its microphones stores them.
+  if (const CabMic& first = block.cab.mics.front();
+      block.type == ChainBlockType::IR &&
+      (block.cab.blended() || first.name.isNotEmpty() || first.position.isNotEmpty()))
+    blockState.appendChild(cabToTree(block.cab), nullptr);
 
   if (block.type == ChainBlockType::FX) {
     const FxSpec& spec = fxSpec(block.fxKind);
@@ -243,6 +248,8 @@ void TONE3000Processor::applyBlockSettings(ChainBlock& block, const juce::ValueT
 
   applyBlockControls(block, blockState);
   block.irStereoEnabled = static_cast<bool>(blockState.getProperty("irStereo", true));
+  if (block.type == ChainBlockType::IR)
+    block.cab.adopt(cabFromTree(blockState.getChildWithName("Mics")));
 
   // States from before per-block sizes restore as lite (0.0). An engine the
   // restore keeps loaded (see reconcileChainFromTree) retiers in place: the
@@ -307,6 +314,7 @@ void TONE3000Processor::serializeChainToTree(
         cacheState.appendChild(cachedModel, nullptr);
       }
       blockState.appendChild(cacheState, nullptr);
+      embedCabIrs(block->cab, blockState.getChildWithName("Mics"));
 
       // A local folder's artwork rides along the same way. Reading it is a
       // use, so the stash GC's liveness stamp is refreshed too.

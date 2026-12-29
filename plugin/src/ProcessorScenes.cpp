@@ -23,6 +23,7 @@ juce::ValueTree TONE3000Processor::captureScene() const {
         continue;
       juce::ValueTree settings = serializeBlockSettings(*block);
       settings.removeProperty("toneJson", nullptr);  // common to all scenes
+      settings.removeChild(settings.getChildWithName("Mics"), nullptr);  // likewise
       scene.appendChild(settings, nullptr);
     }
   return scene;

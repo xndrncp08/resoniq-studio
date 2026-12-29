@@ -178,10 +178,12 @@ void TONE3000Processor::reconcileChainFromTree(const juce::ValueTree& chainState
       stashLocalArtwork({bytes, bytes + jpeg->getSize()});
     }
 
+    const bool micsChanged =
+        type == ChainBlockType::IR && block->loadedCabRevision != block->cab.revision;
     // Engines survive only when the loaded model is still the right one.
     // Everything else (fresh block, model switch, load still in flight)
     // goes through the background loader: cache-first, network fallback.
-    if (modelChanged || !block->loaded) {
+    if (modelChanged || micsChanged || !block->loaded) {
       block->loaded = false;
       block->loadFailed = false;  // fresh load queued below, back to loading UI
       block->modelLoading = true;

@@ -286,6 +286,29 @@ public:
   // deferredRevisionBump) so drag-rate calls never force full chain resyncs.
   bool setBlockParam(const std::string& blockId, const juce::String& param, double value);
 
+  // The microphones of a cabinet (IR) block: up to cab_blend::kMaxMics, blended
+  // into one kernel (CabBlend.h). Slot 0 is the block's own tone; a block
+  // starts with only that one, and sounds as it always did until something
+  // here is changed. They are the `mics` array of the block's chain-state row.
+  //
+  // Put an IR on a slot: a tone in the shape loadTone takes, or a .wav file.
+  // Slot -1 adds one; a slot in use keeps its settings (slot 0 is swapTone).
+  // Returns { slot } or { error }.
+  juce::var loadCabMic(const std::string& blockId, int slot, const juce::String& toneJson);
+  juce::var loadCabMicFile(const std::string& blockId, int slot, const juce::File& irFile);
+  // Taking slot 0 away makes the next microphone the block's own tone. The
+  // last one stays: remove the block instead.
+  bool removeCabMic(const std::string& blockId, int slot);
+  // `param`: "level" (dB, -60..12), "pan" (0..1), "delay" (ms, 0..50),
+  // "lowCut" (Hz, 20..2000, 0 = off), "highCut" (Hz, 500..20000, 0 = off),
+  // "invert", "on", "solo", and the free texts "name" and "position".
+  bool setCabMicParam(const std::string& blockId, int slot, const juce::String& param,
+                      const juce::var& value);
+  // Every microphone's IR for analysis: 48 kHz, one or two channels, before
+  // its settings, on a shared time line (sample 0 is the same moment in all of
+  // them). Empty where a file is not here yet. Reads files; not for a repaint.
+  std::vector<juce::AudioBuffer<float>> getCabMicIrs(const std::string& blockId) const;
+
   // Scenes: kNumScenes settings of one rig, switched instantly (see
   // ProcessorScenes.cpp).
   static constexpr int kNumScenes = 4;
@@ -749,14 +772,36 @@ private:
     // can override this; see irIsLongFor in ProcessorModelLoader.cpp.
     bool irIsLongByLength = false;
     float irNormalizationGainLinear = 1.0f;
+    int cabRevision = 0;  // CabRig::revision the kernel was built at
   };
 
   /** CPU/file heavy; call without holding `chainMutex`. NAM engines come out
       at the given slimmable size (the callers read it off the block, so the
       tier selection and prewarm run out here instead of under the apply
-      lock). */
+      lock); IRs with the microphones of `cab` blended in. */
   PreparedBlockModel prepareBlockModelOffThread(ChainBlockType type, const std::vector<uint8_t>& modelData,
-                                                const juce::String& filename, double namSlimSize);
+                                                const juce::String& filename, double namSlimSize,
+                                                const CabRig& cab = {});
+
+  // Cabinet microphones (ProcessorCabinet.cpp). Point `mic` at a tone; false
+  // unless it is an IR.
+  static bool setMicTone(CabMic& mic, const juce::String& toneJson);
+  // A .wav file as the JSON of a local tone, its bytes stashed; `error` set
+  // when it can't be.
+  static juce::String localIrTone(const juce::File& file, juce::String& error);
+  // A change that sounds: rebuild the kernel shortly. Caller holds chainMutex.
+  void cabChanged(ChainBlock& block);
+  void queueCabRebuild(ChainBlock& block);
+  // Loader thread, chainMutex not held: read in the files `cab` still lacks.
+  // The ones on the network follow in jobs of their own.
+  void resolveCabIrs(const std::string& blockId, CabRig& cab);
+  CabIrBytes storeCabIr(const std::string& blockId, const juce::String& url,
+                        std::vector<uint8_t> bytes);
+  static juce::ValueTree cabToTree(const CabRig& cab);
+  static void embedCabIrs(const CabRig& cab, juce::ValueTree tree);
+  static CabRig cabFromTree(const juce::ValueTree& tree);
+  static juce::var cabToVar(const CabRig& cab, const juce::var& ownTone, bool ownLoaded,
+                            bool ownLoading, bool ownFailed);
   /** Short path under `chainMutex` only: swaps the new engines onto `block`
       and stamps `newType` (a tone swap may change the block's type; the old
       engine kept processing under the old type until this moment). The
@@ -1063,6 +1108,7 @@ private:
   // part of the DAW session state).
   juce::ValueTree blockClipboardSettings;
   std::map<int, std::vector<uint8_t>> blockClipboardModelCache;
+  std::map<juce::String, CabIrBytes> blockClipboardCabIrs;
 
   // MIDI performance handlers (wired to midiMapper in the constructor,
   // both invoked on the message thread).
@@ -1275,6 +1321,7 @@ private:
     int toneId = 0;
     int modelId = 0;
     double slimSize = 0.0;
+    CabRig cab;
     std::vector<uint8_t> bytes;
     PreparedBlockModel prepared;
   };
