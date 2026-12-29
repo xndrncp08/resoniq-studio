@@ -704,8 +704,10 @@ void TONE3000Processor::prepareChain(std::vector<std::unique_ptr<ChainBlock>>& b
     block->outputGainSmoother.reset(chainRate, 0.05f);
     block->mixSmoother.reset(chainRate, 0.05f);
     block->namNormalizationSmoother.reset(chainRate, 0.05f);
-    block->inputGainSmoother.setCurrentAndTargetValue(1.0f);   // updated on first process
-    block->outputGainSmoother.setCurrentAndTargetValue(1.0f);  // updated on first process
+    block->inputGainSmoother.setCurrentAndTargetValue(
+        juce::Decibels::decibelsToGain((block->inputGainNormalized - 0.5f) * 48.0f));
+    block->outputGainSmoother.setCurrentAndTargetValue(
+        juce::Decibels::decibelsToGain((block->outputGainNormalized - 0.5f) * 48.0f));
     block->mixSmoother.setCurrentAndTargetValue(block->mixNormalized);
     block->namNormalizationSmoother.setCurrentAndTargetValue(1.0f);
     block->wetFadeGain.reset(chainRate, kWetFadeSeconds);
@@ -929,6 +931,7 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
 
   // CPU readout: proportion of the callback budget spent in processBlock.
   loadMeasurer.reset(sampleRate, samplesPerBlock);
+  resetPerformanceMetrics();
 
   juce::Logger::writeToLog("[Processor] prepareToPlay: sampleRate=" + juce::String(sampleRate) +
                            ", samplesPerBlock=" + juce::String(samplesPerBlock));
@@ -1087,6 +1090,8 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
   // a callback actually forks (lanes or NAM phases); starting it here
   // unconditionally keeps the multi-core toggle a pure dispatch gate.
   rtWorkerPool.start(sampleRate, samplesPerBlock);
+
+  outputGuard.prepare(sampleRate, /*openAtOnce=*/isNonRealtime());
 
   updateEqCoefficients(false);
 }
@@ -1273,6 +1278,7 @@ void TONE3000Processor::processLane(ChainSide side, juce::AudioBuffer<float>& bu
     if (block->type == ChainBlockType::INSERT) {
       continue;  // Insert block is pass-through, no audio effect
     }
+    const ScopedMicros blockTimer([&](double us) { block->load.pendingMicros += us; });
 
     // Wet-path fade (see ChainBlock.h): power toggles and pending engine
     // swaps glide the block's wet mix to silence instead of splicing the
@@ -1354,6 +1360,7 @@ void TONE3000Processor::processLane(ChainSide side, juce::AudioBuffer<float>& bu
         blockInputPeak = bufferPeak(buffer, numChannels, numSamples);
       }
 
+      block->load.countClips(blockInputPeak, 0.0f);
       const float blockInputDb =
           blockInputPeak > 0.0f ? juce::Decibels::gainToDecibels(blockInputPeak) : -60.0f;
       block->inputMeterDb.store(std::max(-60.0f, blockInputDb));
@@ -1584,6 +1591,11 @@ void TONE3000Processor::processLane(ChainSide side, juce::AudioBuffer<float>& bu
       }
     }
 
+    if (allFinite(buffer.getArrayOfReadPointers(), numChannels, numSamples))
+      block->faultySamples = 0;
+    else
+      silenceFaultyBlock(*block, buffer);
+
     // Fade handshake: tell a waiting requester the wet path is fully
     // silent and its change (swap/removal) can splice in silently. Which
     // gain carried the fade depends on the swap's shape (see ChainBlock.h).
@@ -1601,6 +1613,7 @@ void TONE3000Processor::processLane(ChainSide side, juce::AudioBuffer<float>& bu
     };
     block->outputMeterDbL.store(peakDb(blockOutputPeakL));
     block->outputMeterDbR.store(peakDb(numChannels > 1 ? blockOutputPeakR : blockOutputPeakL));
+    block->load.countClips(0.0f, std::max(blockOutputPeakL, blockOutputPeakR));
 
     // Feed the EQ editor's analyzer with the block's final output, only while
     // that block's EQ view is actually open in the UI. With two voices the
@@ -1626,7 +1639,8 @@ MergeMixerParams TONE3000Processor::mergeMixerParams(bool stereoBus) const {
           .invertRight = cacheChainInvertRight,
           .alignEnabled = cacheAlignEnabled,
           .alignOffset = cacheAlignOffset,
-          .stereoBus = stereoBus};
+          .stereoBus = stereoBus,
+          .monoGain = monoFoldGain()};
 }
 
 int TONE3000Processor::lastNamIndex(const Lane& l) {
@@ -1662,6 +1676,8 @@ void TONE3000Processor::prepareChainDomainBuffers() {
   }
   mergeMixer.prepare(chainSampleRate(), frames);
   mergeMixerSnapPending = true;
+  frequencySplit.prepare(chainSampleRate());
+  frequencySplitSnapPending = true;
   mergeProbeTailScratch.setSize(2, frames, false, false, true);
 }
 
@@ -1724,6 +1740,7 @@ void TONE3000Processor::processChainStage(float** inputs, float** outputs, int n
     for (const ChainSide side : {ChainSide::Head, ChainSide::Left, ChainSide::Tail})
       processLane(side, chainBuffer);
     mergeMixerSnapPending = true;
+    frequencySplitSnapPending = true;
     return;
   }
 
@@ -1737,9 +1754,18 @@ void TONE3000Processor::processChainStage(float** inputs, float** outputs, int n
   // feeds both chains. A branched stereo rig has a mono source
   // (branchNeedsMonoInput), so both input channels carry it and channel 0
   // is it.
-  if (chainBranch.active) {
+  if (chainBranch.active)
     processLane(ChainSide::Head, leftBuf);
-    std::memcpy(outputs[1], outputs[0], sizeof(float) * static_cast<size_t>(numFrames));
+  // The auto-align probe compares the chains, so both get all of its sweep.
+  if (chainBranch.active && chainBranch.split && !rtMergeProbeBypass) {
+    if (frequencySplitSnapPending)
+      frequencySplit.snapTo(chainBranch.crossoverHz);
+    frequencySplitSnapPending = false;
+    frequencySplit.process(outputs[0], outputs[1], numFrames, chainBranch.crossoverHz);
+  } else {
+    frequencySplitSnapPending = true;
+    if (chainBranch.active)
+      std::memcpy(outputs[1], outputs[0], sizeof(float) * static_cast<size_t>(numFrames));
   }
 
   // The two chains are independent and can fork.
@@ -1799,7 +1825,8 @@ ImageGains TONE3000Processor::imageStageGains(BusImage image, bool stereoRig) co
                           applyBalance ? cacheOutputBalance : 0.5f,
                           cacheChainPanLeft, cacheChainPanRight,
                           twoChains && cacheChainSoloLeft, twoChains && cacheChainSoloRight,
-                          twoChains && cacheChainInvertLeft, twoChains && cacheChainInvertRight);
+                          twoChains && cacheChainInvertLeft, twoChains && cacheChainInvertRight,
+                          monoFoldGain());
 }
 
 // ##############################
@@ -1958,6 +1985,8 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
   // Times this whole callback against its real-time budget (the CPU readout).
   juce::AudioProcessLoadMeasurer::ScopedTimer loadTimer(loadMeasurer, buffer.getNumSamples());
   T3K_PROFILE_BLOCK(buffer.getNumSamples(), hostSampleRate);
+  const double budgetMicros = 1.0e6 * buffer.getNumSamples() / hostSampleRate;
+  const ScopedMicros callbackTimer([&](double us) { callbackLoad.add(us, budgetMicros); });
 
   // Mapped MIDI first, so parameter moves (bypass stomps, expression sweeps)
   // land before this block's cached-parameter refresh below.
@@ -1973,6 +2002,13 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     outputMeterLevelR.store(-60.0f);
     return;
   }
+
+  // A device can hand over rubbish; nothing with a memory may hear it.
+  if (!allFinite(buffer.getArrayOfReadPointers(), numChannels, numSamples)) {
+    buffer.clear();
+    outputGuard.reportFault();
+  }
+  rtChainReady = false;
 
   applyLiveControls();
   updateCachedParameters();
@@ -2195,6 +2231,8 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
       processImageStage(channels[0], channels[1], sliceLen, stereoRig);
     }
     advancePreVoices(numSamples);
+    publishBlockLoads(budgetMicros);
+    rtChainReady = !outputGuard.isStarting() || !anyBlockAwaitsModel();
   };
 
   {
@@ -2311,6 +2349,8 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     outputMeterLevelL.store(peakToDb(peakL));
     outputMeterLevelR.store(peakToDb(peakR));
   }
+
+  guardOutput(buffer);
 }
 
 // ##################

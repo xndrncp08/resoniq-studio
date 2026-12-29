@@ -262,6 +262,19 @@ juce::var TONE3000Processor::makeToneSummary(const juce::var& toneVar) {
   return out.get();
 }
 
+bool TONE3000Processor::setMicTone(CabMic& mic, const juce::String& toneJson) {
+  const ParsedTone parsed = parseToneForLoading(toneJson);
+  if (!parsed.valid || parsed.type != ChainBlockType::IR || parsed.modelUrl.isEmpty())
+    return false;
+  mic.toneId = parsed.toneId;
+  mic.modelId = parsed.firstModelId;
+  mic.toneJson = parsed.toneJson;
+  mic.toneSummary = makeToneSummary(parsed.toneVar);
+  mic.url = parsed.modelUrl;
+  mic.fetching = mic.failed = false;
+  return true;
+}
+
 void TONE3000Processor::setToneOnBlock(ChainBlock& block, int toneId, const juce::String& toneJson,
                                        const juce::var& parsedTone) {
   block.toneId = toneId;
@@ -532,6 +545,7 @@ std::string TONE3000Processor::duplicateChainBlock(const std::string& sourceBloc
   setToneOnBlock(*clone, source->toneId, source->toneJson, source->toneVar);
   clone->activeModelId = source->activeModelId;
   clone->modelCache = source->modelCache;
+  clone->cab.irs = source->cab.irs;
   clone->applyDefaultMixOnLoad = false;  // the copied mix is a setting, not a default
 
   landToneBlock(std::move(clone), side, index);
@@ -556,6 +570,7 @@ bool TONE3000Processor::copyChainBlock(const std::string& blockId) {
   // entry; the revision bump only publishes `canPasteBlock` to the UI.
   blockClipboardSettings = serializeBlockSettings(*source);
   blockClipboardModelCache = source->modelCache;
+  blockClipboardCabIrs = source->cab.irs;
 
   bumpChainRevision();
   DBG("Copied block " << blockId << " to the block clipboard");
@@ -593,6 +608,7 @@ std::string TONE3000Processor::pasteChainBlock(const juce::String& side, int ind
                  juce::JSON::parse(toneJson));
   block->activeModelId = blockClipboardSettings.getProperty("activeModelId", 0);
   block->modelCache = blockClipboardModelCache;
+  block->cab.irs = blockClipboardCabIrs;
   block->applyDefaultMixOnLoad = false;  // the copied mix is a setting, not a default
 
   landToneBlock(std::move(block), side, index);
@@ -649,6 +665,7 @@ std::unique_ptr<ChainBlock> TONE3000Processor::detachCommittedTone(ChainBlock& b
   // tone reloads from if the audition is cancelled.
   committed->modelCache = std::move(block.modelCache);
   block.modelCache.clear();
+  committed->cab.irs = block.cab.irs;
   return committed;
 }
 
@@ -732,6 +749,7 @@ bool TONE3000Processor::cancelAudition() {
       setToneOnBlock(*block, own.toneId, own.toneJson, own.toneVar);
       block->activeModelId = own.activeModelId;
       block->modelCache = std::move(own.modelCache);
+      block->cab.adopt(std::move(own.cab));
       block->loadFailed = false;
       block->modelLoading = true;
       queueActiveModelLoad(*block);  // cache-first: the bytes came back with it
@@ -1050,7 +1068,13 @@ void TONE3000Processor::markBlockLoadFailed(const std::string& blockId) {
 bool TONE3000Processor::retryModelLoad(const std::string& blockId) {
   juce::ScopedLock lock(chainMutex);
   ChainBlock* block = findBlockById(blockId);
-  if (block == nullptr || block->type == ChainBlockType::INSERT || !block->loadFailed)
+  if (block == nullptr || block->type == ChainBlockType::INSERT)
+    return false;
+  // A microphone that failed to arrive is retried with it.
+  bool micFailed = false;
+  for (auto& mic : block->cab.mics)
+    micFailed = std::exchange(mic.failed, false) || micFailed;
+  if (!block->loadFailed && !micFailed)
     return false;
 
   block->loadFailed = false;
@@ -1076,6 +1100,7 @@ void TONE3000Processor::loadToneInBackground(const std::string& blockId, int fir
       modelName + (type == ChainBlockType::NAM ? ".nam" : ".wav");
 
   double namSlimSize = 0.0;
+  CabRig cab;
   {
     juce::ScopedLock lock(chainMutex);
     ChainBlock* block = findBlockById(blockId);
@@ -1087,9 +1112,13 @@ void TONE3000Processor::loadToneInBackground(const std::string& blockId, int fir
 
     block->modelCache[firstModelId] = modelData;
     namSlimSize = block->namSlimSize;
+    cab = block->cab;
   }
+  if (type == ChainBlockType::IR)
+    resolveCabIrs(blockId, cab);
 
-  PreparedBlockModel prepared = prepareBlockModelOffThread(type, modelData, filename, namSlimSize);
+  PreparedBlockModel prepared =
+      prepareBlockModelOffThread(type, modelData, filename, namSlimSize, cab);
   const bool applied = prepared.success;
 
   // A swapped tone's previous engine may still be audibly processing; let
@@ -1138,6 +1167,7 @@ void TONE3000Processor::switchModelInBackground(const std::string& blockId, int 
   bool needsFetch = false;
   ChainBlockType blockTypeForPrepare = ChainBlockType::NAM;
   double namSlimSize = 0.0;
+  CabRig cab;
 
   {
     juce::ScopedLock lock(chainMutex);
@@ -1159,6 +1189,7 @@ void TONE3000Processor::switchModelInBackground(const std::string& blockId, int 
     // still processing) while this job builds the new tone's engine.
     blockTypeForPrepare = toneEngineType(block->toneVar, block->type);
     namSlimSize = block->namSlimSize;
+    cab = block->cab;
     auto cacheIt = block->modelCache.find(modelId);
 
     if (cacheIt != block->modelCache.end()) {
@@ -1186,9 +1217,11 @@ void TONE3000Processor::switchModelInBackground(const std::string& blockId, int 
 
   const juce::String filename =
       modelName + (blockTypeForPrepare == ChainBlockType::NAM ? ".nam" : ".wav");
+  if (blockTypeForPrepare == ChainBlockType::IR)
+    resolveCabIrs(blockId, cab);
 
   PreparedBlockModel prepared =
-      prepareBlockModelOffThread(blockTypeForPrepare, modelData, filename, namSlimSize);
+      prepareBlockModelOffThread(blockTypeForPrepare, modelData, filename, namSlimSize, cab);
   const bool applied = prepared.success;
 
   // The outgoing model keeps processing until this moment; fade it out on
@@ -1266,12 +1299,15 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
     juce::var eq;
     bool rtFailed = false;
     juce::String irImage;  // loaded IR blocks only
+    std::optional<CabRig> cab;  // IR blocks only
+    bool cabBuilding = false;
     const FxSpec* fx = nullptr;  // FX blocks only
     FxValues fxValues{};
   };
 
   juce::uint32 revision = 0;
   std::vector<BlockRow> left, right, head, tail;
+  SharedLane branch;
   bool stereo = false, canUndo = false, canRedo = false, branched = false, merged = false,
        mergeMono = false;
   bool canPaste = false, atDefault = false, stereoIr = false;
@@ -1348,6 +1384,9 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
         row.loadFailed = block->loadFailed;
         row.modelLoading = block->modelLoading;
         row.irLong = block->type == ChainBlockType::IR && block->irIsLong;
+        if (block->type == ChainBlockType::IR)
+          row.cab = block->cab;
+        row.cabBuilding = block->loadedCabRevision != block->cab.revision;
         if (block->type == ChainBlockType::IR && block->loaded && block->convolverMono != nullptr) {
           row.irImage = irImageOf(*block, i < lastNamIndex, onChain);
           stereoIr = stereoIr || (block->enabled && row.irImage == "stereo");
@@ -1382,7 +1421,8 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
       }
     };
 
-    branched = chainBranch.active;
+    branch = chainBranch;
+    branched = branch.active;
     merged = chainMerge.active;
     if (branched)
       copyLane(ChainSide::Head, head);
@@ -1462,6 +1502,13 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
       // card shows it and offers the stereo/mono choice where there is one.
       if (row.irImage.isNotEmpty())
         item->setProperty("irImage", row.irImage);
+      // A cabinet's microphones, and whether what sounds is still catching up
+      // with them (see loadCabMic).
+      if (row.cab) {
+        item->setProperty("mics", cabToVar(*row.cab, toneVar, row.loaded, row.modelLoading,
+                                           row.loadFailed));
+        item->setProperty("micsBuilding", row.cabBuilding);
+      }
 
       // A pedal: its kind and its controls, in their own units (FxSpec).
       if (row.fx != nullptr) {
@@ -1576,9 +1623,13 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
   // point, which feed both chains. `merge`: `chainTail` holds the blocks
   // after the merge point; `mono` says the chains are summed to one signal
   // there (a NAM in the tail, or a mono rig) instead of placed on a stereo
-  // bus by the pans. Both are objects so they can grow fields.
-  if (branched)
-    state->setProperty("branch", juce::var(new juce::DynamicObject()));
+  // bus by the pans.
+  if (branched) {
+    juce::DynamicObject::Ptr branchState = new juce::DynamicObject();
+    branchState->setProperty("mode", branch.split ? "split" : "full");
+    branchState->setProperty("crossoverHz", branch.crossoverHz);
+    state->setProperty("branch", juce::var(branchState.get()));
+  }
   if (merged) {
     juce::DynamicObject::Ptr merge = new juce::DynamicObject();
     merge->setProperty("mono", mergeMono);
@@ -1632,6 +1683,7 @@ juce::var TONE3000Processor::getMeterLevels() const {
   root->setProperty("output", channelPair(outputMeterLevelL.load(), outputMeterLevelR.load()));
   // Audio-callback load as a 0..1 proportion (the hint bar shows it as a %).
   root->setProperty("cpu", loadMeasurer.getLoadAsProportion());
+  root->setProperty("runaway", isOutputRunaway());
   // Stereo-image output correlation (-1..1, 1 when the engine is idle) for
   // the mono-compatibility meter: whichever image engine the mode runs
   // (Spread in mono, the Align deck in stereo; on a merged rig Align runs

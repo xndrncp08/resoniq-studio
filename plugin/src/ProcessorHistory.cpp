@@ -26,6 +26,10 @@ juce::ValueTree TONE3000Processor::captureChainSnapshot(bool includeModelData) c
   if (chainBranch.active) {
     snapshot.setProperty("branched", true, nullptr);
     snapshot.setProperty("branchSide", chainSideName(chainBranch.home), nullptr);
+    if (chainBranch.split)
+      snapshot.setProperty("branchMode", "split", nullptr);
+    if (chainBranch.crossoverHz != FrequencySplit::kDefaultHz)
+      snapshot.setProperty("branchCrossover", chainBranch.crossoverHz, nullptr);
   }
   if (chainMerge.active) {
     snapshot.setProperty("merged", true, nullptr);
@@ -176,10 +180,12 @@ void TONE3000Processor::reconcileChainFromTree(const juce::ValueTree& chainState
       stashLocalArtwork({bytes, bytes + jpeg->getSize()});
     }
 
+    const bool micsChanged =
+        type == ChainBlockType::IR && block->loadedCabRevision != block->cab.revision;
     // Engines survive only when the loaded model is still the right one.
     // Everything else (fresh block, model switch, load still in flight)
     // goes through the background loader: cache-first, network fallback.
-    if (modelChanged || !block->loaded) {
+    if (modelChanged || micsChanged || !block->loaded) {
       block->loaded = false;
       block->loadFailed = false;  // fresh load queued below, back to loading UI
       block->modelLoading = true;
@@ -251,6 +257,9 @@ TONE3000Processor::Lane TONE3000Processor::restoreChainSnapshot(const juce::Valu
                                                                 : ChainSide::Left;
   };
   chainBranch = {static_cast<bool>(snapshot.getProperty("branched", false)), homeOf("branchSide")};
+  chainBranch.split = snapshot.getProperty("branchMode").toString() == "split";
+  chainBranch.crossoverHz = FrequencySplit::sanitize(
+      snapshot.getProperty("branchCrossover", FrequencySplit::kDefaultHz));
   chainMerge = {static_cast<bool>(snapshot.getProperty("merged", false)), homeOf("mergeSide")};
   // Before any block loads: the placement sets the voice count they build.
   spreadPre.store(static_cast<bool>(snapshot.getProperty("spreadPre", false)));

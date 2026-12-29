@@ -249,8 +249,13 @@ std::map<std::string, TONE3000Processor::StagedEngine> TONE3000Processor::planSt
       const ChainBlock* kept = liveBlock(blockId);
       if (kept != nullptr && !kept->holdsTone(engine.type, engine.toneId))
         kept = nullptr;
-      if (kept != nullptr && kept->loaded && kept->activeModelId == engine.modelId)
+      if (engine.type == ChainBlockType::IR)
+        engine.cab = cabFromTree(blockState.getChildWithName("Mics"));
+      if (kept != nullptr && kept->loaded && kept->activeModelId == engine.modelId &&
+          kept->loadedCabRevision == kept->cab.revision && kept->cab.sounds(engine.cab.mics))
         continue;
+      if (kept != nullptr)
+        engine.cab.irs.insert(kept->cab.irs.begin(), kept->cab.irs.end());
 
       // Bytes in hand: embedded in the preset, else cached on the kept block.
       for (const auto& cached : blockState.getChildWithName("ModelCache"))
@@ -263,7 +268,7 @@ std::map<std::string, TONE3000Processor::StagedEngine> TONE3000Processor::planSt
         if (auto it = kept->modelCache.find(engine.modelId); it != kept->modelCache.end())
           engine.bytes = it->second;
 
-      if (!engine.bytes.empty())
+      if (!engine.bytes.empty() && engine.cab.complete())
         engines[blockId] = std::move(engine);
     }
   }
@@ -280,8 +285,9 @@ void TONE3000Processor::buildStagedPreset(const std::shared_ptr<StagedPreset>& s
     const juce::String filename = "model " + juce::String(engine.modelId) +
                                   (engine.type == ChainBlockType::NAM ? ".nam" : ".wav");
     engine.prepared =
-        prepareBlockModelOffThread(engine.type, engine.bytes, filename, engine.slimSize);
+        prepareBlockModelOffThread(engine.type, engine.bytes, filename, engine.slimSize, engine.cab);
     std::vector<uint8_t>().swap(engine.bytes);
+    engine.cab = {};
   }
   staged->buildMs =
       static_cast<int>(juce::Time::getMillisecondCounter() - staged->requestedAtMs);
@@ -304,6 +310,7 @@ bool TONE3000Processor::installStagedEngine(ChainBlock& block) {
       block.activeModelId != engine.modelId)
     return false;
 
+  engine.prepared.cabRevision = block.cab.revision;  // built from the tree the block now holds
   // The block's outgoing engines land in `engine.prepared`, and die with the
   // staged preset once chainMutex is released. An engine the restore has
   // outdated is re-queued by the apply itself.

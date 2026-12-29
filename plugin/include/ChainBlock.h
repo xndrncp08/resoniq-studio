@@ -12,9 +12,11 @@
 #include "BlockControls.h"
 #include "BlockEq.h"
 #include "BlockSpectrum.h"
+#include "CabBlend.h"
 #include "ChainOversampler.h"
 #include "FxEngine.h"
 #include "IrTail.h"
+#include "LoadMeter.h"
 #include "NamEngine.h"
 
 // Chain block types
@@ -143,6 +145,65 @@ inline void processConvolverInChunks(juce::dsp::Convolution& convolver,
       tail->addTo(chunk);
   }
 }
+
+// One microphone of a cabinet (IR) block (see ProcessorCabinet.cpp).
+struct CabMic {
+  cab_blend::Mic mic;
+  juce::String name, position;  // the player's own words
+
+  // Its IR, as a tone with one file. Empty on the first microphone, whose IR
+  // is the block's own tone.
+  int toneId{0}, modelId{0};
+  juce::String toneJson, url;
+  juce::var toneSummary;
+
+  bool fetching{false}, failed{false};  // runtime only
+};
+
+using CabIrBytes = std::shared_ptr<const std::vector<uint8_t>>;
+
+// Every microphone of a cabinet block, and the files of all but the first.
+struct CabRig {
+  std::vector<CabMic> mics = std::vector<CabMic>(1);
+  // By CabMic::url. Kept like ChainBlock::modelCache: a removed microphone
+  // comes back from here on undo; saves embed only what `mics` still names.
+  std::map<juce::String, CabIrBytes> irs;
+  int revision{0};  // moves with every change that sounds
+
+  /** Anything but the block's own file as it is. */
+  bool blended() const { return mics.size() > 1 || mics.front().mic != cab_blend::Mic{}; }
+  bool sounds(const std::vector<CabMic>& other) const {
+    return std::equal(mics.begin(), mics.end(), other.begin(), other.end(),
+                      [](const CabMic& a, const CabMic& b) { return a.url == b.url && a.mic == b.mic; });
+  }
+  bool complete() const {
+    return std::all_of(mics.begin() + 1, mics.end(),
+                       [this](const CabMic& m) { return irs.count(m.url) != 0; });
+  }
+  /** Take over the microphones of `other`, and any files it brings. */
+  void adopt(CabRig other) {
+    for (auto& mic : other.mics)
+      for (const auto& old : mics)
+        if (mic.url == old.url) {
+          mic.fetching = old.fetching;
+          mic.failed = old.failed;
+        }
+    if (!sounds(other.mics))
+      ++revision;
+    mics = std::move(other.mics);
+    for (auto& [url, ir] : other.irs)
+      irs[url] = std::move(ir);
+  }
+  /** The files in the order of `mics`, `own` being the block's. */
+  std::vector<std::optional<cab_blend::Ir>> decode(const std::vector<uint8_t>& own) const {
+    std::vector<std::optional<cab_blend::Ir>> out{cab_blend::decode(own)};
+    for (size_t i = 1; i < mics.size(); ++i) {
+      const auto ir = irs.find(mics[i].url);
+      out.push_back(ir != irs.end() ? cab_blend::decode(*ir->second) : std::nullopt);
+    }
+    return out;
+  }
+};
 
 // Chain block data structure
 struct ChainBlock {
@@ -280,6 +341,11 @@ struct ChainBlock {
   // Off: a stereo IR runs its left channel on both sides. Chain state, on by
   // default; inert for mono IRs and NAM blocks.
   bool irStereoEnabled{true};
+  // The microphones, and the CabRig::revision the loaded engine was built at.
+  // Guarded by chainMutex; the audio thread only knows the convolvers.
+  CabRig cab;
+  int loadedCabRevision{0};
+  bool cabRebuildQueued{false};
   // Loaded IR length in base-rate samples (post trim + resample, read off
   // the built engine). Feeds refreshIrTailLength / getTailLengthSeconds so
   // hosts render real reverb tails.
@@ -348,6 +414,13 @@ struct ChainBlock {
   std::atomic<float> outputMeterDbL{-60.0f};
   std::atomic<float> outputMeterDbR{-60.0f};
 
+  // How long this block's output has been non-finite without a break
+  // (audio thread; see silenceFaultyBlock).
+  int faultySamples{0};
+
+  // What this block costs and how often it clips (getPerformanceMetrics).
+  BlockLoad load;
+
   // Per-block 6-band EQ: on the wet signal after the model by default
   // (before Out Gain and the mix), or between the input gain and the model
   // when its pre flag is on. Flat by default, in which case processing is
@@ -365,6 +438,16 @@ struct ChainBlock {
     for (auto* tail : {irTailMono.get(), irTailStereo.get()})
       if (tail != nullptr)
         tail->reset();
+  }
+
+  // Forget everything heard so far. Safe on the audio thread, which is why a
+  // NAM keeps its history: nam::DSP has no realtime-safe reset.
+  void resetHistory() {
+    resetIr();
+    irBaseRateIsland.reset();
+    eq.resetState();
+    if (fxEngine != nullptr)
+      fxEngine->reset();
   }
 
   ChainBlock(const std::string& blockId, ChainBlockType blockType)

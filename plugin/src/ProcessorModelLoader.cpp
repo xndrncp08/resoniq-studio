@@ -28,11 +28,6 @@
 // gear doesn't already say what the IR is; see irIsLongFor.
 namespace {
 
-// Hard cap on loaded IR length. Bounds memory and engine-build time for
-// arbitrary downloads while comfortably covering any published reverb IR
-// (the longest cathedral tails run ~8 s).
-constexpr double kMaxIrSeconds = 10.0;
-
 // The short/long cutoff: cab IRs top out around 0.5 s, reverbs start well
 // above 1 s; nothing meaningful lives at the boundary. IRs always convolve
 // at the base rate (see ChainBlock::irBaseRateIsland), so the sample
@@ -62,42 +57,6 @@ bool irIsLongFor(const juce::String& gear, bool longByLength) {
 // smaller = chunkier tail batches. 8192 (~170 ms) is a conventional
 // reverb head size.
 constexpr int kIrNonUniformHeadSamples = 8192;
-
-// The kernel JUCE convolves for Trim::yes, Normalise::no at the base rate (juce_Convolution.cpp).
-juce::AudioBuffer<float> baseRateKernel(const juce::AudioBuffer<float>& file,
-                                        int numChannels,
-                                        double fileSampleRate) {
-  const int numSamples = file.getNumSamples();
-  const auto loud = [](float sample) {
-    return std::abs(sample) >= juce::Decibels::decibelsToGain(-80.0f);
-  };
-  int lead = numSamples, trail = numSamples;
-  for (int ch = 0; ch < numChannels; ++ch) {
-    const float* x = file.getReadPointer(ch);
-    const auto rend = std::make_reverse_iterator(x);
-    lead = std::min(lead, static_cast<int>(std::find_if(x, x + numSamples, loud) - x));
-    trail = std::min(
-        trail, static_cast<int>(std::find_if(rend - numSamples, rend, loud) - (rend - numSamples)));
-  }
-  juce::AudioBuffer<float> kernel(numChannels, std::max(1, numSamples - lead - trail));
-  kernel.clear();
-  if (lead < numSamples)
-    for (int ch = 0; ch < numChannels; ++ch)
-      kernel.copyFrom(ch, 0, file, ch, lead, kernel.getNumSamples());
-  const double ratio = fileSampleRate / kChainBaseSampleRate;
-  if (!juce::approximatelyEqual(fileSampleRate, kChainBaseSampleRate)) {
-    juce::MemoryAudioSource source(kernel, false);
-    juce::ResamplingAudioSource resampler(&source, false, numChannels);
-    const int resampledSize = juce::roundToInt(juce::jmax(1.0, kernel.getNumSamples() / ratio));
-    resampler.setResamplingRatio(ratio);
-    resampler.prepareToPlay(resampledSize, fileSampleRate);
-    juce::AudioBuffer<float> resampled(numChannels, resampledSize);
-    resampler.getNextAudioBlock({&resampled, 0, resampledSize});
-    kernel = std::move(resampled);
-  }
-  kernel.applyGain(static_cast<float>(ratio));
-  return kernel;
-}
 
 // NAM phase-interleaved oversampling eligibility (see NamEngine.h).
 // Phase interleaving is exact only for architectures whose temporal structure
@@ -398,6 +357,25 @@ std::vector<uint8_t> encodeFolderArtwork(const juce::File& folder) {
   return {data, data + bytes.getDataSize()};
 }
 
+// The tone a set of stashed files makes.
+juce::DynamicObject::Ptr makeLocalTone(const juce::String& title, bool isNam,
+                                       const juce::Array<juce::var>& models) {
+  juce::DynamicObject::Ptr tone = new juce::DynamicObject();
+  tone->setProperty("id", 0);
+  tone->setProperty("local", true);
+  tone->setProperty("title", title);
+  tone->setProperty("format", isNam ? "nam" : "ir");
+  tone->setProperty("models", models);
+
+  // Same catalog `gear` field a TONE3000 tone carries, inferred from the
+  // first file (see stashLocalBytes); the tile draws that gear's glyph
+  // instead of the generic file icon. Absent when nothing could be inferred.
+  const juce::String gear = models.getReference(0)["gear"].toString();
+  if (gear.isNotEmpty())
+    tone->setProperty("gear", gear);
+  return tone;
+}
+
 // Shared user-facing error result for the local-load entry points.
 juce::var localToneError(const juce::String& title, const juce::String& message) {
   juce::Logger::writeToLog("[LocalLoad] " + title + ": " + message);
@@ -407,6 +385,20 @@ juce::var localToneError(const juce::String& title, const juce::String& message)
 }
 
 }  // namespace
+
+juce::String TONE3000Processor::localIrTone(const juce::File& file, juce::String& error) {
+  if (!file.hasFileExtension("wav"))
+    error = "Only .wav files are impulse responses";
+  else if (file.getSize() > kMaxLocalFileBytes)
+    error = "File is too large";
+  if (error.isNotEmpty())
+    return {};
+  const juce::var model = stashLocalFileFromDisk(file, error);
+  if (!model.isObject())
+    return {};
+  return juce::JSON::toString(
+      juce::var(makeLocalTone(file.getFileNameWithoutExtension(), false, {model}).get()));
+}
 
 float TONE3000Processor::computeIrNormalizationGain(const juce::File& irFile,
                                                     size_t maxIrFileSamples) {
@@ -424,46 +416,7 @@ float TONE3000Processor::computeIrNormalizationGain(const juce::File& irFile,
                                static_cast<int>(totalSamples));
   reader->read(&tmp, 0, static_cast<int>(totalSamples), 0, true, true);
 
-  double sumSquares = 0.0;
-  juce::int64 count = 0;
-  for (int ch = 0; ch < tmp.getNumChannels(); ++ch) {
-    const float* data = tmp.getReadPointer(ch);
-    for (int i = 0; i < tmp.getNumSamples(); ++i) {
-      const float sample = data[i];
-      sumSquares += static_cast<double>(sample) * static_cast<double>(sample);
-      ++count;
-    }
-  }
-
-  if (count <= 0) {
-    return 1.0f;
-  }
-
-  // The convolver resamples the IR to the base rate (IR convolution always
-  // runs there, see ChainBlock::irBaseRateIsland) and, with Normalise::no,
-  // scales it by fileRate/baseRate to preserve the filter's magnitude
-  // response; the net effect on kernel *energy* is one factor of
-  // fileRate/baseRate. Fold that in so the gain matches what the engine
-  // actually convolves regardless of the file's sample rate (a no-op for
-  // 48 kHz files).
-  const double rateScale =
-      reader->sampleRate > 0.0 ? reader->sampleRate / kChainBaseSampleRate : 1.0;
-  const double l2norm = std::sqrt(sumSquares * rateScale);
-  if (!std::isfinite(l2norm) || l2norm <= 0.0) {
-    return 1.0f;
-  }
-
-  // Attenuation-only unit-energy normalization: the wet path leaves the
-  // block at roughly the dry level for cabs and reverbs alike. The 1.0
-  // ceiling never boosts a quiet IR; the floor is a safety net against
-  // absurdly hot files: -48 dB rather than -24 because a dense
-  // multi-second reverb IR peaked at 0 dBFS legitimately carries 25-35 dB
-  // more energy than a cab hit.
-  const double linear = 1.0 / l2norm;
-  const double linearClamped =
-      juce::jlimit(juce::Decibels::decibelsToGain(-48.0), 1.0, linear);
-
-  return static_cast<float>(linearClamped);
+  return cab_blend::unitEnergyGain(tmp, reader->sampleRate);
 }
 
 juce::var TONE3000Processor::loadLocalTone(const juce::String& title, const juce::var& files,
@@ -629,12 +582,7 @@ juce::var TONE3000Processor::finishLocalToneLoad(const juce::String& title,
   // the majority extension); the first stash URL names it.
   const bool isNam = models.getReference(0)["model_url"].toString().endsWithIgnoreCase(".nam");
 
-  juce::DynamicObject::Ptr tone = new juce::DynamicObject();
-  tone->setProperty("id", 0);
-  tone->setProperty("local", true);
-  tone->setProperty("title", title);
-  tone->setProperty("format", isNam ? "nam" : "ir");
-  tone->setProperty("models", models);
+  const juce::DynamicObject::Ptr tone = makeLocalTone(title, isNam, models);
 
   // A folder's cover image, as the URL of its stash copy (see
   // stashLocalArtwork). Kept apart from `images`, which is catalog artwork.
@@ -643,13 +591,6 @@ juce::var TONE3000Processor::finishLocalToneLoad(const juce::String& title,
     if (artwork.isNotEmpty())
       tone->setProperty("local_image", artwork);
   }
-
-  // Same catalog `gear` field a TONE3000 tone carries, inferred from the
-  // first file (see stashLocalBytes); the tile draws that gear's glyph
-  // instead of the generic file icon. Absent when nothing could be inferred.
-  const juce::String gear = models.getReference(0)["gear"].toString();
-  if (gear.isNotEmpty())
-    tone->setProperty("gear", gear);
 
   const juce::String toneJson = juce::JSON::toString(juce::var(tone.get()));
 
@@ -998,8 +939,10 @@ TONE3000Processor::PreparedBlockModel TONE3000Processor::prepareBlockModelOffThr
     ChainBlockType type,
     const std::vector<uint8_t>& modelData,
     const juce::String& filename,
-    double namSlimSize) {
+    double namSlimSize,
+    const CabRig& cab) {
   PreparedBlockModel out;
+  out.cabRevision = cab.revision;
 
   if (modelData.empty()) {
     DBG("Cannot prepare empty model data");
@@ -1120,7 +1063,7 @@ TONE3000Processor::PreparedBlockModel TONE3000Processor::prepareBlockModelOffThr
       // resamples to the base rate).
       const double fileSampleRate =
           reader->sampleRate > 0.0 ? reader->sampleRate : kChainBaseSampleRate;
-      const auto maxIrFileSamples = static_cast<size_t>(kMaxIrSeconds * fileSampleRate);
+      const auto maxIrFileSamples = static_cast<size_t>(cab_blend::kMaxIrSeconds * fileSampleRate);
       const juce::int64 fileSamplesToLoad = std::min<juce::int64>(
           reader->lengthInSamples, static_cast<juce::int64>(maxIrFileSamples));
       // Upper bound on the engine's kernel length at the base rate; the
@@ -1129,14 +1072,34 @@ TONE3000Processor::PreparedBlockModel TONE3000Processor::prepareBlockModelOffThr
       // as short for the level logic.
       const int irLengthUpperBound = static_cast<int>(std::llround(
           static_cast<double>(fileSamplesToLoad) * kChainBaseSampleRate / fileSampleRate));
-      const int irNumChannels = juce::jlimit(1, 2, static_cast<int>(reader->numChannels));
+
+      // Microphones in use: their blend is the kernel, ready to convolve.
+      std::optional<cab_blend::Kernels> blend;
+      int ownLength = 0;
+      if (cab.blended()) {
+        const auto irs = cab.decode(modelData);
+        if (!irs.front()) {
+          juce::Logger::writeToLog("[ModelLoader] Failed to read IR file: " + filename);
+          return out;
+        }
+        std::vector<cab_blend::Mic> mics;
+        for (const auto& mic : cab.mics)
+          mics.push_back(mic.mic);
+        blend = cab_blend::blend(mics, irs);
+        const auto& own = irs.front()->samples;
+        ownLength = cab_blend::baseRateKernel(own, own.getNumChannels(), fileSampleRate)
+                        .getNumSamples();
+      }
+      const int irNumChannels = blend ? (blend->stereo.getNumSamples() > 0 ? 2 : 1)
+                                      : juce::jlimit(1, 2, static_cast<int>(reader->numChannels));
 
       // Engine by the short/long cutoff. The engine must be constructed
       // before the trimmed size is known, so this one decision uses the
       // pre-trim upper bound; a silence-padded cab merely lands on the
       // non-uniform engine, a CPU choice, not an audible one. All audible
       // logic (output pad, default mix) uses the trimmed length below.
-      const bool engineLongIr = irLengthUpperBound > kShortIrMaxBaseSamples;
+      const bool engineLongIr =
+          (blend ? blend->mono.getNumSamples() : irLengthUpperBound) > kShortIrMaxBaseSamples;
       // IR convolution always runs at the base rate: when the chain is
       // oversampled, the block's island (ChainBlock::irBaseRateIsland) hands
       // the convolver base-rate frames, and the RT path never passes more
@@ -1176,20 +1139,23 @@ TONE3000Processor::PreparedBlockModel TONE3000Processor::prepareBlockModelOffThr
       };
 
       using Conv = juce::dsp::Convolution;
-      juce::AudioBuffer<float> fileIr(irNumChannels, engineLongIr ? int(fileSamplesToLoad) : 0);
+      juce::AudioBuffer<float> fileIr(irNumChannels,
+                                      engineLongIr && !blend ? int(fileSamplesToLoad) : 0);
       reader->read(fileIr.getArrayOfWritePointers(), irNumChannels, 0, fileIr.getNumSamples());
       auto buildConvolver = [&](Conv::Stereo stereo, std::unique_ptr<Conv>& head,
                                 std::unique_ptr<IrTail>& tail) {
         head = std::make_unique<Conv>();
         int kernelSamples = 0;
-        if (!engineLongIr) {
+        if (!engineLongIr && !blend) {
           head->loadImpulseResponse(tempFile, stereo, Conv::Trim::yes, maxIrFileSamples,
                                     Conv::Normalise::no);
         } else {
-          auto kernel = baseRateKernel(fileIr, stereo == Conv::Stereo::yes ? irNumChannels : 1,
-                                       fileSampleRate);
+          const bool wantsStereo = stereo == Conv::Stereo::yes;
+          auto kernel = blend ? std::move(wantsStereo ? blend->stereo : blend->mono)
+                              : cab_blend::baseRateKernel(fileIr, wantsStereo ? irNumChannels : 1,
+                                                          fileSampleRate);
           kernelSamples = kernel.getNumSamples();
-          const int split = std::min(kernelSamples, kIrTailSplit);
+          const int split = engineLongIr ? std::min(kernelSamples, kIrTailSplit) : kernelSamples;
           if (kernelSamples > split) {
             juce::AudioBuffer<float> tailIr(kernel.getNumChannels(), kernelSamples - split);
             for (int ch = 0; ch < kernel.getNumChannels(); ++ch)
@@ -1208,7 +1174,7 @@ TONE3000Processor::PreparedBlockModel TONE3000Processor::prepareBlockModelOffThr
         }
         head->prepare(spec);
         elapseConvolverInstallFade(*head, spec);
-        return engineLongIr ? kernelSamples : head->getCurrentIRSize();
+        return kernelSamples > 0 ? kernelSamples : head->getCurrentIRSize();
       };
 
       // Mono fallback convolver: IR channel 0 applied to every audio channel.
@@ -1228,8 +1194,11 @@ TONE3000Processor::PreparedBlockModel TONE3000Processor::prepareBlockModelOffThr
 
       out.irNumChannels = irNumChannels;
       out.irLengthBaseSamples = irLengthBaseSamples;
-      out.irIsLongByLength = irLengthBaseSamples > kShortIrMaxBaseSamples;
-      out.irNormalizationGainLinear = computeIrNormalizationGain(tempFile, maxIrFileSamples);
+      // A blend is a cab or a reverb by the block's own file: another
+      // microphone, or the ring of a low cut, must not change its level.
+      out.irIsLongByLength = (blend ? ownLength : irLengthBaseSamples) > kShortIrMaxBaseSamples;
+      out.irNormalizationGainLinear =
+          blend ? 1.0f : computeIrNormalizationGain(tempFile, maxIrFileSamples);
 
       juce::Logger::writeToLog(
           "[ModelLoader] IR prepared: " + juce::String(irNumChannels) + " ch, " +
@@ -1516,6 +1485,8 @@ void TONE3000Processor::applyPreparedModelToChainBlock(ChainBlock& block, ChainB
     block.irNumChannels = 1;
     block.irLengthBaseSamples = 0;
     block.irIsLong = false;
+    block.cab.adopt({});
+    block.loadedCabRevision = block.cab.revision;
 
     // Re-assert the block's A2 size in case it changed while this engine
     // was downloading/preparing (a no-op retier when it didn't).
@@ -1527,6 +1498,12 @@ void TONE3000Processor::applyPreparedModelToChainBlock(ChainBlock& block, ChainB
     block.loadFailed = false;
 
   } else if (newType == ChainBlockType::IR && prepared.convolverMono != nullptr) {
+    // Two rebuilds of a dragged microphone can overtake each other.
+    if (block.loaded && prepared.cabRevision < block.loadedCabRevision)
+      return;
+    block.loadedCabRevision = prepared.cabRevision;
+    if (prepared.cabRevision != block.cab.revision)
+      queueCabRebuild(block);
     block.type = newType;
     std::swap(block.namEngine, prepared.namEngine);            // null in, any old NAM out
     std::swap(block.convolverMono, prepared.convolverMono);

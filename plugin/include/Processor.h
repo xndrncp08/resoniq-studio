@@ -6,6 +6,7 @@
 #include <array>
 #include <atomic>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -17,6 +18,7 @@
 #include "NAM/lstm.h"
 #include "NAM/util.h"
 #include "NAM/wavenet/model.h"
+#include "AppData.h"
 #include "ChainBlock.h"
 #include "ChainDomain.h"
 #include "ChainHistory.h"
@@ -26,7 +28,9 @@
 #include "Macros.h"
 #include "MidiMapper.h"
 #include "NoiseGate.h"
+#include "OutputGuard.h"
 #include "PitchShift.h"
+#include "FrequencySplit.h"
 #include "ImageGains.h"
 #include "Spread.h"
 #include "MergeMixer.h"
@@ -285,6 +289,29 @@ public:
   // deferredRevisionBump) so drag-rate calls never force full chain resyncs.
   bool setBlockParam(const std::string& blockId, const juce::String& param, double value);
 
+  // The microphones of a cabinet (IR) block: up to cab_blend::kMaxMics, blended
+  // into one kernel (CabBlend.h). Slot 0 is the block's own tone; a block
+  // starts with only that one, and sounds as it always did until something
+  // here is changed. They are the `mics` array of the block's chain-state row.
+  //
+  // Put an IR on a slot: a tone in the shape loadTone takes, or a .wav file.
+  // Slot -1 adds one; a slot in use keeps its settings (slot 0 is swapTone).
+  // Returns { slot } or { error }.
+  juce::var loadCabMic(const std::string& blockId, int slot, const juce::String& toneJson);
+  juce::var loadCabMicFile(const std::string& blockId, int slot, const juce::File& irFile);
+  // Taking slot 0 away makes the next microphone the block's own tone. The
+  // last one stays: remove the block instead.
+  bool removeCabMic(const std::string& blockId, int slot);
+  // `param`: "level" (dB, -60..12), "pan" (0..1), "delay" (ms, 0..50),
+  // "lowCut" (Hz, 20..2000, 0 = off), "highCut" (Hz, 500..20000, 0 = off),
+  // "invert", "on", "solo", and the free texts "name" and "position".
+  bool setCabMicParam(const std::string& blockId, int slot, const juce::String& param,
+                      const juce::var& value);
+  // Every microphone's IR for analysis: 48 kHz, one or two channels, before
+  // its settings, on a shared time line (sample 0 is the same moment in all of
+  // them). Empty where a file is not here yet. Reads files; not for a repaint.
+  std::vector<juce::AudioBuffer<float>> getCabMicIrs(const std::string& blockId) const;
+
   // Scenes: kNumScenes settings of one rig, switched instantly (see
   // ProcessorScenes.cpp).
   static constexpr int kNumScenes = 4;
@@ -448,6 +475,30 @@ public:
   // -60 floor. Designed to be polled once per UI frame.
   juce::var getMeterLevels() const;
 
+  /** Live performance figures, always on (ProcessorMetrics.cpp). Percentages
+      are of the callback's own duration; peaks and counts run since the last
+      reset. A block that forks onto worker threads, or runs beside another
+      chain, is timed by the wall clock, so blocks can add up to more than
+      the callback.
+      { sampleRate, bufferSize, budgetUs,
+        callback: { smoothedUs, peakUs, smoothedPercent, peakPercent,
+                    callbacks, overBudget },
+        latency:  { samples, ms, resamplerSamples, pitchShiftSamples },
+        output:   { runaway, runawayEvents, nonFiniteEvents },
+        blocks:   [{ blockId, lane, smoothedUs, peakUs, smoothedPercent,
+                     peakPercent, inputClips, outputClips, faults }] }
+      Clip counts are chain passes that went over full scale. The latency is
+      the engine's own: the device's buffers are not in it. */
+  juce::var getPerformanceMetrics() const;
+  void resetPerformanceMetrics();
+
+  /** The output is held silent because its level ran away (OutputGuard.h).
+      Also the `runaway` field of getMeterLevels, so the meter poll sees it. */
+  bool isOutputRunaway() const { return outputGuard.isRunaway(); }
+  /** Clears that: the effects and cabinets forget what they were ringing
+      with, then the output ramps back in. */
+  void clearOutputRunaway();
+
   // Per-block EQ (wet-only post-model by default, pre-model when its pre flag is on).
   // setBlockEqBand takes { type, freqHz, gainDb, q } for one band, the undo
   // stack's mutation granularity. Band drags defer their revision bump like
@@ -497,6 +548,15 @@ public:
   bool clearChainBranch();
   bool setChainMerge(const juce::String& side, const std::string& afterBlockId);
   bool clearChainMerge();
+
+  // What the branch sends each chain. "full": both hear the whole signal.
+  // "split": the Left chain hears what is below the crossover, the Right
+  // chain what is above it (FrequencySplit.h). A branch starts out "full" at
+  // 500 Hz. The mode rides the chain-edit fade; the crossover (60 Hz to
+  // 6 kHz) glides, and a drag is one undo step. Both are rejected without a
+  // branch, the mode also in mono mode.
+  bool setBranchMode(const juce::String& mode);
+  bool setBranchCrossover(double hz);
 
   // How a stereo source feeds the chain(s). Interfaces usually expose stereo
   // pairs (line 1+2) even when only one jack is plugged in, and a DAW's
@@ -604,6 +664,22 @@ public:
   // earlier). The custom order is user-facing truth: prev/next stepping and
   // MIDI program-change numbers follow it (see loadPresetAtIndex).
   bool movePreset(const juce::String& presetId, int delta);
+  // Effect groups (ProcessorGroups.cpp): a run of neighbouring blocks of one
+  // chain, saved under a name with everything in it, model files included.
+  // getGroups and saveGroup speak { id, name }. saveGroup takes the two ends
+  // of the run in either order, leaves empty slots out and replaces a group
+  // that already has the name; void when there is nothing to save or no way
+  // to write it. insertGroup lands the blocks at `index` the way
+  // pasteChainBlock lands one, as a single undo step.
+  juce::var getGroups() const;
+  juce::var saveGroup(const juce::String& name, const std::string& firstBlockId,
+                      const std::string& lastBlockId);
+  bool insertGroup(const juce::String& groupId, const juce::String& side, int index);
+  bool renameGroup(const juce::String& groupId, const juce::String& newName) {
+    return groupStore.rename(groupId, newName);
+  }
+  bool deleteGroup(const juce::String& groupId) { return groupStore.remove(groupId); }
+
   // Back to the factory-default state: empty mono chain, every preset-managed
   // faceplate parameter at its default, no active preset. One undoable step,
   // mute-spliced like a preset load. Returns false (leaving the audio
@@ -621,6 +697,7 @@ public:
   // Message thread only, before any preset call.
   void setPresetStoreForTesting(const juce::File& baseDir) {
     presetManager = PresetManager(baseDir);
+    groupStore = PresetManager(baseDir.getChildFile("Groups"));
     hostProgramInfoCache.clear();
   }
 
@@ -761,14 +838,36 @@ private:
     // can override this; see irIsLongFor in ProcessorModelLoader.cpp.
     bool irIsLongByLength = false;
     float irNormalizationGainLinear = 1.0f;
+    int cabRevision = 0;  // CabRig::revision the kernel was built at
   };
 
   /** CPU/file heavy; call without holding `chainMutex`. NAM engines come out
       at the given slimmable size (the callers read it off the block, so the
       tier selection and prewarm run out here instead of under the apply
-      lock). */
+      lock); IRs with the microphones of `cab` blended in. */
   PreparedBlockModel prepareBlockModelOffThread(ChainBlockType type, const std::vector<uint8_t>& modelData,
-                                                const juce::String& filename, double namSlimSize);
+                                                const juce::String& filename, double namSlimSize,
+                                                const CabRig& cab = {});
+
+  // Cabinet microphones (ProcessorCabinet.cpp). Point `mic` at a tone; false
+  // unless it is an IR.
+  static bool setMicTone(CabMic& mic, const juce::String& toneJson);
+  // A .wav file as the JSON of a local tone, its bytes stashed; `error` set
+  // when it can't be.
+  static juce::String localIrTone(const juce::File& file, juce::String& error);
+  // A change that sounds: rebuild the kernel shortly. Caller holds chainMutex.
+  void cabChanged(ChainBlock& block);
+  void queueCabRebuild(ChainBlock& block);
+  // Loader thread, chainMutex not held: read in the files `cab` still lacks.
+  // The ones on the network follow in jobs of their own.
+  void resolveCabIrs(const std::string& blockId, CabRig& cab);
+  CabIrBytes storeCabIr(const std::string& blockId, const juce::String& url,
+                        std::vector<uint8_t> bytes);
+  static juce::ValueTree cabToTree(const CabRig& cab);
+  static void embedCabIrs(const CabRig& cab, juce::ValueTree tree);
+  static CabRig cabFromTree(const juce::ValueTree& tree);
+  static juce::var cabToVar(const CabRig& cab, const juce::var& ownTone, bool ownLoaded,
+                            bool ownLoading, bool ownFailed);
   /** Short path under `chainMutex` only: swaps the new engines onto `block`
       and stamps `newType` (a tone swap may change the block's type; the old
       engine kept processing under the old type until this moment). The
@@ -1127,7 +1226,8 @@ private:
   // waste.
   static juce::var makeToneSummary(const juce::var& toneVar);
   void serializeChainToTree(const std::vector<std::unique_ptr<ChainBlock>>& blocks,
-                            juce::ValueTree& chainState, bool includeModelData) const;
+                            juce::ValueTree& chainState, bool includeModelData, int first = 0,
+                            int last = std::numeric_limits<int>::max()) const;
 
   // The audition in progress, if any (see beginAudition). `committed` is
   // what the chain holds at the auditioning block's position as far as
@@ -1197,6 +1297,7 @@ private:
   // part of the DAW session state).
   juce::ValueTree blockClipboardSettings;
   std::map<int, std::vector<uint8_t>> blockClipboardModelCache;
+  std::map<juce::String, CabIrBytes> blockClipboardCabIrs;
 
   // MIDI performance handlers (wired to midiMapper in the constructor,
   // both invoked on the message thread).
@@ -1230,6 +1331,8 @@ private:
   bool isChainAtDefault() const;
 
   PresetManager presetManager;
+  // Effect groups: files like presets, holding a run of blocks.
+  PresetManager groupStore{t3k::appdata::root().getChildFile("Groups")};
   // Shown in the preset pill; guarded by chainMutex (written on the message
   // thread, read by getChainState).
   juce::String activePresetId;
@@ -1298,6 +1401,9 @@ private:
   struct SharedLane {
     bool active{false};
     ChainSide home{ChainSide::Left};
+    // The branch only: a frequency split instead of a copy to both chains.
+    bool split{false};
+    float crossoverHz{FrequencySplit::kDefaultHz};
   };
   SharedLane chainBranch;  // lane(Head)
   SharedLane chainMerge;   // lane(Tail)
@@ -1344,6 +1450,11 @@ private:
   MergeMixer mergeMixer;
   bool mergeMixerSnapPending{true};
   MergeMixerParams mergeMixerParams(bool stereoBus) const;
+  // The branch's crossover, at the chain rate, snapped and mixed on the same
+  // terms as the merge mixer above.
+  FrequencySplit frequencySplit;
+  bool frequencySplitSnapPending{true};
+  float monoFoldGain() const { return chainBranch.active && chainBranch.split ? 1.0f : 0.5f; }
   // Size everything that lives in the chain domain for its current rate and
   // block size. Caller holds chainMutex.
   void prepareChainDomainBuffers();
@@ -1401,6 +1512,7 @@ private:
     int toneId = 0;
     int modelId = 0;
     double slimSize = 0.0;
+    CabRig cab;
     std::vector<uint8_t> bytes;
     PreparedBlockModel prepared;
   };
@@ -1802,6 +1914,25 @@ private:
   // Audio-callback load (timed around processBlock); ships to the UI as the
   // `cpu` field of getMeterLevels for the hint-bar readout.
   juce::AudioProcessLoadMeasurer loadMeasurer;
+  // The same callback for getPerformanceMetrics: absolute time, peak and
+  // overruns. Per-block figures live on each block (ChainBlock::load).
+  CallbackLoad callbackLoad;
+  void publishBlockLoads(double budgetMicros) noexcept;
+
+  // Output safety (ProcessorMetrics.cpp). `rtChainReady`: the chain stage ran
+  // this callback and no block is waiting for its first model.
+  OutputGuard outputGuard;
+  bool rtChainReady = false;
+  void silenceFaultyBlock(ChainBlock& block, juce::AudioBuffer<float>& buffer);
+  void guardOutput(juce::AudioBuffer<float>& buffer);
+  // Some block has yet to play its first model. Caller holds chainMutex.
+  bool anyBlockAwaitsModel() const {
+    for (const auto& l : lanes)
+      for (const auto& block : l)
+        if (block->modelLoading && !block->loaded)
+          return true;
+    return false;
+  }
 
   // Meter level tracking, per channel (mono sources report L == R).
   mutable std::atomic<float> inputMeterLevelL{-60.0f};

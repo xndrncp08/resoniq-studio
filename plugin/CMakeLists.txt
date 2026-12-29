@@ -398,10 +398,15 @@ target_sources(${PROJECT_NAME}
         src/Processor.cpp
         include/MidiMapper.h
         src/MidiMapper.cpp
+        src/CabBlend.cpp
+        src/ProcessorCabinet.cpp
         src/ProcessorChain.cpp
+        src/ProcessorGroups.cpp
         src/ProcessorHistory.cpp
+        src/ProcessorMetrics.cpp
         src/ProcessorPresets.cpp
         src/ProcessorScenes.cpp
+        src/ProcessorSplit.cpp
         src/BlockControls.cpp
         src/ProcessorMacros.cpp
         src/ProcessorGenetics.cpp

@@ -21,6 +21,7 @@ add_test(NAME EqPinchTests COMMAND EqPinchTests)
 juce_add_console_app(DspTests PRODUCT_NAME "DspTests")
 
 target_sources(DspTests PRIVATE
+    src/cabinet_tests.cpp
     src/chain_snapshot_migration_tests.cpp
     src/audition_tests.cpp
     src/auto_offset_tests.cpp
@@ -33,11 +34,13 @@ target_sources(DspTests PRIVATE
     src/eq_chain_rate_tests.cpp
     src/eq_post_routing_tests.cpp
     src/factory_preset_tests.cpp
+    src/frequency_split_tests.cpp
     src/fx_chain_tests.cpp
     src/fx_engine_tests.cpp
     src/genetics_tests.cpp
     src/gapless_preset_tests.cpp
     src/gate_tests.cpp
+    src/group_tests.cpp
     src/host_program_tests.cpp
     src/ir_block_size_tests.cpp
     src/ir_classification_tests.cpp
@@ -55,11 +58,14 @@ target_sources(DspTests PRIVATE
     src/nam_normalize_tests.cpp
     src/nam_a2_engine_tests.cpp
     src/outgain_tests.cpp
+    src/output_guard_tests.cpp
+    src/performance_tests.cpp
     src/padless_wav_tests.cpp
     src/pitch_shift_tests.cpp
     src/preset_tests.cpp
     src/preset_backup_tests.cpp
     src/processor_tests.cpp
+    src/realtime_tests.cpp
     src/scene_tests.cpp
     src/spread_pre_tests.cpp
     src/spread_tests.cpp
@@ -85,11 +91,16 @@ target_sources(DspTests PRIVATE
     ../plugin/src/PresetBackup.cpp
     ../plugin/src/PresetManager.cpp
     ../plugin/src/Processor.cpp
+    ../plugin/src/CabBlend.cpp
+    ../plugin/src/ProcessorCabinet.cpp
     ../plugin/src/ProcessorChain.cpp
+    ../plugin/src/ProcessorGroups.cpp
     ../plugin/src/ProcessorHistory.cpp
+    ../plugin/src/ProcessorMetrics.cpp
     ../plugin/src/ProcessorModelLoader.cpp
     ../plugin/src/ProcessorPresets.cpp
     ../plugin/src/ProcessorScenes.cpp
+    ../plugin/src/ProcessorSplit.cpp
     ../plugin/src/BlockControls.cpp
     ../plugin/src/ProcessorMacros.cpp
     ../plugin/src/ProcessorGenetics.cpp
@@ -171,3 +182,6 @@ include(GoogleTest)
 # the whole binary while the rest of the build competes for the cores; that
 # takes about as long as CMake's default 5 s allowance.
 gtest_discover_tests(DspTests DISCOVERY_TIMEOUT 60)
+
+# Callback-time benchmark, built on request only.
+add_subdirectory(bench)
