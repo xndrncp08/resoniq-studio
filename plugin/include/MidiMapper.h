@@ -18,7 +18,7 @@
  * in hosts (the DAW hands us the buffer). The map serializes with plugin
  * state (getStateInformation), so it travels with DAW sessions.
  *
- * Targets come in six kinds:
+ * Targets come in eight kinds:
  *   - APVTS parameters ("gateThreshold").
  *   - Positional block powers ("block1Power" = the first tone block in the
  *     Left lane, "rightBlock1Power" = the first in the Right lane; stereo
@@ -31,6 +31,8 @@
  *     triggers that walk the preset list, for footswitches programmed with
  *     CC / note buttons instead of program changes.
  *   - Scenes ("scene1" to "scene4"): select that scene of the preset.
+ *   - Scene steps ("scenePrevious" / "sceneNext"): walk them, round the ends.
+ *   - Tap tempo ("tapTempo"): each press is a beat, timed as it arrives.
  *   - Tuner ("tuner"): opens / closes the tuner screen. The screen is the
  *     editor's, so this does nothing while the editor is closed.
  *
@@ -129,6 +131,11 @@ public:
   std::function<void(bool on)> onStereoSet;
   /** A mapped scene control fired; the last one wins. */
   std::function<void(int index)> onSceneSelect;
+  /** Mapped scene prev/next controls fired; net steps, like presets. */
+  std::function<void(int delta)> onSceneStep;
+  /** A mapped tap-tempo control was pressed, at this
+      Time::getMillisecondCounterHiRes(). */
+  std::function<void(double atMs)> onTap;
   /** Mapped preset prev/next controls fired; delta is the net step count
       (+1 per next press, -1 per previous, coalesced like the toggles). */
   std::function<void(int delta)> onPresetStep;
@@ -139,7 +146,8 @@ public:
 private:
   enum class Source : int { cc = 0, note = 1 };
   enum class Mode : int { absolute = 0, toggle = 1, momentary = 2 };
-  enum class Kind : int { parameter = 0, blockPower = 1, stereoMode = 2, presetStep = 3, tuner = 4, scene = 5 };
+  enum class Kind : int { parameter = 0, blockPower = 1, stereoMode = 2, presetStep = 3, tuner = 4, scene = 5,
+                            sceneStep = 6, tapTempo = 7 };
 
   /** Virtual target id for the chain's stereo on/off (chain state, not an
       APVTS parameter; the UI catalog uses the same id). */
@@ -148,6 +156,9 @@ private:
       ids). Triggers, not toggles: each press walks the preset list. */
   static constexpr const char* kPresetPrevTarget = "presetPrevious";
   static constexpr const char* kPresetNextTarget = "presetNext";
+  static constexpr const char* kScenePrevTarget = "scenePrevious";
+  static constexpr const char* kSceneNextTarget = "sceneNext";
+  static constexpr const char* kTapTarget = "tapTempo";
   /** Virtual target id for the tuner screen (the UI catalog uses the same id). */
   static constexpr const char* kTunerTarget = "tuner";
 
@@ -157,7 +168,7 @@ private:
     juce::RangedAudioParameter* param = nullptr;  // Kind::parameter only
     int blockIndex = -1;                          // Kind::blockPower only
     bool rightBlock = false;                      // Kind::blockPower only: Right lane
-    int presetDelta = 0;                          // Kind::presetStep only: +1 / -1
+    int stepDelta = 0;                            // Kind::presetStep / sceneStep: +1 / -1
     int sceneIndex = -1;                          // Kind::scene only
     Source source = Source::cc;
     int number = 0;       // CC number or note number
@@ -170,7 +181,10 @@ private:
     // for this mapping (14-bit if it is), -1 before the first event.
     int lastCcValue = -1;
 
-    bool isTrigger() const { return kind == Kind::presetStep || kind == Kind::scene; }
+    bool isTrigger() const {
+      return kind == Kind::presetStep || kind == Kind::scene || kind == Kind::sceneStep ||
+             kind == Kind::tapTempo;
+    }
     // Where a control at `position` (0..1) puts the target.
     float shaped(float position) const {
       return curveValue(curve, invert ? 1.0f - position : position, min, max);
@@ -205,6 +219,8 @@ private:
     return blockPowerTargetFor(targetId).index >= 0 || targetId == kStereoTarget ||
            sceneTargetFor(targetId) >= 0 ||
            targetId == kPresetPrevTarget || targetId == kPresetNextTarget ||
+           targetId == kScenePrevTarget || targetId == kSceneNextTarget ||
+           targetId == kTapTarget ||
            targetId == kTunerTarget || parameters.getParameter(targetId) != nullptr;
   }
 
@@ -248,6 +264,8 @@ private:
   std::atomic<int> pendingTunerToggles{0};   // flip count; parity applies
   std::atomic<int> pendingPresetSteps{0};    // signed sum of ±1 steps
   std::atomic<int> pendingScene{-1};         // last one wins
+  std::atomic<int> pendingSceneSteps{0};     // signed sum of ±1 steps
+  std::atomic<double> pendingTap{0.0};       // its time in ms; 0 = none
   std::atomic<bool> mapDirty{false};                 // gate for onChanged
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MidiMapper)

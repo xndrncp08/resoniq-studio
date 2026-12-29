@@ -150,8 +150,7 @@ void MidiMapper::applyEvent(Mapping& mapping, const juce::MidiMessage& msg) {
       case Kind::stereoMode: pendingStereoSet.store(on ? 1 : 0); break;
       // The screen is only ever toggled: once on the way down, once back.
       case Kind::tuner: pendingTunerToggles.fetch_add(1); break;
-      case Kind::presetStep:
-      case Kind::scene: return;
+      default: return;  // triggers have no such mode
     }
     triggerAsyncUpdate();
     return;
@@ -195,11 +194,20 @@ void MidiMapper::applyEvent(Mapping& mapping, const juce::MidiMessage& msg) {
       case Kind::presetStep:
         // Preset loads are heavyweight message-thread work; the signed sum
         // nets rapid prev/next stomps to the right landing spot.
-        pendingPresetSteps.fetch_add(mapping.presetDelta);
+        pendingPresetSteps.fetch_add(mapping.stepDelta);
         triggerAsyncUpdate();
         return;
       case Kind::scene:
         pendingScene.store(mapping.sceneIndex);
+        triggerAsyncUpdate();
+        return;
+      case Kind::sceneStep:
+        pendingSceneSteps.fetch_add(mapping.stepDelta);
+        triggerAsyncUpdate();
+        return;
+      case Kind::tapTempo:
+        // Timed here: the message thread's own delay would swing the beat.
+        pendingTap.store(juce::Time::getMillisecondCounterHiRes());
         triggerAsyncUpdate();
         return;
       case Kind::parameter: {
@@ -355,11 +363,14 @@ bool MidiMapper::readOptions(Mapping& mapping, const Options& from) {
 MidiMapper::Mapping MidiMapper::makeMapping(const juce::String& targetId, Source source,
                                             int number) const {
   const auto block = blockPowerTargetFor(targetId);
-  const int presetDelta = targetId == kPresetNextTarget   ? 1
-                          : targetId == kPresetPrevTarget ? -1
-                                                          : 0;
+  const bool sceneStep = targetId == kSceneNextTarget || targetId == kScenePrevTarget;
+  const int stepDelta = targetId == kPresetNextTarget || targetId == kSceneNextTarget   ? 1
+                        : targetId == kPresetPrevTarget || targetId == kScenePrevTarget ? -1
+                                                                                        : 0;
   const int scene = sceneTargetFor(targetId);
-  const Kind kind = presetDelta != 0          ? Kind::presetStep
+  const Kind kind = sceneStep                   ? Kind::sceneStep
+                    : stepDelta != 0            ? Kind::presetStep
+                    : targetId == kTapTarget    ? Kind::tapTempo
                     : scene >= 0                ? Kind::scene
                     : targetId == kStereoTarget ? Kind::stereoMode
                     : targetId == kTunerTarget  ? Kind::tuner
@@ -367,7 +378,7 @@ MidiMapper::Mapping MidiMapper::makeMapping(const juce::String& targetId, Source
                                                 : Kind::parameter;
   auto* param = kind == Kind::parameter ? parameters.getParameter(targetId) : nullptr;
   jassert(kind != Kind::parameter || param != nullptr);  // callers validate the id first
-  Mapping mapping{targetId, kind, param, block.index, block.right, presetDelta, scene, source,
+  Mapping mapping{targetId, kind, param, block.index, block.right, stepDelta, scene, source,
                   number};
   mapping.mode = defaultMode(mapping);
   return mapping;
@@ -431,6 +442,12 @@ void MidiMapper::handleAsyncUpdate() {
 
   if (const int scene = pendingScene.exchange(-1); scene >= 0 && onSceneSelect)
     onSceneSelect(scene);
+
+  if (const int steps = pendingSceneSteps.exchange(0); steps != 0 && onSceneStep)
+    onSceneStep(steps);
+
+  if (const double tap = pendingTap.exchange(0.0); tap > 0.0 && onTap)
+    onTap(tap);
 
   // 3. Tell the UI, but only when the map/learn state actually moved;
   //    performance events alone shouldn't cause settings re-pulls.

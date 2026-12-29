@@ -68,6 +68,60 @@ bool TONE3000Processor::selectScene(int index) {
   return true;
 }
 
+bool TONE3000Processor::stepScene(int delta) {
+  int from = 0;
+  {
+    const juce::ScopedLock lock(chainMutex);
+    from = activeScene;
+  }
+  return selectScene(((from + delta) % kNumScenes + kNumScenes) % kNumScenes);
+}
+
+double TONE3000Processor::tapTempo(double atMs) {
+  constexpr double kBounceMs = 100.0, kPauseMs = 2000.0;
+  constexpr size_t kBeats = 4;
+  if (!taps.empty()) {
+    const double gap = atMs - taps.back();
+    if (gap >= 0.0 && gap < kBounceMs)
+      return 0.0;  // the switch, not the foot
+    // A new tempo, or a new song: only the last tap still counts, or none.
+    const double beat =
+        taps.size() > 1 ? (taps.back() - taps.front()) / static_cast<double>(taps.size() - 1) : gap;
+    if (gap < 0.0 || gap > kPauseMs)
+      taps.clear();
+    else if (std::abs(gap - beat) > 0.25 * beat)
+      taps.erase(taps.begin(), taps.end() - 1);
+  }
+  taps.push_back(atMs);
+  if (taps.size() > kBeats + 1)
+    taps.erase(taps.begin());
+  if (taps.size() < 2)
+    return 0.0;
+  const double beat = (taps.back() - taps.front()) / static_cast<double>(taps.size() - 1);
+
+  const juce::ScopedLock lock(chainMutex);
+  bool pushed = false;
+  for (auto& l : lanes)
+    for (auto& block : l) {
+      if (block->type != ChainBlockType::FX)
+        continue;
+      const auto& spec = fxSpec(block->fxKind);
+      const int index = spec.indexOf("time");
+      if (index < 0 || std::strcmp(spec.params[static_cast<size_t>(index)].unit, "ms") != 0)
+        continue;
+      if (!pushed)
+        pushChainHistory("tap");
+      pushed = true;
+      block->fxValues[static_cast<size_t>(index)] =
+          spec.sanitize(index, static_cast<float>(beat));
+    }
+  if (pushed) {
+    refreshIrTailLength();
+    deferredRevisionBump();
+  }
+  return beat;
+}
+
 bool TONE3000Processor::renameScene(int index, const juce::String& name) {
   if (index < 0 || index >= kNumScenes)
     return false;

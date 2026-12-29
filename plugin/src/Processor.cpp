@@ -117,6 +117,8 @@ TONE3000Processor::TONE3000Processor()
   midiMapper.onProgramChange = [this](int program) { loadPresetAtIndex(program); };
   midiMapper.onPresetStep = [this](int delta) { stepPreset(delta); };
   midiMapper.onSceneSelect = [this](int index) { selectScene(index); };
+  midiMapper.onSceneStep = [this](int delta) { stepScene(delta); };
+  midiMapper.onTap = [this](double atMs) { tapTempo(atMs); };
   midiMapper.onBlockPowerToggle = [this](int index, bool right) {
     toggleBlockPower(index, right);
   };

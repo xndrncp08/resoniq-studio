@@ -15,6 +15,8 @@ const std::vector<MappableTarget>& mappableTargets() {
         {"scene2", "Snapshot 2", "Snapshots", K::trigger},
         {"scene3", "Snapshot 3", "Snapshots", K::trigger},
         {"scene4", "Snapshot 4", "Snapshots", K::trigger},
+        {"scenePrevious", "Previous Snapshot", "Snapshots", K::trigger},
+        {"sceneNext", "Next Snapshot", "Snapshots", K::trigger},
         {"macro1", "Macro 1", "Macros", K::continuous},
         {"macro2", "Macro 2", "Macros", K::continuous},
         {"macro3", "Macro 3", "Macros", K::continuous},
@@ -24,6 +26,8 @@ const std::vector<MappableTarget>& mappableTargets() {
         {"macro7", "Macro 7", "Macros", K::continuous},
         {"macro8", "Macro 8", "Macros", K::continuous},
         {"morph", "Morph", "Snapshots", K::continuous},
+        // Virtual: each press is a beat, and sets the delay pedals' time.
+        {"tapTempo", "Tap Tempo", "Global", K::trigger},
         // Virtual: opens / closes the tuner screen.
         {"tuner", "Tuner", "Global", K::toggle},
         {"inputLevel", "Input Gain", "Global", K::continuous},

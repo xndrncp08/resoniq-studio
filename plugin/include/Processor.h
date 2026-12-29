@@ -290,6 +290,13 @@ public:
   static constexpr int kNumScenes = 4;
   bool selectScene(int index);
   bool renameScene(int index, const juce::String& name);
+  // Walk the scenes, round the ends (footswitches).
+  bool stepScene(int delta);
+
+  // Tap tempo: the beat between the last few taps becomes the time of every
+  // delay pedal. Returns that time in ms, 0 while there is only one tap; a
+  // pause of over two seconds starts afresh.
+  double tapTempo(double atMs = juce::Time::getMillisecondCounterHiRes());
 
   // Macros: eight knobs per preset, each holding up to eight controls (see
   // plugin/docs/macros.md). The knobs are the host parameters "macro1" to
@@ -1010,6 +1017,8 @@ private:
   void applyScene(const juce::ValueTree& scene);
   juce::ValueTree serializeScenes() const;
   void restoreScenes(const juce::ValueTree& tree);
+
+  std::vector<double> taps;  // tapTempo's, message thread
 
   // Tone Genetics (ProcessorGenetics.cpp). Guarded by chainMutex.
   struct Variation {
