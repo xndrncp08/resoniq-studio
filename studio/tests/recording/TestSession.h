@@ -6,6 +6,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include "studio/recording/Session.h"
+#include "studio/recording/WavFile.h"
 
 struct TempFolder {
   juce::File path = juce::File::createTempFile("studio-test");
@@ -45,3 +46,29 @@ inline juce::AudioBuffer<float> readAudio(const juce::File& file) {
 }
 
 inline juce::String jsonOf(const resoniq::SessionData& d) { return juce::JSON::toString(resoniq::toVar(d)); }
+
+// Writes a float WAV into the session's Audio folder, sample(channel, i).
+template <class Sample>
+void writeAudio(const juce::File& file, double sampleRate, int channels, int frames, Sample&& sample) {
+  std::vector<float> interleaved(static_cast<std::size_t>(channels * frames));
+  for (int i = 0; i < frames; ++i)
+    for (int c = 0; c < channels; ++c) interleaved[static_cast<std::size_t>(i * channels + c)] = sample(c, i);
+  resoniq::rec::WavWriter wav;
+  ASSERT_TRUE(wav.open(file, sampleRate, channels).wasOk());
+  ASSERT_TRUE(wav.write(interleaved.data(), frames));
+}
+
+// A clip that plays `file` from its first sample.
+inline juce::String placeFile(resoniq::SessionData& d, const juce::String& track, const juce::String& file,
+                              std::int64_t position, std::int64_t length) {
+  resoniq::Clip c;
+  c.id = resoniq::newId();
+  c.position = position;
+  c.length = length;
+  auto& t = c.takes.emplace_back();
+  t.id = c.takeId = resoniq::newId();
+  t.wet.file = file;
+  t.length = length;
+  resoniq::findTrack(d, track)->clips.push_back(c);
+  return c.id;
+}
