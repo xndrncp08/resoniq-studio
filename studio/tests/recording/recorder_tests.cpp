@@ -1,6 +1,3 @@
-#include <sys/resource.h>
-
-#include <csignal>
 #include <thread>
 
 #include "RealtimeGuard.h"
@@ -208,20 +205,13 @@ TEST(Recorder, CountsAndMarksWhatASlowDiskLoses) {
 TEST(Recorder, AFullDiskReportsAnErrorAndKeepsWhatItHolds) {
   Studio s;
   ASSERT_TRUE(s.device.recorder.start(*s.session, s.options()).wasOk());
-  // The system now refuses to let any file grow past this, as a full disk would.
-  rlimit before{};
-  getrlimit(RLIMIT_FSIZE, &before);
-  const auto old = std::signal(SIGXFSZ, SIG_IGN);
-  rlimit small = before;
-  small.rlim_cur = 200001;
-  setrlimit(RLIMIT_FSIZE, &small);
+  auto disk = std::make_unique<FullDisk>(200001);
   s.device.transport.setRecording(true);
   s.device.run(100000);
   s.device.transport.stop();
   juce::StringArray clips;
   const auto result = s.device.finish(*s.session, &clips);
-  setrlimit(RLIMIT_FSIZE, &before);
-  std::signal(SIGXFSZ, old);
+  disk.reset();
   EXPECT_TRUE(result.failed());
   EXPECT_TRUE(result.getErrorMessage().contains("Could not write")) << result.getErrorMessage();
   ASSERT_EQ(clips.size(), 1);

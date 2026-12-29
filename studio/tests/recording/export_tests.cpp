@@ -119,6 +119,12 @@ TEST(Exporter, WritesEveryFormatWithinItsPrecision) {
     }
   }
   ExportSettings s = floats();
+  s.type = Type::aiff;
+  s.bits = 24;
+  s.end = std::int64_t{1} << 30;
+  EXPECT_TRUE(exportMix(song.d, song.audio, s, song.out("long.aiff"), report).getErrorMessage().contains("4 GB"));
+  s.end = -1;
+  s.bits = 32;
   s.type = Type::flac;
   EXPECT_TRUE(exportMix(song.d, song.audio, s, song.out("no.flac"), report).failed());
 }
@@ -205,6 +211,30 @@ TEST(Exporter, SaysWhatIsMissingOrCannotBeWritten) {
   EXPECT_TRUE(exportMix(song.d, song.audio, {}, locked.getChildFile("m.wav"), report).failed());
   locked.setReadOnly(false);
   EXPECT_TRUE(exportMix(SessionData(), song.audio, {}, song.out("e.wav"), report).failed());
+}
+
+TEST(Exporter, AFullDiskIsAnErrorAndKeepsTheOldFile) {
+  Song song;
+  ExportReport report;
+  using Type = ExportSettings::Type;
+  for (const auto [type, name] : {std::pair{Type::wav, "x.wav"}, {Type::aiff, "x.aiff"}, {Type::flac, "x.flac"}}) {
+    ExportSettings s;
+    s.type = type;
+    const auto target = song.out(name);
+    target.replaceWithText("old");
+    // Too small by a lot, and by the last few bytes only.
+    ASSERT_TRUE(exportMix(song.d, song.audio, s, song.out("whole"), report).wasOk());
+    for (const juce::int64 room : {juce::int64{50000}, song.out("whole").getSize() - 10}) {
+      const FullDisk disk(static_cast<rlim_t>(room));
+      EXPECT_TRUE(exportMix(song.d, song.audio, s, target, report).failed()) << name << room;
+      EXPECT_TRUE(report.files.empty());
+    }
+    EXPECT_EQ(target.loadFileAsString(), "old");
+    // Stems made before the one that failed do not stay behind either.
+    const FullDisk disk(50000);
+    EXPECT_TRUE(exportStems(song.d, song.audio, s, song.out("stems"), report).failed());
+    EXPECT_EQ(song.out("stems").getNumberOfChildFiles(juce::File::findFiles), 0);
+  }
 }
 
 TEST(Exporter, ResamplesTheMix) {

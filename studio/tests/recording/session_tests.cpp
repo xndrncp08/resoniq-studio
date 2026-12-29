@@ -357,3 +357,20 @@ TEST(Session, AFailedSaveKeepsTheOldFileAndTheWork) {
   EXPECT_TRUE(session->isDirty());
   EXPECT_TRUE(session->save().wasOk());
 }
+
+TEST(Session, AFullDiskKeepsTheOldFileAndTheWork) {
+  TempFolder temp;
+  const auto session = makeSession(temp / "s");
+  const auto file = temp / "s/session.json";
+  const auto before = file.loadFileAsString();
+  session->perform("Add", [](SessionData& d) { return addTrack(d, TrackKind::audio, juce::String::repeatedString("x", 5000)).isNotEmpty(); });
+  {
+    const FullDisk disk(2000);
+    EXPECT_TRUE(session->save().failed());
+    EXPECT_TRUE(session->autosave().failed());
+  }
+  EXPECT_EQ(file.loadFileAsString(), before);
+  EXPECT_TRUE(session->isDirty());
+  EXPECT_TRUE(session->save().wasOk());
+  EXPECT_NE(file.loadFileAsString(), before);
+}

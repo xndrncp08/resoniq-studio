@@ -4,6 +4,9 @@
 
 #include <gtest/gtest.h>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <sys/resource.h>
+
+#include <csignal>
 
 #include "studio/recording/Session.h"
 #include "studio/recording/WavFile.h"
@@ -16,6 +19,21 @@ struct TempFolder {
     path.deleteRecursively();
   }
   juce::File operator/(const juce::String& name) const { return path.getChildFile(name); }
+};
+
+// While this exists the system lets no file grow past `bytes`, as a full disk would.
+struct FullDisk {
+  rlimit before{};
+  void (*old)(int);
+  explicit FullDisk(rlim_t bytes) : old(std::signal(SIGXFSZ, SIG_IGN)) {
+    getrlimit(RLIMIT_FSIZE, &before);
+    const rlimit small{bytes, before.rlim_max};
+    setrlimit(RLIMIT_FSIZE, &small);
+  }
+  ~FullDisk() {
+    setrlimit(RLIMIT_FSIZE, &before);
+    std::signal(SIGXFSZ, old);
+  }
 };
 
 inline std::unique_ptr<resoniq::Session> makeSession(const juce::File& folder, double sampleRate = 48000.0) {

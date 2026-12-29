@@ -4,6 +4,8 @@
 
 #include <array>
 
+#include "studio/recording/SafeFile.h"
+
 namespace resoniq::rec {
 
 namespace {
@@ -237,22 +239,22 @@ bool ZipReader::goToData(const ZipEntry& e) {
 juce::Result ZipReader::extract(const ZipEntry& e, const juce::File& target, juce::String& sha256, const CopyProgress& progress) {
   if (target.exists()) return juce::Result::fail(e.name + " is in the file twice.");
   if (!goToData(e)) return juce::Result::fail(e.name + " could not be read.");
-  juce::FileOutputStream out(target);
-  if (out.failedToOpen()) return out.getStatus();
-  juce::HeapBlock<char> buffer(kChunk);
+  auto written = juce::Result::ok();
   Sha256 sha;
-  for (auto left = e.size; left > 0;) {
-    const int n = in->read(buffer, static_cast<int>(std::min<juce::int64>(kChunk, left)));
-    if (n <= 0) return juce::Result::fail(e.name + " could not be read to its end.");
-    sha.add(buffer, n);
-    if (!out.write(buffer, static_cast<std::size_t>(n))) return writeFailed();
-    left -= n;
-    if (progress && !progress(n)) return juce::Result::fail("Cancelled.");
+  {
+    CheckedOutput out(target, written);
+    juce::HeapBlock<char> buffer(kChunk);
+    for (auto left = e.size; left > 0 && written.wasOk();) {
+      const int n = in->read(buffer, static_cast<int>(std::min<juce::int64>(kChunk, left)));
+      if (n <= 0) return juce::Result::fail(e.name + " could not be read to its end.");
+      sha.add(buffer, n);
+      out.write(buffer, static_cast<std::size_t>(n));
+      left -= n;
+      if (progress && !progress(n)) return juce::Result::fail("Cancelled.");
+    }
   }
-  out.flush();
-  if (out.getStatus().failed()) return writeFailed();
   sha256 = sha.finish();
-  return juce::Result::ok();
+  return written.wasOk() ? written : juce::Result::fail(e.name + " could not be written: " + written.getErrorMessage());
 }
 
 juce::Result ZipReader::read(const ZipEntry& e, juce::int64 maxBytes, juce::String& text) {

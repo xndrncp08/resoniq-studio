@@ -261,6 +261,17 @@ TEST(SessionCapsule, CancellingAndFailingLeaveNothing) {
   EXPECT_TRUE(p.report.cancelled);
   EXPECT_FALSE(p.copy.exists());
   EXPECT_EQ(p.visible(), before);
+  const auto largest = p.audio.getChildFile("wet.wav").getSize();
+  for (const auto room : {juce::int64{100000}, largest - 10}) {
+    const FullDisk disk(static_cast<rlim_t>(room));
+    EXPECT_TRUE(p.unpackInto(p.copy).failed()) << room;
+  }
+  for (const auto room : {juce::int64{100000}, size - 10}) {
+    const FullDisk disk(static_cast<rlim_t>(room));
+    EXPECT_TRUE(p.pack().failed()) << room;
+  }
+  EXPECT_EQ(p.capsule.getSize(), size);
+  EXPECT_EQ(p.visible(), before);
   const auto locked = p.temp / "locked";
   locked.createDirectory();
   locked.setReadOnly(true);

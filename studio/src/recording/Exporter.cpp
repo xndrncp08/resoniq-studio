@@ -86,11 +86,10 @@ juce::Result writeFile(const Job& job, const ExportSettings& s, double rate, std
   const juce::TemporaryFile temporary(job.file, juce::TemporaryFile::useHiddenFile);
   const auto format = formatFor(s.type);
   bool complete = false;
+  auto written = juce::Result::ok();
   {
-    auto file = std::make_unique<juce::FileOutputStream>(temporary.getFile(), 1 << 18);
-    if (file->failedToOpen()) return failed(file->getStatus().getErrorMessage());
-    auto* const raw = file.get();
-    std::unique_ptr<juce::OutputStream> stream(std::move(file));
+    std::unique_ptr<juce::OutputStream> stream = std::make_unique<rec::CheckedOutput>(temporary.getFile(), written);
+    if (written.failed()) return failed(written.getErrorMessage());
     using SampleFormat = juce::AudioFormatWriterOptions::SampleFormat;
     const auto writer = format->createWriterFor(
         stream, juce::AudioFormatWriterOptions{}.withSampleRate(rate).withNumChannels(2).withBitsPerSample(s.bits).withSampleFormat(
@@ -99,7 +98,6 @@ juce::Result writeFile(const Job& job, const ExportSettings& s, double rate, std
     Quantiser quantiser(s.bits, s.dither);
     std::vector<int> steps[2];
     std::vector<float> scaled[2];
-    bool wrote = true;
     complete = produce([&](const float* const* in, int n) {
       const auto size = static_cast<std::size_t>(n);
       const int* ints[2];
@@ -114,16 +112,13 @@ juce::Result writeFile(const Job& job, const ExportSettings& s, double rate, std
         ints[c] = steps[c].data();
         floats[c] = scaled[c].data();
       }
-      wrote = s.bits < 32 ? writer->write(ints, n) : writer->writeFromFloatArrays(floats, 2, n);
-      wrote = wrote && raw->getStatus().wasOk();
-      return wrote;
+      return (s.bits < 32 ? writer->write(ints, n) : writer->writeFromFloatArrays(floats, 2, n)) && written.wasOk();
     });
-    if (!wrote) return failed(raw->getStatus().failed() ? raw->getStatus().getErrorMessage() : juce::String("the disk is full."));
   }
+  if (written.failed()) return failed(written.getErrorMessage());
   if (!complete) return juce::Result::fail("Cancelled.");
-  // The writers do not report every failure, so ask the file itself.
   const std::unique_ptr<juce::AudioFormatReader> check(format->createReaderFor(temporary.getFile().createInputStream().release(), true));
-  if (check == nullptr || check->lengthInSamples != frames) return failed("the file is incomplete. The disk may be full.");
+  if (check == nullptr || check->lengthInSamples != frames) return failed("the file is incomplete.");
   if (!temporary.overwriteTargetFileWithTemporary()) return failed("the folder cannot be written to.");
   return juce::Result::ok();
 }
@@ -137,6 +132,8 @@ juce::Result runJobs(const std::vector<Job>& jobs, const SessionData& d, const j
     return juce::Result::fail("This format holds 16 or 24 bits. Choose WAV for 32-bit float.");
   const double rate = s.sampleRate > 0 ? s.sampleRate : d.sampleRate;
   const auto frames = juce::approximatelyEqual(rate, d.sampleRate) ? end - s.start : rec::Resampler::lengthAfter(end - s.start, d.sampleRate, rate);
+  if (s.type == ExportSettings::Type::aiff && frames * (s.bits / 4) > 0xfffff000)
+    return juce::Result::fail("This is too long for an AIFF file, which ends at 4 GB. Choose WAV or FLAC.");
   const double total = static_cast<double>(frames) * static_cast<double>(jobs.size()) * (s.normalise ? 2 : 1);
   double done = 0.0;
   const auto advance = [&](int n) {

@@ -2,21 +2,44 @@
 
 namespace resoniq::rec {
 
+CheckedOutput::CheckedOutput(const juce::File& target, juce::Result& outcome) : file(target, 1 << 18), result(outcome) {
+  result = file.getStatus();
+}
+
+CheckedOutput::~CheckedOutput() { flush(); }
+
+void CheckedOutput::flush() {
+  file.flush();
+  check(file.getFile().getSize() >= end);
+}
+
+bool CheckedOutput::setPosition(juce::int64 position) {
+  // Moving writes out what was buffered, so by now it should all be there.
+  return check(file.setPosition(position) && file.getFile().getSize() >= end);
+}
+
+bool CheckedOutput::write(const void* data, std::size_t size) {
+  if (result.failed()) return false;
+  const bool written = file.write(data, size);
+  end = std::max(end, file.getPosition());
+  return check(written);
+}
+
+bool CheckedOutput::check(bool good) {
+  if (result.wasOk()) result = file.getStatus();
+  if (result.wasOk() && !good) result = juce::Result::fail("The disk is full.");
+  return result.wasOk();
+}
+
 juce::Result writeAtomically(const juce::File& target, const juce::String& text) {
   const auto failed = [&](const juce::String& why) {
     return juce::Result::fail("Could not save " + target.getFileName() + ": " + why);
   };
   const juce::TemporaryFile temporary(target, juce::TemporaryFile::useHiddenFile);
-  const auto bytes = text.getNumBytesAsUTF8();
-  {
-    juce::FileOutputStream out(temporary.getFile());
-    if (out.failedToOpen()) return failed(out.getStatus().getErrorMessage());
-    out.write(text.toRawUTF8(), bytes);
-    out.flush();  // to the disk itself, so a power cut cannot leave an empty file behind
-    if (out.getStatus().failed()) return failed(out.getStatus().getErrorMessage());
-  }
-  if (temporary.getFile().getSize() != static_cast<juce::int64>(bytes)) return failed("the disk is full");
-  if (!temporary.overwriteTargetFileWithTemporary()) return failed("the folder cannot be written to");
+  auto written = juce::Result::ok();
+  CheckedOutput(temporary.getFile(), written).write(text.toRawUTF8(), text.getNumBytesAsUTF8());
+  if (written.failed()) return failed(written.getErrorMessage());
+  if (!temporary.overwriteTargetFileWithTemporary()) return failed("the folder cannot be written to.");
   return juce::Result::ok();
 }
 

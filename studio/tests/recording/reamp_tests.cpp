@@ -155,6 +155,11 @@ TEST(Reamp, FailuresAndCancellingLeaveNoFiles) {
   EXPECT_TRUE(reampClip(s.d, s.audio, s.clip, {"Loud", 1e39}, rig).result.failed());  // infinite
   EXPECT_TRUE(reampClip(s.d, s.audio, s.clip, {"Stop", 1.0}, rig, [](double p) { return p < 0.5; }).result.failed());
   EXPECT_TRUE(reampRange(s.d, s.audio, s.track, 150000, 200000, {"Stop", 1.0}, rig, [](double p) { return p < 0.5; }).result.failed());
+  {
+    const FullDisk disk(100000);
+    EXPECT_TRUE(reampClip(s.d, s.audio, s.clip, {"Full", 1.0}, rig).result.failed());
+    EXPECT_TRUE(reampRange(s.d, s.audio, s.track, 150000, 200000, {"Full", 1.0}, rig).result.failed());
+  }
   EXPECT_EQ(s.audioFiles(), before);
   EXPECT_FALSE(addReamped(s.d, s.clip, broken));
 }

@@ -5,6 +5,26 @@
 
 namespace resoniq::rec {
 
+// Writes a new file. JUCE's own stream says nothing when the last piece only
+// half fits on the disk; this one compares the file with what went into it.
+class CheckedOutput final : public juce::OutputStream {
+public:
+  // `outcome` is final once this object is gone and all is on the disk itself.
+  CheckedOutput(const juce::File&, juce::Result& outcome);
+  ~CheckedOutput() override;
+  void flush() override;
+  bool setPosition(juce::int64) override;
+  juce::int64 getPosition() override { return file.getPosition(); }
+  bool write(const void*, std::size_t) override;
+
+private:
+  bool check(bool good);
+
+  juce::FileOutputStream file;
+  juce::Result& result;
+  juce::int64 end{0};
+};
+
 // The old contents stay in place until the new ones are safely on the disk.
 juce::Result writeAtomically(const juce::File&, const juce::String& text);
 

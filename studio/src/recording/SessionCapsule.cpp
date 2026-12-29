@@ -93,9 +93,11 @@ juce::Result exportCapsule(const SessionData& data, const juce::File& audioFolde
   };
 
   const juce::TemporaryFile temporary(target, juce::TemporaryFile::useHiddenFile);
+  auto written = juce::Result::ok();
+  const auto notWritten = [&](const juce::String& why) { return juce::Result::fail("Could not write " + target.getFileName() + ": " + why); };
   {
-    juce::FileOutputStream out(temporary.getFile(), 1 << 18);
-    if (out.failedToOpen()) return juce::Result::fail("Could not write " + target.getFileName() + ": " + out.getStatus().getErrorMessage());
+    rec::CheckedOutput out(temporary.getFile(), written);
+    if (written.failed()) return notWritten(written.getErrorMessage());
     rec::ZipWriter zip(out);
     juce::Array<juce::var> files;
     const auto add = [&](const juce::String& name, juce::InputStream& in, juce::int64 size) {
@@ -130,10 +132,9 @@ juce::Result exportCapsule(const SessionData& data, const juce::File& audioFolde
     juce::String unused;
     if (const auto r = zip.add(kManifest, manifestStream, manifestStream.getTotalLength(), unused); r.failed()) return r;
     if (const auto r = zip.finish(); r.failed()) return r;
-    out.flush();
-    if (out.getStatus().failed()) return juce::Result::fail("Could not write " + target.getFileName() + ": " + out.getStatus().getErrorMessage());
   }
-  if (!temporary.overwriteTargetFileWithTemporary()) return juce::Result::fail("Could not write " + target.getFileName() + ": the folder cannot be written to.");
+  if (written.failed()) return notWritten(written.getErrorMessage());
+  if (!temporary.overwriteTargetFileWithTemporary()) return notWritten("the folder cannot be written to.");
   report.result = target;
   if (progress) progress(1.0);
   return juce::Result::ok();
