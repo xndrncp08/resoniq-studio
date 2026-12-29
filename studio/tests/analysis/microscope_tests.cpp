@@ -9,10 +9,6 @@
 using namespace signals;
 using resoniq::Microscope;
 
-extern "C" {
-extern void (*malloc_logger)(uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t);
-}
-
 namespace {
 void feed(Microscope& scope, const Samples& left, const Samples* right = nullptr, const Samples* reference = nullptr,
           int block = 512) {
@@ -222,21 +218,21 @@ TEST(Microscope, AStalledReaderCostsSamplesNotSafety) {
 }
 
 TEST(Microscope, ReadsWhileTheAudioThreadWrites) {
-  // The guard's hook reads a thread_local, whose first use on a new thread
-  // allocates and so calls the hook again without end. This test needs no count.
-  const auto hook = std::exchange(malloc_logger, nullptr);
   Microscope scope;
   scope.prepare(48000.0);
   scope.setEnabled(true);
   const auto x = sine(500.0, 0.5, 48000.0, 0.01);  // five whole periods, so blocks join up
   std::atomic<bool> stop{false};
+  int heapCalls = -1;
   std::thread audio([&] {
     const float* in[]{x.data()};
+    RealtimeGuard guard;
     while (!stop) {
       scope.pushReference(in, 1, 480);
       scope.push(in, 1, 480);
       std::this_thread::sleep_for(std::chrono::microseconds(50));
     }
+    heapCalls = guard.count();
   });
   for (int i = 0; i < 40; ++i) {
     scope.update();
@@ -244,7 +240,7 @@ TEST(Microscope, ReadsWhileTheAudioThreadWrites) {
   }
   stop = true;
   audio.join();
-  malloc_logger = hook;
+  EXPECT_EQ(heapCalls, 0);
   scope.update();
   ASSERT_TRUE(scope.reading().harmonics);
   EXPECT_NEAR(scope.reading().harmonics->fundamentalHz, 500.0f, 0.5f);
