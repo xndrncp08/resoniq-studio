@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <complex>
 #include <cstdlib>
 #include <new>
+#include <utility>
 #include <vector>
 #include "FxEngine.h"
 
@@ -151,23 +153,78 @@ double loudest(const std::vector<double>& spectrum, double fromHz, double toHz) 
 }
 
 // The loudest thing below 20 kHz that is not a harmonic of the note, in dB
-// against the note. `guard` leaves room around each harmonic for the sidebands
-// of a pedal that modulates.
-double worstAlias(FxKind kind, const FxValues& v, float amplitude, double guard = 10.0) {
+// against the note. `spread` is the share of its own frequency a harmonic may
+// wander, for a pedal that bends the pitch.
+double worstAlias(FxKind kind, const FxValues& v, float amplitude, double spread = 0.0) {
   constexpr int kNote = 6827;  // a prime number of bins, 5 kHz
   auto fx = FxEngine::create(kind);
   Stereo audio = sine(kNote * kBinHz, amplitude, 48000 + kFftSize);
   run(*fx, audio, v);
   const auto bins = spectrum(audio.left);
-  const int width = static_cast<int>(guard / kBinHz);
   double alias = 0.0;
   for (int i = static_cast<int>(20.0 / kBinHz); i < static_cast<int>(20000.0 / kBinHz); ++i) {
     const int away = std::min(i % kNote, kNote - i % kNote);
-    if (away > width)
+    if (away > 10.0 / kBinHz + spread * i)
       alias = std::max(alias, bins[static_cast<size_t>(i)]);
   }
+  const double guard = 10.0 + spread * kNote * kBinHz;
   return db(alias / loudest(bins, kNote * kBinHz - guard, kNote * kBinHz + guard));
 }
+
+// Level per millisecond. Exact for a carrier with whole cycles per window.
+std::vector<double> envelope(const std::vector<float>& x) {
+  std::vector<double> out;
+  for (int i = 0; i + 48 <= static_cast<int>(x.size()); i += 48)
+    out.push_back(rms(x, i, i + 48));
+  return out;
+}
+
+// Frequency of a steady carrier around `hz`, per millisecond. Averaging over
+// two of them cancels the image exactly when `hz` is a multiple of 250.
+std::vector<double> pitch(const std::vector<float>& x, double hz) {
+  std::vector<double> out;
+  std::complex<double> sum = 0.0, previous = 0.0;
+  double last = 0.0;
+  for (size_t i = 0; i < x.size(); ++i) {
+    sum += static_cast<double>(x[i]) *
+           std::polar(1.0, -juce::MathConstants<double>::twoPi * hz * static_cast<double>(i) / kRate);
+    if (i % 48 == 47) {
+      const double phase = std::arg(sum + previous);
+      out.push_back(hz + std::remainder(phase - last, juce::MathConstants<double>::twoPi) *
+                             1000.0 / juce::MathConstants<double>::twoPi);
+      last = phase;
+      previous = std::exchange(sum, 0.0);
+    }
+  }
+  return out;
+}
+
+// How often a per-millisecond curve swings through its own middle, in Hz.
+double swingRate(const std::vector<double>& curve, size_t from, size_t to) {
+  const auto [low, high] = std::minmax_element(curve.begin() + static_cast<long>(from),
+                                               curve.begin() + static_cast<long>(to));
+  const double middle = 0.5 * (*low + *high), margin = 0.2 * (*high - *low);
+  bool armed = false;
+  int count = 0;
+  size_t first = 0, last = 0;
+  for (size_t i = from; i < to; ++i) {
+    if (curve[i] < middle - margin)
+      armed = true;
+    if (armed && curve[i] > middle) {
+      armed = false;
+      (count++ == 0 ? first : last) = i;
+    }
+  }
+  return count < 2 ? 0.0 : 1000.0 * (count - 1) / static_cast<double>(last - first);
+}
+
+double swingDb(const std::vector<double>& curve, size_t from) {
+  const auto [low, high] =
+      std::minmax_element(curve.begin() + static_cast<long>(from), curve.end());
+  return db(*high / *low);
+}
+
+double cents(double ratio) { return 1200.0 * std::log2(ratio); }
 
 // Total harmonic distortion of a steady note, as a ratio.
 double distortion(FxKind kind, const FxValues& v, double hz, float amplitude) {
@@ -390,9 +447,9 @@ TEST(FxLoudnessTest, DefaultsKeepTheLevelOfAPluckedNote) {
 // Everything in the audible band that is not a harmonic, at the hardest
 // settings of every pedal that bends a waveform.
 TEST(FxAliasingTest, StaysFiftyDbUnderTheNote) {
-  const auto check = [](FxKind kind, const FxValues& v, double guard = 10.0) {
+  const auto check = [](FxKind kind, const FxValues& v, double spread = 0.0) {
     for (const float amplitude : {0.1f, 0.5f})
-      EXPECT_LT(worstAlias(kind, v, amplitude, guard), -50.0) << fxSpec(kind).id << " " << amplitude;
+      EXPECT_LT(worstAlias(kind, v, amplitude, spread), -50.0) << fxSpec(kind).id << " " << amplitude;
   };
   check(FxKind::Compressor, fxSpec(FxKind::Compressor).defaults());
   check(FxKind::Overdrive, with(FxKind::Overdrive, {{"drive", 10.0f}, {"tone", 10.0f}}));
@@ -404,6 +461,7 @@ TEST(FxAliasingTest, StaysFiftyDbUnderTheNote) {
   for (const float release : {10.0f, 100.0f})
     check(FxKind::Limiter,
           with(FxKind::Limiter, {{"gain", 24.0f}, {"ceiling", -24.0f}, {"release", release}}));
+  check(FxKind::Rotary, with(FxKind::Rotary, {{"drive", 10.0f}, {"speed", 1.0f}}), 0.035);
 }
 
 TEST(FxFuzzTest, CleansUpWhenPlayedSoftly) {
@@ -498,6 +556,123 @@ TEST(FxLimiterTest, IndependentChannelsDoNotDuckEachOther) {
     run(*fx, audio, with(FxKind::Limiter, {{"gain", 0.0f}, {"ceiling", -20.0f}}), 64, independent);
     EXPECT_NEAR(db(toneLevel(audio.right, 1000) / 0.01), independent ? 0.0 : -14.0, 0.1);
   }
+}
+
+TEST(FxTremoloTest, RunsAtItsRateAndDepth) {
+  for (const float hz : {0.5f, 5.0f, 15.0f}) {
+    auto fx = FxEngine::create(FxKind::Tremolo);
+    Stereo audio = sine(1000, 0.3f, 48000 * 10);
+    run(*fx, audio, with(FxKind::Tremolo, {{"rate", hz}, {"depth", 50.0f}, {"shape", 0.0f}}));
+    const auto level = envelope(audio.left);
+    EXPECT_NEAR(swingRate(level, 500, level.size()), hz, 0.01 * hz);
+    EXPECT_NEAR(swingDb(level, 500), 6.02, 0.2);
+  }
+}
+
+TEST(FxTremoloTest, ShapeSquaresTheSwing) {
+  const auto timeAtTheEnds = [](float shape) {
+    auto fx = FxEngine::create(FxKind::Tremolo);
+    Stereo audio = sine(1000, 0.3f, 96000);
+    run(*fx, audio,
+        with(FxKind::Tremolo, {{"rate", 2.0f}, {"depth", 100.0f}, {"shape", shape}}));
+    const auto level = envelope(audio.left);
+    const double top = *std::max_element(level.begin(), level.end());
+    return static_cast<double>(std::count_if(level.begin(), level.end(), [&](double x) {
+             return x < 0.1 * top || x > 0.9 * top;
+           })) / static_cast<double>(level.size());
+  };
+  EXPECT_NEAR(timeAtTheEnds(0.0f), 0.41, 0.05);
+  EXPECT_GT(timeAtTheEnds(100.0f), 0.9);
+}
+
+TEST(FxTremoloTest, HarmonicModeSwingsTheBandsAgainstEachOther) {
+  const auto level = [](float harmonic, double hz) {
+    auto fx = FxEngine::create(FxKind::Tremolo);
+    Stereo audio = sine(hz, 0.3f, 96000);
+    run(*fx, audio, with(FxKind::Tremolo, {{"rate", 2.0f}, {"depth", 100.0f}, {"harmonic", harmonic}}));
+    // At 1.125 s the sine is a quarter turn past the start of a cycle.
+    return std::pair{rms(audio.left, 53760, 54240), rms(audio.left, 65760, 66240)};
+  };
+  const auto [lowUp, lowDown] = level(1.0f, 100);
+  const auto [highUp, highDown] = level(1.0f, 6000);
+  EXPECT_GT(lowUp, 3.0 * lowDown);
+  EXPECT_LT(highUp, highDown / 3.0);
+  const auto [plainUp, plainDown] = level(0.0f, 6000);
+  EXPECT_GT(plainUp, 3.0 * plainDown);
+}
+
+TEST(FxVibeTest, VibratoBendsThePitchAtItsRateAndHoldsTheLevel) {
+  for (const float hz : {1.0f, 6.0f}) {
+    auto fx = FxEngine::create(FxKind::Vibe);
+    Stereo audio = sine(1000, 0.3f, 48000 * 8);
+    run(*fx, audio, with(FxKind::Vibe, {{"rate", hz}, {"depth", 100.0f}, {"vibrato", 1.0f}}));
+    const auto bend = pitch(audio.left, 1000);
+    EXPECT_NEAR(swingRate(bend, 1000, bend.size()), hz, 0.02 * hz);
+    EXPECT_LT(swingDb(envelope(audio.left), 1000), 1.0);
+    const auto [low, high] = std::minmax_element(bend.begin() + 1000, bend.end());
+    EXPECT_GT(cents(*high / *low), 10.0);
+  }
+}
+
+TEST(FxVibeTest, TheLampLightsFasterThanItCools) {
+  auto fx = FxEngine::create(FxKind::Vibe);
+  Stereo audio = sine(1000, 0.3f, 48000 * 6);
+  run(*fx, audio, with(FxKind::Vibe, {{"rate", 4.0f}, {"depth", 100.0f}, {"vibrato", 1.0f}}));
+  const auto bend = pitch(audio.left, 1000);
+  const auto [low, high] = std::minmax_element(bend.begin() + 1000, bend.end());
+  EXPECT_GT(cents(*high / 1000.0), 1.2 * -cents(*low / 1000.0));
+}
+
+TEST(FxVibeTest, ThrobsWithTheDrySignalInIt) {
+  auto fx = FxEngine::create(FxKind::Vibe);
+  Stereo audio = sine(1000, 0.3f, 48000 * 4);
+  run(*fx, audio, with(FxKind::Vibe, {{"depth", 100.0f}}));
+  EXPECT_GT(swingDb(envelope(audio.left), 1000), 10.0);
+}
+
+TEST(FxRotaryTest, HornAndDrumTurnAtTheirOwnSpeeds) {
+  const auto rate = [](float speed, double hz) {
+    auto fx = FxEngine::create(FxKind::Rotary);
+    Stereo audio = sine(hz, 0.2f, 48000 * 12);
+    run(*fx, audio, with(FxKind::Rotary, {{"speed", speed}, {"drive", 0.0f}}));
+    const auto bend = pitch(audio.left, hz);
+    return swingRate(bend, 1000, bend.size());
+  };
+  EXPECT_NEAR(rate(0.0f, 4000), 0.8, 0.02);
+  EXPECT_NEAR(rate(1.0f, 4000), 6.7, 0.07);
+  EXPECT_NEAR(rate(0.0f, 250), 0.67, 0.02);
+  EXPECT_NEAR(rate(1.0f, 250), 5.7, 0.06);
+}
+
+TEST(FxRotaryTest, TheHornSpinsUpLongBeforeTheDrum) {
+  const auto rateSoonAfter = [](double hz) {
+    auto fx = FxEngine::create(FxKind::Rotary);
+    Stereo audio = sine(hz, 0.2f, 48000 * 6);
+    FxValues v = with(FxKind::Rotary, {{"drive", 0.0f}});
+    for (int start = 0; start < audio.size(); start += 64) {
+      v[0] = start < 96000 ? 0.0f : 1.0f;
+      float* channels[2]{audio.left.data() + start, audio.right.data() + start};
+      fx->process(channels, 2, 64, v);
+    }
+    return swingRate(pitch(audio.left, hz), 3000, 4000);  // the second second after the switch
+  };
+  EXPECT_GT(rateSoonAfter(4000), 0.9 * 6.7);
+  EXPECT_LT(rateSoonAfter(250), 0.75 * 5.7);
+  EXPECT_GT(rateSoonAfter(250), 0.35 * 5.7);
+}
+
+TEST(FxRotaryTest, BendsPitchAndLevelAndSpreadsTheSides) {
+  auto fx = FxEngine::create(FxKind::Rotary);
+  Stereo audio = sine(4000, 0.2f, 96000);
+  run(*fx, audio, with(FxKind::Rotary, {{"speed", 1.0f}, {"drive", 0.0f}}));
+  const auto bend = pitch(audio.left, 4000);
+  // A mouth on an 18 cm arm at 6.7 turns a second moves at 7.6 m/s: 2.2%.
+  EXPECT_NEAR(cents(*std::max_element(bend.begin() + 500, bend.end()) / 4000.0), 38.0, 6.0);
+  EXPECT_GT(swingDb(envelope(audio.left), 500), 6.0);
+  std::vector<float> side(audio.left.size());
+  for (size_t i = 0; i < side.size(); ++i)
+    side[i] = audio.left[i] - audio.right[i];
+  EXPECT_GT(rms(side, 48000, 96000), 0.3 * rms(audio.left, 48000, 96000));
 }
 
 // Harmonics of 5 kHz that fold back must stay far below the note itself.

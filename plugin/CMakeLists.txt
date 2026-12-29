@@ -382,6 +382,7 @@ target_sources(${PROJECT_NAME}
         include/fx/FxParts.h
         src/FxEngine.cpp
         src/fx/FxDrive.cpp
+        src/fx/FxModulation.cpp
         include/ImageDeck.h
         include/Spread.h
         src/Spread.cpp

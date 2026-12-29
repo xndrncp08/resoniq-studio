@@ -68,6 +68,21 @@ constexpr std::array<FxSpec, kNumFxKinds> kSpecs{{
      {{{"gain", "Gain", "dB", 0.0f, 24.0f, 3.0f},
        {"ceiling", "Ceiling", "dB", -24.0f, 0.0f, -12.0f},
        {"release", "Release", "ms", 10.0f, 1000.0f, 100.0f, 120.0f}}}},
+    {FxKind::Tremolo, "tremolo", "Tremolo", 1.0f, 4,
+     {{{"rate", "Rate", "Hz", 0.1f, 15.0f, 5.0f, 4.0f},
+       {"depth", "Depth", "%", 0.0f, 100.0f, 55.0f},
+       {"shape", "Shape", "%", 0.0f, 100.0f, 20.0f},
+       {"harmonic", "Harmonic", "", 0.0f, 1.0f, 0.0f, 0.0f, true}}}},
+    {FxKind::Vibe, "vibe", "Vibe", 1.0f, 4,
+     {{{"rate", "Rate", "Hz", 0.1f, 10.0f, 1.2f, 1.6f},
+       {"depth", "Depth", "%", 0.0f, 100.0f, 70.0f},
+       {"colour", "Colour", "%", 0.0f, 100.0f, 50.0f},
+       {"vibrato", "Vibrato", "", 0.0f, 1.0f, 0.0f, 0.0f, true}}}},
+    {FxKind::Rotary, "rotary", "Rotary", 1.0f, 4,
+     {{{"speed", "Speed", "", 0.0f, 1.0f, 0.0f, 0.0f, true},
+       {"drive", "Drive", "", 0.0f, 10.0f, 2.0f},
+       {"balance", "Balance", "%", 0.0f, 100.0f, 50.0f},
+       {"distance", "Distance", "%", 0.0f, 100.0f, 40.0f}}}},
 }};
 
 using namespace fx;
@@ -591,6 +606,9 @@ std::unique_ptr<FxEngine> FxEngine::create(FxKind kind) {
     case FxKind::Fuzz: return fx::makeFuzz();
     case FxKind::BassDrive: return fx::makeBassDrive();
     case FxKind::Limiter: return fx::makeLimiter();
+    case FxKind::Tremolo: return fx::makeTremolo();
+    case FxKind::Vibe: return fx::makeVibe();
+    case FxKind::Rotary: return fx::makeRotary();
   }
   return nullptr;
 }
