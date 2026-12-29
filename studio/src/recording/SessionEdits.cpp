@@ -11,7 +11,7 @@ std::pair<std::int64_t, std::int64_t> reach(const Clip& c) {
   std::int64_t first = c.end(), last = c.position;
   for (const auto& t : c.takes) {
     first = std::min(first, c.origin() + t.at);
-    last = std::max(last, c.origin() + t.at + t.length);
+    last = std::max(last, c.origin() + t.at + t.length + t.tail);
   }
   return {std::max<std::int64_t>(0, first), last};
 }
@@ -179,7 +179,7 @@ bool crossfade(SessionData& d, const juce::String& leftId, const juce::String& r
   length = std::min({length, a.length, b.length});
   // First run the left clip on under the right one, then start the right one
   // earlier for whatever its take could not cover.
-  const auto leftReach = std::max(a.end(), a.origin() + a.take()->at + a.take()->length);
+  const auto leftReach = std::max(a.end(), a.origin() + a.take()->at + a.take()->length + a.take()->tail);
   const auto rightReach = std::min(b.position, std::max<std::int64_t>(0, b.origin() + b.take()->at));
   const auto end = std::min({b.position + length, leftReach, b.end()});
   if (end <= a.position) return false;

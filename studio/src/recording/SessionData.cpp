@@ -108,6 +108,7 @@ void fields(auto& f, Like<Take> auto& t) {
   f("wetFile", t.wet.file);
   f("wetStart", t.wet.start);
   f("length", t.length);
+  f("tail", t.tail);
   f("at", t.at);
   f("gainDb", t.gainDb);
   f("lostSamples", t.lostSamples);
@@ -242,7 +243,7 @@ void checkAll(const SessionData& s) {
       std::set<juce::String> takeIds;
       for (const auto& take : c.takes) {
         checkId(takeIds, take.id, "take");
-        check(take.length > 0 && take.length < kFurthest && std::abs(take.at) < kFurthest, "bad take length");
+        check(take.length > 0 && take.length < kFurthest && take.tail >= 0 && take.tail < kFurthest && std::abs(take.at) < kFurthest, "bad take length");
         checkFile(take.di);
         checkFile(take.wet);
       }

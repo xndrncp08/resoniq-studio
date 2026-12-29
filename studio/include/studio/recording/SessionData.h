@@ -41,6 +41,7 @@ struct Take {
   AudioRef di;                // dry signal, empty on an audio track
   AudioRef wet;               // what was heard
   std::int64_t length{0};
+  std::int64_t tail{0};       // `wet` rings on for this long after `length`
   std::int64_t at{0};         // where it begins, counted from the clip's origin
   double gainDb{0.0};         // set by loudness matching
   std::int64_t lostSamples{0};  // silence written where the disk fell behind

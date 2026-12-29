@@ -50,7 +50,7 @@ ClipLayer ClipLayer::of(const Track& track, bool dry, double sampleRate) {
     p.fadeIn = clip.fadeIn;
     p.fadeOut = clip.fadeOut;
     // A take that covers only part of its clip starts and stops softly there.
-    const auto takeStart = clip.origin() + take->at, takeEnd = takeStart + take->length;
+    const auto takeStart = clip.origin() + take->at, takeEnd = takeStart + take->length + (dry ? 0 : take->tail);
     p.fileOffset = source.start - takeStart;
     if (takeStart > p.start) {
       p.start = takeStart;
