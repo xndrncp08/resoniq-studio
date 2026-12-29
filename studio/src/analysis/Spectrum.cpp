@@ -44,6 +44,16 @@ int loudestBin(const float* power, int bins, double low, double high) noexcept {
 }
 }  // namespace
 
+double acPower(const float* x, std::size_t count) noexcept {
+  double sum = 0.0, square = 0.0;
+  for (std::size_t i = 0; i < count; ++i) {
+    sum += x[i];
+    square += static_cast<double>(x[i]) * x[i];
+  }
+  const double n = static_cast<double>(std::max<std::size_t>(1, count));
+  return std::max(0.0, square / n - sum * sum / (n * n));
+}
+
 PowerSpectrum::PowerSpectrum(int order)
     : length(1 << order), fft(plan(order)), window(at(length)), work(at(2 * length)), windowCorrelation(at(length / 4 + 1)) {
   double sum = 0.0;

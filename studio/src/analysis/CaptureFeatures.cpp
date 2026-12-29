@@ -9,15 +9,7 @@ using Signal = std::vector<float>;
 
 std::size_t length(double seconds, double rate) { return static_cast<std::size_t>(std::lround(seconds * rate)); }
 
-double rms(const float* x, std::size_t n) {
-  double sum = 0.0, square = 0.0;
-  for (std::size_t i = 0; i < n; ++i) {
-    sum += x[i];
-    square += static_cast<double>(x[i]) * x[i];
-  }
-  const double mean = sum / static_cast<double>(n);
-  return std::sqrt(std::max(0.0, square / static_cast<double>(n) - mean * mean));
-}
+double rms(const float* x, std::size_t n) { return std::sqrt(acPower(x, n)); }
 
 double meanOver(const Thirds& db, double lowHz, double highHz) {
   double sum = 0.0;

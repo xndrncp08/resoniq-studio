@@ -20,6 +20,9 @@ inline float powerToDb(double power) noexcept {
 inline float gainToDb(double gain) noexcept { return powerToDb(gain * gain); }
 inline float dbToGain(double db) noexcept { return static_cast<float>(std::pow(10.0, db / 20.0)); }
 
+// Mean square with DC taken out. 0 for no samples.
+double acPower(const float* samples, std::size_t count) noexcept;
+
 // Hann-windowed power spectrum. A sine of amplitude A reads A squared, so a
 // full-scale sine is 0 dBFS whatever the size.
 class PowerSpectrum {

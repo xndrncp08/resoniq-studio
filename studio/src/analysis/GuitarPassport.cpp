@@ -17,15 +17,7 @@ float medianOf(std::vector<float> v) {
   return *middle;
 }
 
-float rmsDb(const std::vector<float>& x) {
-  double sum = 0.0, square = 0.0;
-  for (const float v : x) {
-    sum += v;
-    square += static_cast<double>(v) * v;
-  }
-  const double n = static_cast<double>(x.size());
-  return std::max(-120.0f, powerToDb(std::max(0.0, square / n - sum * sum / (n * n))));
-}
+float rmsDb(const std::vector<float>& x) { return std::max(-120.0f, powerToDb(acPower(x.data(), x.size()))); }
 
 float peakDb(const std::vector<float>& x) {
   float peak = 0.0f;
