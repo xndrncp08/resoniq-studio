@@ -1,5 +1,8 @@
 #include "studio/analysis/Spectrum.h"
 
+#include <memory>
+#include <mutex>
+
 namespace resoniq {
 
 namespace {
@@ -23,6 +26,17 @@ double peakPosition(const float* power, int bins, int k) noexcept {
   return up ? k + offset : k - offset;
 }
 
+// Building a transform's tables takes far longer than using them, so each
+// size is built once. Using one changes nothing in it: any thread may.
+const juce::dsp::FFT& plan(int order) {
+  static std::mutex lock;
+  static std::array<std::unique_ptr<juce::dsp::FFT>, 31> plans;
+  const std::lock_guard hold(lock);
+  auto& entry = plans[at(order)];
+  if (entry == nullptr) entry = std::make_unique<juce::dsp::FFT>(order);
+  return *entry;
+}
+
 int loudestBin(const float* power, int bins, double low, double high) noexcept {
   const int first = std::clamp(static_cast<int>(std::ceil(low)), 1, bins - 1);
   const int last = std::clamp(static_cast<int>(std::floor(high)), first, bins - 1);
@@ -31,7 +45,7 @@ int loudestBin(const float* power, int bins, double low, double high) noexcept {
 }  // namespace
 
 PowerSpectrum::PowerSpectrum(int order)
-    : length(1 << order), fft(order), window(at(length)), work(at(2 * length)), windowCorrelation(at(length / 4 + 1)) {
+    : length(1 << order), fft(plan(order)), window(at(length)), work(at(2 * length)), windowCorrelation(at(length / 4 + 1)) {
   double sum = 0.0;
   for (int i = 0; i < length; ++i) {
     window[at(i)] = static_cast<float>(0.5 - 0.5 * std::cos(juce::MathConstants<double>::twoPi * i / length));
@@ -73,14 +87,50 @@ bool PowerSpectrum::autocorrelation(const float* power, float* r) {
   return true;
 }
 
-double bandPower(const float* power, int bins, double binHz, double lowHz, double highHz) noexcept {
+double binSum(const float* power, int bins, double binHz, double lowHz, double highHz) noexcept {
   // Bin k speaks for the frequencies half a bin either side of it.
   const double low = std::max(0.0, lowHz / binHz + 0.5), high = std::min<double>(bins, highHz / binHz + 0.5);
   double sum = 0.0;
   for (int k = static_cast<int>(low); k < high; ++k)
     sum += power[k] * (std::min(high, k + 1.0) - std::max(low, static_cast<double>(k)));
+  return std::max(0.0, sum);
+}
+
+double bandPower(const float* power, int bins, double binHz, double lowHz, double highHz) noexcept {
   // A Hann peak spreads a sine's A^2 into 1.5 A^2; its mean square is A^2 / 2.
-  return std::max(0.0, sum) / 3.0;
+  return binSum(power, bins, binHz, lowHz, highHz) / 3.0;
+}
+
+int orderHolding(int samples) noexcept {
+  int order = 1;
+  while ((1 << order) < samples) ++order;
+  return order;
+}
+
+Bins transform(const float* samples, int count, int order) {
+  const int size = 1 << order;
+  std::vector<float> work(at(2 * size), 0.0f);
+  std::copy_n(samples, std::min(count, size), work.begin());
+  plan(order).performRealOnlyForwardTransform(work.data(), true);
+  Bins out(at(size / 2 + 1));
+  for (std::size_t k = 0; k < out.size(); ++k) out[k] = {work[2 * k], work[2 * k + 1]};
+  return out;
+}
+
+std::vector<float> inverse(const Bins& bins) {
+  const std::size_t half = bins.size() - 1, size = 2 * half;
+  std::vector<float> work(2 * size, 0.0f);
+  for (std::size_t k = 0; k < bins.size(); ++k) {
+    work[2 * k] = bins[k].real();
+    work[2 * k + 1] = bins[k].imag();
+    if (k > 0 && k < half) {
+      work[2 * (size - k)] = bins[k].real();
+      work[2 * (size - k) + 1] = -bins[k].imag();
+    }
+  }
+  plan(orderHolding(static_cast<int>(size))).performRealOnlyInverseTransform(work.data());
+  work.resize(size);
+  return work;
 }
 
 std::array<double, kNumThirds> thirdPowers(const float* power, int bins, double binHz) noexcept {

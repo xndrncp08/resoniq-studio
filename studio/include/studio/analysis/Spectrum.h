@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <vector>
 
 namespace resoniq {
@@ -37,13 +38,24 @@ public:
 
 private:
   int length;
-  juce::dsp::FFT fft;
+  const juce::dsp::FFT& fft;
   std::vector<float> window, work, windowCorrelation;
   double scale{1.0};
 };
 
-// Mean square of the part of the signal between two frequencies. Counts
-// shares of bins, so narrow bands stay exact on average.
+// The plain transform, no window, for impulse responses and correlation:
+// bins 0 to Nyquist of `count` samples, padded with silence to 2^order.
+using Bins = std::vector<std::complex<float>>;
+Bins transform(const float* samples, int count, int order);
+std::vector<float> inverse(const Bins& bins);
+int orderHolding(int samples) noexcept;  // smallest power of two that fits them
+
+// Sum of the bins between two frequencies. Counts shares of bins, so narrow
+// bands stay exact on average.
+double binSum(const float* power, int bins, double binHz, double lowHz, double highHz) noexcept;
+
+// Mean square of the part of the signal between two frequencies, from a
+// PowerSpectrum.
 double bandPower(const float* power, int bins, double binHz, double lowHz, double highHz) noexcept;
 
 // Third-octave bands, 20 Hz to 20 kHz. Band 17 is 1 kHz.
