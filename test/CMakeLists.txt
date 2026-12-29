@@ -52,6 +52,7 @@ target_sources(DspTests PRIVATE
     src/nam_normalize_tests.cpp
     src/nam_a2_engine_tests.cpp
     src/outgain_tests.cpp
+    src/performance_tests.cpp
     src/padless_wav_tests.cpp
     src/pitch_shift_tests.cpp
     src/preset_tests.cpp
@@ -84,6 +85,7 @@ target_sources(DspTests PRIVATE
     ../plugin/src/Processor.cpp
     ../plugin/src/ProcessorChain.cpp
     ../plugin/src/ProcessorHistory.cpp
+    ../plugin/src/ProcessorMetrics.cpp
     ../plugin/src/ProcessorModelLoader.cpp
     ../plugin/src/ProcessorPresets.cpp
     ../plugin/src/ProcessorScenes.cpp

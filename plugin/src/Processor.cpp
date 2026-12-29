@@ -900,6 +900,7 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
 
   // CPU readout: proportion of the callback budget spent in processBlock.
   loadMeasurer.reset(sampleRate, samplesPerBlock);
+  resetPerformanceMetrics();
 
   juce::Logger::writeToLog("[Processor] prepareToPlay: sampleRate=" + juce::String(sampleRate) +
                            ", samplesPerBlock=" + juce::String(samplesPerBlock));
@@ -1251,6 +1252,7 @@ void TONE3000Processor::processLane(ChainSide side, juce::AudioBuffer<float>& bu
     if (block->type == ChainBlockType::INSERT) {
       continue;  // Insert block is pass-through, no audio effect
     }
+    const ScopedMicros blockTimer([&](double us) { block->load.pendingMicros += us; });
 
     // Wet-path fade (see ChainBlock.h): power toggles and pending engine
     // swaps glide the block's wet mix to silence instead of splicing the
@@ -1324,6 +1326,7 @@ void TONE3000Processor::processLane(ChainSide side, juce::AudioBuffer<float>& bu
         blockInputPeak = bufferPeak(buffer, numChannels, numSamples);
       }
 
+      block->load.countClips(blockInputPeak, 0.0f);
       const float blockInputDb =
           blockInputPeak > 0.0f ? juce::Decibels::gainToDecibels(blockInputPeak) : -60.0f;
       block->inputMeterDb.store(std::max(-60.0f, blockInputDb));
@@ -1567,6 +1570,7 @@ void TONE3000Processor::processLane(ChainSide side, juce::AudioBuffer<float>& bu
     };
     block->outputMeterDbL.store(peakDb(blockOutputPeakL));
     block->outputMeterDbR.store(peakDb(numChannels > 1 ? blockOutputPeakR : blockOutputPeakL));
+    block->load.countClips(0.0f, std::max(blockOutputPeakL, blockOutputPeakR));
 
     // Feed the EQ editor's analyzer with the block's final output, only while
     // that block's EQ view is actually open in the UI. With two voices the
@@ -1924,6 +1928,8 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
   // Times this whole callback against its real-time budget (the CPU readout).
   juce::AudioProcessLoadMeasurer::ScopedTimer loadTimer(loadMeasurer, buffer.getNumSamples());
   T3K_PROFILE_BLOCK(buffer.getNumSamples(), hostSampleRate);
+  const double budgetMicros = 1.0e6 * buffer.getNumSamples() / hostSampleRate;
+  const ScopedMicros callbackTimer([&](double us) { callbackLoad.add(us, budgetMicros); });
 
   // Mapped MIDI first, so parameter moves (bypass stomps, expression sweeps)
   // land before this block's cached-parameter refresh below.
@@ -2162,6 +2168,7 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
       processImageStage(channels[0], channels[1], sliceLen, stereoRig);
     }
     advancePreVoices(numSamples);
+    publishBlockLoads(budgetMicros);
   };
 
   {

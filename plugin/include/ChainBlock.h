@@ -13,6 +13,7 @@
 #include "ChainOversampler.h"
 #include "FxEngine.h"
 #include "IrTail.h"
+#include "LoadMeter.h"
 #include "NamEngine.h"
 
 // Chain block types
@@ -337,6 +338,9 @@ struct ChainBlock {
   std::atomic<float> inputMeterDb{-60.0f};
   std::atomic<float> outputMeterDbL{-60.0f};
   std::atomic<float> outputMeterDbR{-60.0f};
+
+  // What this block costs and how often it clips (getPerformanceMetrics).
+  BlockLoad load;
 
   // Per-block 6-band EQ: on the wet signal after the model by default
   // (before Out Gain and the mix), or between the input gain and the model

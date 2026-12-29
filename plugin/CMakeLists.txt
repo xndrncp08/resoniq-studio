@@ -399,6 +399,7 @@ target_sources(${PROJECT_NAME}
         src/MidiMapper.cpp
         src/ProcessorChain.cpp
         src/ProcessorHistory.cpp
+        src/ProcessorMetrics.cpp
         src/ProcessorPresets.cpp
         src/ProcessorScenes.cpp
         src/ProcessorState.cpp

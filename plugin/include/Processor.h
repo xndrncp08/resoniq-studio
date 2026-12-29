@@ -382,6 +382,22 @@ public:
   // -60 floor. Designed to be polled once per UI frame.
   juce::var getMeterLevels() const;
 
+  /** Live performance figures, always on (ProcessorMetrics.cpp). Percentages
+      are of the callback's own duration; peaks and counts run since the last
+      reset. A block that forks onto worker threads, or runs beside another
+      chain, is timed by the wall clock, so blocks can add up to more than
+      the callback.
+      { sampleRate, bufferSize, budgetUs,
+        callback: { smoothedUs, peakUs, smoothedPercent, peakPercent,
+                    callbacks, overBudget },
+        latency:  { samples, ms, resamplerSamples, pitchShiftSamples },
+        blocks:   [{ blockId, lane, smoothedUs, peakUs, smoothedPercent,
+                     peakPercent, inputClips, outputClips }] }
+      Clip counts are chain passes that went over full scale. The latency is
+      the engine's own: the device's buffers are not in it. */
+  juce::var getPerformanceMetrics() const;
+  void resetPerformanceMetrics();
+
   // Per-block EQ (wet-only post-model by default, pre-model when its pre flag is on).
   // setBlockEqBand takes { type, freqHz, gainDb, q } for one band, the undo
   // stack's mutation granularity. Band drags defer their revision bump like
@@ -1642,6 +1658,10 @@ private:
   // Audio-callback load (timed around processBlock); ships to the UI as the
   // `cpu` field of getMeterLevels for the hint-bar readout.
   juce::AudioProcessLoadMeasurer loadMeasurer;
+  // The same callback for getPerformanceMetrics: absolute time, peak and
+  // overruns. Per-block figures live on each block (ChainBlock::load).
+  CallbackLoad callbackLoad;
+  void publishBlockLoads(double budgetMicros) noexcept;
 
   // Meter level tracking, per channel (mono sources report L == R).
   mutable std::atomic<float> inputMeterLevelL{-60.0f};
