@@ -28,10 +28,13 @@ enum class FxKind {
   Chorus,
   Flanger,
   Delay,
-  Reverb
+  Reverb,
+  Fuzz,
+  BassDrive,
+  Limiter
 };
 
-inline constexpr int kNumFxKinds = 10;
+inline constexpr int kNumFxKinds = 13;
 inline constexpr int kMaxFxParams = 5;
 
 // Values are stored in their own unit (dB, ms, Hz), never normalized, so
@@ -87,7 +90,7 @@ public:
   // How long the pedal rings after its input stops.
   virtual double tailSeconds(const FxValues&) const noexcept { return 0.0; }
 
-  // Compressor gain reduction in dB (>= 0), for its meter.
+  // Compressor and Limiter gain reduction in dB (>= 0), for their meter.
   float gainReductionDb() const noexcept { return gainReduction.load(std::memory_order_relaxed); }
 
 protected:

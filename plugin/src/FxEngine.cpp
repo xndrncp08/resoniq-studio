@@ -1,5 +1,6 @@
 #include "FxEngine.h"
 
+#include "fx/FxEngines.h"
 #include "fx/FxParts.h"
 
 namespace {
@@ -52,6 +53,21 @@ constexpr std::array<FxSpec, kNumFxKinds> kSpecs{{
        {"damping", "Damping", "Hz", 1000.0f, 16000.0f, 6000.0f, 4500.0f},
        {"predelay", "Pre-delay", "ms", 0.0f, 150.0f, 15.0f, 35.0f},
        {"lowcut", "Low Cut", "Hz", 20.0f, 500.0f, 120.0f, 120.0f}}}},
+    {FxKind::Fuzz, "fuzz", "Fuzz", 1.0f, 4,
+     {{{"fuzz", "Fuzz", "", 0.0f, 10.0f, 6.0f},
+       {"tone", "Tone", "", 0.0f, 10.0f, 5.0f},
+       {"bias", "Bias", "%", 0.0f, 100.0f, 30.0f},
+       {"level", "Level", "dB", -24.0f, 12.0f, 0.0f}}}},
+    {FxKind::BassDrive, "bassdrive", "Bass Drive", 1.0f, 5,
+     {{{"drive", "Drive", "", 0.0f, 10.0f, 4.0f},
+       {"tone", "Tone", "", 0.0f, 10.0f, 5.0f},
+       {"crossover", "Crossover", "Hz", 60.0f, 1000.0f, 220.0f, 250.0f},
+       {"blend", "Blend", "%", 0.0f, 100.0f, 60.0f},
+       {"level", "Level", "dB", -24.0f, 12.0f, 0.0f}}}},
+    {FxKind::Limiter, "limiter", "Limiter", 1.0f, 3,
+     {{{"gain", "Gain", "dB", 0.0f, 24.0f, 3.0f},
+       {"ceiling", "Ceiling", "dB", -24.0f, 0.0f, -12.0f},
+       {"release", "Release", "ms", 10.0f, 1000.0f, 100.0f, 120.0f}}}},
 }};
 
 using namespace fx;
@@ -572,6 +588,9 @@ std::unique_ptr<FxEngine> FxEngine::create(FxKind kind) {
     case FxKind::Flanger: return std::make_unique<Flanger>();
     case FxKind::Delay: return std::make_unique<Delay>();
     case FxKind::Reverb: return std::make_unique<Reverb>();
+    case FxKind::Fuzz: return fx::makeFuzz();
+    case FxKind::BassDrive: return fx::makeBassDrive();
+    case FxKind::Limiter: return fx::makeLimiter();
   }
   return nullptr;
 }

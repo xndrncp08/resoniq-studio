@@ -75,6 +75,7 @@ target_sources(DspTests PRIVATE
     ../plugin/src/BlockSpectrum.cpp
     ../plugin/src/ContentHash.cpp
     ../plugin/src/FxEngine.cpp
+    ../plugin/src/fx/FxDrive.cpp
     ../plugin/src/LegacyParamIds.cpp
     ../plugin/src/MidiMapper.cpp
     ../plugin/src/NamEngine.cpp

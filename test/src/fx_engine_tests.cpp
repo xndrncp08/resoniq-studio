@@ -123,6 +123,70 @@ FxValues with(FxKind kind, std::initializer_list<std::pair<const char*, float>> 
   return v;
 }
 
+constexpr int kFftSize = 1 << 16;
+constexpr double kBinHz = kRate / kFftSize;
+
+// Amplitudes per bin of the last kFftSize samples, Blackman-Harris window.
+std::vector<double> spectrum(const std::vector<float>& x) {
+  std::vector<float> data(2 * kFftSize);
+  const size_t from = x.size() - kFftSize;
+  for (size_t i = 0; i < kFftSize; ++i) {
+    const double p = juce::MathConstants<double>::twoPi * static_cast<double>(i) / kFftSize;
+    const double w =
+        0.35875 - 0.48829 * std::cos(p) + 0.14128 * std::cos(2 * p) - 0.01168 * std::cos(3 * p);
+    data[i] = static_cast<float>(w * x[from + i]);
+  }
+  juce::dsp::FFT(16).performFrequencyOnlyForwardTransform(data.data());
+  std::vector<double> out(kFftSize / 2);
+  for (size_t i = 0; i < out.size(); ++i)
+    out[i] = data[i] * 2.0 / (0.35875 * kFftSize);
+  return out;
+}
+
+double loudest(const std::vector<double>& spectrum, double fromHz, double toHz) {
+  double top = 0.0;
+  for (auto i = static_cast<size_t>(fromHz / kBinHz); i < static_cast<size_t>(toHz / kBinHz); ++i)
+    top = std::max(top, spectrum[i]);
+  return top;
+}
+
+// The loudest thing below 20 kHz that is not a harmonic of the note, in dB
+// against the note. `guard` leaves room around each harmonic for the sidebands
+// of a pedal that modulates.
+double worstAlias(FxKind kind, const FxValues& v, float amplitude, double guard = 10.0) {
+  constexpr int kNote = 6827;  // a prime number of bins, 5 kHz
+  auto fx = FxEngine::create(kind);
+  Stereo audio = sine(kNote * kBinHz, amplitude, 48000 + kFftSize);
+  run(*fx, audio, v);
+  const auto bins = spectrum(audio.left);
+  const int width = static_cast<int>(guard / kBinHz);
+  double alias = 0.0;
+  for (int i = static_cast<int>(20.0 / kBinHz); i < static_cast<int>(20000.0 / kBinHz); ++i) {
+    const int away = std::min(i % kNote, kNote - i % kNote);
+    if (away > width)
+      alias = std::max(alias, bins[static_cast<size_t>(i)]);
+  }
+  return db(alias / loudest(bins, kNote * kBinHz - guard, kNote * kBinHz + guard));
+}
+
+// Total harmonic distortion of a steady note, as a ratio.
+double distortion(FxKind kind, const FxValues& v, double hz, float amplitude) {
+  auto fx = FxEngine::create(kind);
+  Stereo audio = sine(hz, amplitude, 96000);
+  run(*fx, audio, v);
+  double sum = 0.0;
+  for (int h = 2; h <= 20 && hz * h < 20000.0; ++h)
+    sum += juce::square(toneLevel(audio.left, hz * h));
+  return std::sqrt(sum) / toneLevel(audio.left, hz);
+}
+
+double gainAt(FxKind kind, const FxValues& v, double hz, float amplitude) {
+  auto fx = FxEngine::create(kind);
+  Stereo audio = sine(hz, amplitude, 96000);
+  run(*fx, audio, v);
+  return db(toneLevel(audio.left, hz) / amplitude);
+}
+
 class EveryFx : public ::testing::TestWithParam<int> {
 protected:
   FxKind kind() const { return static_cast<FxKind>(GetParam()); }
@@ -301,6 +365,139 @@ TEST(FxBoostTest, AppliesExactlyItsGain) {
   Stereo audio = sine(1000, 0.05f, 96000);
   run(*fx, audio, with(FxKind::Boost, {{"gain", 12.0f}}));
   EXPECT_NEAR(db(toneLevel(audio.left, 1000) / 0.05), 12.0, 0.05);
+}
+
+// The newer pedals sit at the level of what goes in. (The first ten predate
+// the rule, and Boost and the two clippers are meant to be louder.)
+TEST(FxLoudnessTest, DefaultsKeepTheLevelOfAPluckedNote) {
+  for (int k = static_cast<int>(FxKind::Fuzz); k < kNumFxKinds; ++k) {
+    const FxSpec& spec = fxSpec(static_cast<FxKind>(k));
+    double in = 0.0, out = 0.0;
+    for (const double hz : {82.4, 110.0, 196.0, 329.6}) {
+      auto fx = FxEngine::create(spec.kind);
+      const Stereo dry = pluck(hz, 0.3f, 72000);
+      Stereo wet = dry;
+      run(*fx, wet, spec.defaults());
+      for (size_t i = 0; i < dry.left.size(); ++i) {
+        in += juce::square(dry.left[i]);
+        out += juce::square(dry.left[i] + spec.defaultMix * (wet.left[i] - dry.left[i]));
+      }
+    }
+    EXPECT_NEAR(10.0 * std::log10(out / in), 0.0, 3.0) << spec.id;
+  }
+}
+
+// Everything in the audible band that is not a harmonic, at the hardest
+// settings of every pedal that bends a waveform.
+TEST(FxAliasingTest, StaysFiftyDbUnderTheNote) {
+  const auto check = [](FxKind kind, const FxValues& v, double guard = 10.0) {
+    for (const float amplitude : {0.1f, 0.5f})
+      EXPECT_LT(worstAlias(kind, v, amplitude, guard), -50.0) << fxSpec(kind).id << " " << amplitude;
+  };
+  check(FxKind::Compressor, fxSpec(FxKind::Compressor).defaults());
+  check(FxKind::Overdrive, with(FxKind::Overdrive, {{"drive", 10.0f}, {"tone", 10.0f}}));
+  check(FxKind::Distortion, with(FxKind::Distortion, {{"drive", 10.0f}, {"tone", 10.0f}}));
+  for (const float bias : {0.0f, 50.0f, 100.0f})
+    check(FxKind::Fuzz, with(FxKind::Fuzz, {{"fuzz", 10.0f}, {"tone", 10.0f}, {"bias", bias}}));
+  check(FxKind::BassDrive,
+        with(FxKind::BassDrive, {{"drive", 10.0f}, {"tone", 10.0f}, {"blend", 100.0f}}));
+  for (const float release : {10.0f, 100.0f})
+    check(FxKind::Limiter,
+          with(FxKind::Limiter, {{"gain", 24.0f}, {"ceiling", -24.0f}, {"release", release}}));
+}
+
+TEST(FxFuzzTest, CleansUpWhenPlayedSoftly) {
+  const FxValues v = fxSpec(FxKind::Fuzz).defaults();
+  EXPECT_GT(distortion(FxKind::Fuzz, v, 220, 0.3f), 0.3);
+  EXPECT_LT(distortion(FxKind::Fuzz, v, 220, 0.01f), 0.08);
+}
+
+TEST(FxFuzzTest, IsLopsided) {
+  auto fx = FxEngine::create(FxKind::Fuzz);
+  Stereo audio = sine(220, 0.1f, 96000);
+  run(*fx, audio, fxSpec(FxKind::Fuzz).defaults());
+  // A symmetric clipper has no second harmonic at all.
+  EXPECT_GT(db(toneLevel(audio.left, 440) / toneLevel(audio.left, 220)), -25.0);
+}
+
+TEST(FxFuzzTest, ExtremeBiasGatesQuietNotesOnly) {
+  const auto level = [](float bias, float amplitude) {
+    auto fx = FxEngine::create(FxKind::Fuzz);
+    Stereo audio = sine(220, amplitude, 96000);
+    run(*fx, audio, with(FxKind::Fuzz, {{"bias", bias}}));
+    return rms(audio.left, 48000, 96000);
+  };
+  EXPECT_LT(level(100.0f, 0.008f), 1.0e-6);  // shut, not just quiet
+  EXPECT_GT(level(30.0f, 0.008f), 1.0e-3);
+  EXPECT_GT(level(100.0f, 0.3f), 0.05);
+}
+
+TEST(FxBassDriveTest, IsFlatAtMinimumDrive) {
+  for (const float crossover : {60.0f, 220.0f, 1000.0f}) {
+    const FxValues v = with(FxKind::BassDrive, {{"drive", 0.0f}, {"blend", 100.0f}, {"tone", 0.0f},
+                                               {"crossover", crossover}});
+    for (const double hz : {31.0, 60.0, 220.0, 500.0, 1000.0, 4000.0, 12000.0, 18000.0})
+      EXPECT_NEAR(gainAt(FxKind::BassDrive, v, hz, 0.3f), 0.0, 0.05) << crossover << " " << hz;
+  }
+}
+
+TEST(FxBassDriveTest, DrivesOnlyWhatIsAboveTheCrossover) {
+  const FxValues v = with(FxKind::BassDrive, {{"drive", 10.0f}, {"blend", 100.0f}});
+  EXPECT_LT(distortion(FxKind::BassDrive, v, 41, 0.3f), 0.005);
+  EXPECT_NEAR(gainAt(FxKind::BassDrive, v, 41, 0.3f), 0.0, 0.5);
+  EXPECT_GT(distortion(FxKind::BassDrive, v, 1000, 0.3f), 0.15);
+}
+
+TEST(FxLimiterTest, NeverExceedsTheCeiling) {
+  for (const float ceiling : {-24.0f, -6.0f, 0.0f}) {
+    for (const float release : {10.0f, 1000.0f}) {
+      auto fx = FxEngine::create(FxKind::Limiter);
+      Stereo audio = noise(1.0f, 96000);
+      // From silence to full scale and back, the attack a limiter gets wrong.
+      for (size_t i = 0; i < audio.left.size(); ++i)
+        if ((i / 2400) % 2 == 0)
+          audio.left[i] = audio.right[i] = 0.0f;
+      run(*fx, audio,
+          with(FxKind::Limiter, {{"gain", 24.0f}, {"ceiling", ceiling}, {"release", release}}));
+      const float limit = std::pow(10.0f, ceiling / 20.0f);
+      EXPECT_LE(peak(audio.left), limit);
+      EXPECT_LE(peak(audio.right), limit);
+      EXPECT_GT(peak(audio.left), 0.99f * limit);
+    }
+  }
+}
+
+TEST(FxLimiterTest, IsTransparentAndOnTimeBelowTheCeiling) {
+  auto fx = FxEngine::create(FxKind::Limiter);
+  Stereo audio = noise(0.2f, 9600);
+  const std::vector<float> dry = audio.left;
+  run(*fx, audio, with(FxKind::Limiter, {{"gain", 0.0f}, {"ceiling", -6.0f}}));
+  EXPECT_EQ(audio.left, dry);
+  EXPECT_FLOAT_EQ(fx->gainReductionDb(), 0.0f);
+}
+
+TEST(FxLimiterTest, ReportsItsReductionAndReleasesOnTime) {
+  auto fx = FxEngine::create(FxKind::Limiter);
+  const FxValues v = with(FxKind::Limiter, {{"gain", 12.0f}, {"ceiling", -12.0f}, {"release", 200.0f}});
+  Stereo loud = sine(1000, 0.5f, 48000);
+  run(*fx, loud, v);
+  EXPECT_NEAR(fx->gainReductionDb(), 18.0f, 0.1f);
+
+  // The envelope falls by 63% in the release time, after the 12 ms hold.
+  Stereo quiet(static_cast<int>(kRate * 0.212));
+  run(*fx, quiet, v);
+  EXPECT_NEAR(fx->gainReductionDb(), 18.0f - 8.69f, 0.6f);
+}
+
+TEST(FxLimiterTest, IndependentChannelsDoNotDuckEachOther) {
+  for (const bool independent : {false, true}) {
+    auto fx = FxEngine::create(FxKind::Limiter);
+    Stereo audio = sine(1000, 0.5f, 96000);
+    for (float& x : audio.right)
+      x *= 0.02f;
+    run(*fx, audio, with(FxKind::Limiter, {{"gain", 0.0f}, {"ceiling", -20.0f}}), 64, independent);
+    EXPECT_NEAR(db(toneLevel(audio.right, 1000) / 0.01), independent ? 0.0 : -14.0, 0.1);
+  }
 }
 
 // Harmonics of 5 kHz that fold back must stay far below the note itself.
