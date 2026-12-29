@@ -11,6 +11,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -237,3 +239,58 @@ inline float settledMaxChannelDiff(const std::vector<float>& l, const std::vecto
     maxDiff = std::max(maxDiff, std::abs(l[i] - r[i]));
   return maxDiff;
 }
+
+// Plays a seamless 250 Hz loop into the processor from a thread of its own,
+// faster than realtime, and watches the output for steps: edits under signal
+// may dip to silence but must not jump.
+struct ClickWatch {
+  static constexpr int kBlock = 512;
+
+  explicit ClickWatch(TONE3000Processor& p) : proc(p), pump([this] { run(); }) {
+    juce::Thread::sleep(400);  // past the fade-in
+    steady = during([] { juce::Thread::sleep(200); });
+    EXPECT_GT(steady, 1.0e-5f) << "the rig should be sounding";
+  }
+  ~ClickWatch() {
+    stop.store(true);
+    pump.join();
+  }
+
+  // Largest sample-to-sample step from the start of `edit` to well after it.
+  template <typename Fn>
+  float during(Fn&& edit) {
+    step.store(0.0f);
+    edit();
+    juce::Thread::sleep(200);
+    return step.load();
+  }
+
+  float steady = 0.0f;
+
+private:
+  void run() {
+    const auto sine = makeSine(93 * kBlock, 250.0, 0.4f);
+    juce::AudioBuffer<float> buffer(2, kBlock);
+    juce::MidiBuffer midi;
+    float last[2] = {};
+    for (int at = 0; !stop.load(); at = (at + kBlock) % static_cast<int>(sine.size())) {
+      for (int ch = 0; ch < 2; ++ch)
+        buffer.copyFrom(ch, 0, sine.data() + at, kBlock);
+      proc.processBlock(buffer, midi);
+      float largest = 0.0f;
+      for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < kBlock; ++i) {
+          const float x = buffer.getSample(ch, i);
+          largest = std::max(largest, std::abs(x - last[ch]));
+          last[ch] = x;
+        }
+      step.store(std::max(step.load(), largest));
+      juce::Thread::sleep(1);
+    }
+  }
+
+  TONE3000Processor& proc;
+  std::atomic<bool> stop{false};
+  std::atomic<float> step{0.0f};
+  std::thread pump;
+};

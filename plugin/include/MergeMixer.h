@@ -57,6 +57,7 @@ struct MergeMixerParams {
   bool alignEnabled = false;
   float alignOffset = 0.5f;  // alignOffset, normalized bipolar; 0.5 = 0 ms
   bool stereoBus = false;    // false: mono law, pans inert
+  float monoGain = 0.5f;     // the mono law's ½; 1 for the bands of a frequency split
 };
 
 class MergeMixer {
@@ -120,7 +121,7 @@ public:
 private:
   static ImageGains gainsFor(const MergeMixerParams& p) {
     return imageMatrixGains(p.stereoBus, !p.stereoBus, p.balance, p.panLeft, p.panRight,
-                            p.soloLeft, p.soloRight, p.invertLeft, p.invertRight);
+                            p.soloLeft, p.soloRight, p.invertLeft, p.invertRight, p.monoGain);
   }
 
   static constexpr double kGainRampSeconds = 0.02;

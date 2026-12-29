@@ -2,7 +2,8 @@
 
 How the two chains of a stereo rig share blocks. Code: `Processor.h`
 (routing API and state), `ProcessorChain.cpp` (gestures, lane shaping),
-`Processor.cpp` (`processChainStage`), `MergeMixer.h`,
+`ProcessorSplit.cpp` (the branch's mode), `Processor.cpp`
+(`processChainStage`), `MergeMixer.h`, `FrequencySplit.h`,
 `ChainSnapshotMigration.h`, `plugin/ui/views/gallery/ChainView.*`.
 
 ## 1. Model
@@ -33,12 +34,18 @@ State (`chainMutex`):
 struct SharedLane {
   bool active{false};
   ChainSide home{ChainSide::Left};  // the chain its blocks came from and return to
+  bool split{false};                // the branch only: a frequency split
+  float crossoverHz{500};
 };
 SharedLane chainBranch;  // lane(Head)
 SharedLane chainMerge;   // lane(Tail)
 ```
 
 `home` affects neither routing nor sound.
+
+A branch has a **mode**. *Full range*, the default, sends both chains the
+whole signal. *Frequency split* sends the Left chain what is below the
+crossover and the Right chain what is above it.
 
 ### Rules
 
@@ -52,7 +59,10 @@ SharedLane chainMerge;   // lane(Tail)
    single channel while branched; the stereo and dual-mono feeds are not
    offered.
 6. `swapChains` swaps Left and Right. The shared lanes stay; their `home`
-   flips with the chains.
+   flips with the chains. A frequency split stays as it is: low is always
+   Left, so the two chains trade bands.
+7. A new branch starts at full range and 500 Hz. Mono mode keeps the mode
+   and does not apply it: the Left chain hears everything.
 
 ### Lane shape
 
@@ -75,6 +85,8 @@ bool setChainBranch(const juce::String& side, const std::string& afterBlockId);
 bool clearChainBranch();
 bool setChainMerge(const juce::String& side, const std::string& afterBlockId);
 bool clearChainMerge();
+bool setBranchMode(const juce::String& mode);  // "full" | "split"
+bool setBranchCrossover(double hz);            // clamped to 60 Hz .. 6 kHz
 bool moveBlockToChain(const std::string& blockId, const juce::String& side, int index);
 ```
 
@@ -85,7 +97,11 @@ bool moveBlockToChain(const std::string& blockId, const juce::String& side, int 
 | `clearChainBranch` / `clearChainMerge` | The shared blocks return to `home`. | mono mode, not set |
 | `moveBlockToChain` | Moves a block into `"left"`, `"right"`, `"head"` or `"tail"` at `index`. Works in mono mode between the lanes it plays. | source or target lane not live; an empty slot on an unrouted rig |
 
-Each is a `ChainEditFade` mute-splice and one undo step.
+| `setBranchMode` | Switches what the branch sends the chains. | mono mode, not branched, already in that mode |
+| `setBranchCrossover` | Glides the crossover (50 ms, log scale). | not branched |
+
+Each is a `ChainEditFade` mute-splice and one undo step, except the
+crossover: it needs no mute, and a whole drag is one step.
 
 ## 3. Audio
 
@@ -93,7 +109,7 @@ Each is a `ChainEditFade` mute-splice and one undo step.
 
 | Step | Stereo mode | Mono mode |
 |---|---|---|
-| Head | on channel 0, then copied to channel 1 | on the whole buffer |
+| Head | on channel 0, then copied to channel 1, or split by `FrequencySplit` into low on 0 and high on 1 | on the whole buffer |
 | Chains | Left on channel 0 ∥ Right on channel 1 (`processChainPair`, forked across cores when both have work) | Left on the whole buffer |
 | Merge | `MergeMixer` mixes both chains onto the bus | none |
 | Tail | on the bus (`rtChainChannels` wide) | on the whole buffer |
@@ -111,6 +127,22 @@ the Head is followed by the chains and the Tail, each chain by the Tail
 side's signal path: the Head, that chain, the Tail. The MIDI map labels a
 mapping from the same path (`ChainState::pathBlocks`).
 
+### Frequency split
+
+`FrequencySplit` is a fourth-order Linkwitz-Riley crossover at the chain
+rate. Both bands are 6 dB down at the crossover and in phase everywhere, so
+with nothing in the chains they add back up to the input's spectrum within
+0.1 dB. What is left is the crossover's own phase shift: a split merged
+straight back is flat, not bit-identical like a full-range branch. It adds
+no latency.
+
+Two bands are two halves of one signal rather than two copies of it, so
+every mono sum of the chains (the merge's mono bus, the post-chain mono
+fold) takes them at 1 instead of ½. The level is that of the plain branch.
+
+While an auto-align probe runs, both chains get the whole sweep: the
+measurement compares them, and two different bands have nothing in common.
+
 ### Merge mixer
 
 `MergeMixer` runs in place on the two chain channels:
@@ -124,7 +156,7 @@ mapping from the same path (`ChainState::pathBlocks`).
 | Bus | When | Law |
 |---|---|---|
 | Stereo | stereo rig and no loaded, enabled NAM in the Tail | balance × constant-power pan; solo and polarity per chain |
-| Mono | a NAM in the Tail, or a mono rig | `½ · balance · solo · polarity` per chain on both channels; pans inert |
+| Mono | a NAM in the Tail, or a mono rig | `½ · balance · solo · polarity` per chain on both channels (1 instead of ½ behind a frequency split); pans inert |
 
 The merge joins the chains, not the channels: the bus stays as wide as what
 follows can use. A NAM is mono by nature, so it gets the sum of both
@@ -154,6 +186,8 @@ A routing adds no latency.
 ```
 ChainSnapshot  stereoEnabled
                branched, branchSide   only when branched
+               branchMode="split"     only when split
+               branchCrossover        only when not 500 Hz
                merged,   mergeSide    only when merged
   HeadChainBlocks                     only when branched
   ChainBlocks                         the Left chain
@@ -165,10 +199,13 @@ ChainSnapshot  stereoEnabled
 
 ```
 chain, chainRight          the chains (chainRight in stereo mode)
-chainHead, branch: {}      only when branched
+chainHead, branch: {mode, crossoverHz}   only when branched; mode "full" | "split"
 chainTail, merge: {mono}   only when merged; mono = the bus is summed
 activeSide                 "left" | "right" | "head" | "tail"
 ```
+
+A snapshot without `branchMode` is a full-range branch, which is what every
+rig saved before the split existed is. Nothing to migrate.
 
 ### Migration
 
@@ -278,7 +315,7 @@ included.
   `ChainSide` (`ChainState.h`). Loops over `kChainSides` on both sides
   (snapshots, restore, the chain state, the views) pick it up everywhere
   else.
-- **Routing parameters** (a split mode, a merge level) belong on
+- **Routing parameters** (as the split has; a merge level) belong on
   `SharedLane` and in the `branch` / `merge` objects of the chain state,
   which are objects for that reason.
 - **A snapshot format change** adds a case to `chain_snapshot::migrated`
@@ -292,5 +329,8 @@ included.
   `multicore_tests.cpp`: audio identity and equivalence (branch + merge
   equals the mono chain bit for bit, fork equals serial), mixer laws,
   click-free edits.
+- `test/src/frequency_split_tests.cpp`: the crossover's flatness, slopes and
+  glide, the split through the processor at every rate, oversampling factor
+  and mono fold, and its way through undo, state and presets.
 - `RoutingTests` in the UI testbed self-tests: the menu, both points, focus,
   keyboard moves across lanes, and the mock backend against the rules above.

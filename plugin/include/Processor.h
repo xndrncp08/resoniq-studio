@@ -27,6 +27,7 @@
 #include "NoiseGate.h"
 #include "OutputGuard.h"
 #include "PitchShift.h"
+#include "FrequencySplit.h"
 #include "ImageGains.h"
 #include "Spread.h"
 #include "MergeMixer.h"
@@ -456,6 +457,15 @@ public:
   bool clearChainBranch();
   bool setChainMerge(const juce::String& side, const std::string& afterBlockId);
   bool clearChainMerge();
+
+  // What the branch sends each chain. "full": both hear the whole signal.
+  // "split": the Left chain hears what is below the crossover, the Right
+  // chain what is above it (FrequencySplit.h). A branch starts out "full" at
+  // 500 Hz. The mode rides the chain-edit fade; the crossover (60 Hz to
+  // 6 kHz) glides, and a drag is one undo step. Both are rejected without a
+  // branch, the mode also in mono mode.
+  bool setBranchMode(const juce::String& mode);
+  bool setBranchCrossover(double hz);
 
   // How a stereo source feeds the chain(s). Interfaces usually expose stereo
   // pairs (line 1+2) even when only one jack is plugged in, and a DAW's
@@ -1154,6 +1164,9 @@ private:
   struct SharedLane {
     bool active{false};
     ChainSide home{ChainSide::Left};
+    // The branch only: a frequency split instead of a copy to both chains.
+    bool split{false};
+    float crossoverHz{FrequencySplit::kDefaultHz};
   };
   SharedLane chainBranch;  // lane(Head)
   SharedLane chainMerge;   // lane(Tail)
@@ -1200,6 +1213,11 @@ private:
   MergeMixer mergeMixer;
   bool mergeMixerSnapPending{true};
   MergeMixerParams mergeMixerParams(bool stereoBus) const;
+  // The branch's crossover, at the chain rate, snapped and mixed on the same
+  // terms as the merge mixer above.
+  FrequencySplit frequencySplit;
+  bool frequencySplitSnapPending{true};
+  float monoFoldGain() const { return chainBranch.active && chainBranch.split ? 1.0f : 0.5f; }
   // Size everything that lives in the chain domain for its current rate and
   // block size. Caller holds chainMutex.
   void prepareChainDomainBuffers();

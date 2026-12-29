@@ -1605,7 +1605,8 @@ MergeMixerParams TONE3000Processor::mergeMixerParams(bool stereoBus) const {
           .invertRight = cacheChainInvertRight,
           .alignEnabled = cacheAlignEnabled,
           .alignOffset = cacheAlignOffset,
-          .stereoBus = stereoBus};
+          .stereoBus = stereoBus,
+          .monoGain = monoFoldGain()};
 }
 
 int TONE3000Processor::lastNamIndex(const Lane& l) {
@@ -1641,6 +1642,8 @@ void TONE3000Processor::prepareChainDomainBuffers() {
   }
   mergeMixer.prepare(chainSampleRate(), frames);
   mergeMixerSnapPending = true;
+  frequencySplit.prepare(chainSampleRate());
+  frequencySplitSnapPending = true;
   mergeProbeTailScratch.setSize(2, frames, false, false, true);
 }
 
@@ -1703,6 +1706,7 @@ void TONE3000Processor::processChainStage(float** inputs, float** outputs, int n
     for (const ChainSide side : {ChainSide::Head, ChainSide::Left, ChainSide::Tail})
       processLane(side, chainBuffer);
     mergeMixerSnapPending = true;
+    frequencySplitSnapPending = true;
     return;
   }
 
@@ -1716,9 +1720,18 @@ void TONE3000Processor::processChainStage(float** inputs, float** outputs, int n
   // feeds both chains. A branched stereo rig has a mono source
   // (branchNeedsMonoInput), so both input channels carry it and channel 0
   // is it.
-  if (chainBranch.active) {
+  if (chainBranch.active)
     processLane(ChainSide::Head, leftBuf);
-    std::memcpy(outputs[1], outputs[0], sizeof(float) * static_cast<size_t>(numFrames));
+  // The auto-align probe compares the chains, so both get all of its sweep.
+  if (chainBranch.active && chainBranch.split && !rtMergeProbeBypass) {
+    if (frequencySplitSnapPending)
+      frequencySplit.snapTo(chainBranch.crossoverHz);
+    frequencySplitSnapPending = false;
+    frequencySplit.process(outputs[0], outputs[1], numFrames, chainBranch.crossoverHz);
+  } else {
+    frequencySplitSnapPending = true;
+    if (chainBranch.active)
+      std::memcpy(outputs[1], outputs[0], sizeof(float) * static_cast<size_t>(numFrames));
   }
 
   // The two chains are independent and can fork.
@@ -1778,7 +1791,8 @@ ImageGains TONE3000Processor::imageStageGains(BusImage image, bool stereoRig) co
                           applyBalance ? cacheOutputBalance : 0.5f,
                           cacheChainPanLeft, cacheChainPanRight,
                           twoChains && cacheChainSoloLeft, twoChains && cacheChainSoloRight,
-                          twoChains && cacheChainInvertLeft, twoChains && cacheChainInvertRight);
+                          twoChains && cacheChainInvertLeft, twoChains && cacheChainInvertRight,
+                          monoFoldGain());
 }
 
 // ##############################

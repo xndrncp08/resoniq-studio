@@ -123,6 +123,7 @@ void TONE3000Processor::guardOutput(juce::AudioBuffer<float>& buffer) {
   if (lock.isLocked()) {
     chainOversampler.reset();
     mergeMixerSnapPending = true;
+    frequencySplitSnapPending = true;
   }
 }
 

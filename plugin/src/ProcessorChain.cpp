@@ -1271,6 +1271,7 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
 
   juce::uint32 revision = 0;
   std::vector<BlockRow> left, right, head, tail;
+  SharedLane branch;
   bool stereo = false, canUndo = false, canRedo = false, branched = false, merged = false,
        mergeMono = false;
   bool canPaste = false, atDefault = false, stereoIr = false;
@@ -1377,7 +1378,8 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
       }
     };
 
-    branched = chainBranch.active;
+    branch = chainBranch;
+    branched = branch.active;
     merged = chainMerge.active;
     if (branched)
       copyLane(ChainSide::Head, head);
@@ -1522,9 +1524,13 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
   // point, which feed both chains. `merge`: `chainTail` holds the blocks
   // after the merge point; `mono` says the chains are summed to one signal
   // there (a NAM in the tail, or a mono rig) instead of placed on a stereo
-  // bus by the pans. Both are objects so they can grow fields.
-  if (branched)
-    state->setProperty("branch", juce::var(new juce::DynamicObject()));
+  // bus by the pans.
+  if (branched) {
+    juce::DynamicObject::Ptr branchState = new juce::DynamicObject();
+    branchState->setProperty("mode", branch.split ? "split" : "full");
+    branchState->setProperty("crossoverHz", branch.crossoverHz);
+    state->setProperty("branch", juce::var(branchState.get()));
+  }
   if (merged) {
     juce::DynamicObject::Ptr merge = new juce::DynamicObject();
     merge->setProperty("mono", mergeMono);

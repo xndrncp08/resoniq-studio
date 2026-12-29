@@ -402,6 +402,7 @@ target_sources(${PROJECT_NAME}
         src/ProcessorMetrics.cpp
         src/ProcessorPresets.cpp
         src/ProcessorScenes.cpp
+        src/ProcessorSplit.cpp
         src/ProcessorState.cpp
         src/ProcessorModelLoader.cpp
         include/ChainDomain.h
