@@ -294,8 +294,9 @@ TEST_P(EveryFx, StaysBoundedAtTheExtremes) {
   }
 }
 
+// A note rather than noise from here on: an octaver has nothing to say to noise.
 TEST_P(EveryFx, RecoversFromABadSample) {
-  Stereo audio = noise(0.2f, 48000);
+  Stereo audio = pluck(110.0, 0.2f, 48000);
   audio.left[1000] = std::numeric_limits<float>::infinity();
   audio.right[2000] = std::nanf("");
   run(*fx, audio, fxSpec(kind()).defaults());
@@ -331,7 +332,7 @@ TEST_P(EveryFx, NeverAllocatesWhileProcessing) {
 }
 
 TEST_P(EveryFx, RunsOnOneChannel) {
-  Stereo audio = noise(0.3f, 24000);
+  Stereo audio = pluck(110.0, 0.3f, 24000);
   float* channel[1]{audio.left.data()};
   fx->process(channel, 1, audio.size(), fxSpec(kind()).defaults());
   EXPECT_TRUE(std::isfinite(peak(audio.left)));
@@ -673,6 +674,87 @@ TEST(FxRotaryTest, BendsPitchAndLevelAndSpreadsTheSides) {
   for (size_t i = 0; i < side.size(); ++i)
     side[i] = audio.left[i] - audio.right[i];
   EXPECT_GT(rms(side, 48000, 96000), 0.3 * rms(audio.left, 48000, 96000));
+}
+
+// How well a stretch matches itself `lag` samples earlier: 1 is a repeat.
+double likeness(const std::vector<float>& x, size_t from, size_t count, size_t lag) {
+  double product = 0.0, energy = 0.0;
+  for (size_t i = from; i < from + count; ++i) {
+    product += static_cast<double>(x[i]) * x[i - lag];
+    energy += juce::square<double>(x[i]) + juce::square<double>(x[i - lag]);
+  }
+  return 2.0 * product / energy;
+}
+
+FxValues octaves(float sub1, float sub2, float up) {
+  return with(FxKind::Octaver, {{"sub1", sub1}, {"sub2", sub2}, {"up", up}});
+}
+
+TEST(FxOctaverTest, EveryVoiceLandsExactlyOnItsOctave) {
+  const std::array<std::pair<FxValues, double>, 3> voices{
+      {{octaves(50, 0, 0), 0.5}, {octaves(0, 50, 0), 0.25}, {octaves(0, 0, 50), 2.0}}};
+  for (const double hz : {32.0, 80.0, 112.0, 440.0, 1000.0}) {
+    for (const auto& [values, ratio] : voices) {
+      auto fx = FxEngine::create(FxKind::Octaver);
+      Stereo audio = sine(hz, 0.3f, 48000 * 4);
+      run(*fx, audio, values);
+      // Three seconds at once: a third of a hertz off would already cancel.
+      double re = 0.0, im = 0.0;
+      for (int i = 0; i < 144000; ++i) {
+        const double phase = juce::MathConstants<double>::twoPi * hz * ratio * i / kRate;
+        re += audio.left[static_cast<size_t>(48000 + i)] * std::cos(phase);
+        im += audio.left[static_cast<size_t>(48000 + i)] * std::sin(phase);
+      }
+      const double level = 2.0 * std::hypot(re, im) / 144000;
+      EXPECT_NEAR(db(level / 0.3), 0.0, 1.5) << hz << " x " << ratio;
+      const double total = rms(audio.left, 48000, 192000);
+      EXPECT_LT(total * total - 0.5 * level * level, 1.0e-3 * total * total) << hz << " x " << ratio;
+    }
+  }
+}
+
+TEST(FxOctaverTest, FollowsPluckedStringsFromLowBUp) {
+  for (const double hz : {30.87, 41.2, 55.0, 82.41, 110.0, 196.0, 329.63, 659.26}) {
+    auto fx = FxEngine::create(FxKind::Octaver);
+    Stereo audio = pluck(hz, 0.3f, 72000);
+    const auto firstAt = [](const std::vector<float>& x) {
+      const float quarter = 0.25f * peak(x);
+      return std::find_if(x.begin(), x.end(), [&](float v) { return std::abs(v) > quarter; }) - x.begin();
+    };
+    const auto played = firstAt(audio.left);
+    run(*fx, audio, octaves(50, 0, 0));
+    EXPECT_LT(firstAt(audio.left) - played, 480) << hz;  // speaks within 10 ms
+    // Repeats every two periods of the string, and not every one.
+    const double period = kRate / hz;
+    const auto twice = static_cast<size_t>(std::lround(2.0 * period));
+    const auto once = static_cast<size_t>(std::lround(period));
+    for (const size_t from : {9600u, 28800u, 52800u}) {
+      EXPECT_GT(likeness(audio.left, from, 9600, twice), 0.93) << hz << " at " << from;
+      EXPECT_LT(likeness(audio.left, from, 9600, once), 0.8) << hz << " at " << from;
+    }
+  }
+}
+
+TEST(FxOctaverTest, FallsSilentWhenItLosesTheNote) {
+  const Stereo note = pluck(110.0, 0.3f, 24000);
+  const Stereo hiss = noise(0.1f, 96000);
+  const auto chord = [](size_t i) {
+    return 0.07f * static_cast<float>(std::sin(0.01440 * static_cast<double>(i)) +
+                                      std::sin(0.01815 * static_cast<double>(i)) +
+                                      std::sin(0.02283 * static_cast<double>(i)));
+  };
+  for (const bool noisy : {true, false}) {
+    auto fx = FxEngine::create(FxKind::Octaver);
+    Stereo audio(120000);
+    for (size_t i = 0; i < audio.left.size(); ++i) {
+      const float x = i < 24000 ? note.left[i] : noisy ? hiss.left[i - 24000] : chord(i);
+      audio.left[i] = audio.right[i] = x;
+    }
+    run(*fx, audio, octaves(50, 50, 50));
+    EXPECT_GT(rms(audio.left, 19200, 24000), 0.01);
+    // Gone within 150 ms, and not one flicker after that.
+    EXPECT_LT(peak({audio.left.begin() + 31200, audio.left.end()}), 1.0e-6f) << noisy;
+  }
 }
 
 // Harmonics of 5 kHz that fold back must stay far below the note itself.

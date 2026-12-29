@@ -34,10 +34,11 @@ enum class FxKind {
   Limiter,
   Tremolo,
   Vibe,
-  Rotary
+  Rotary,
+  Octaver
 };
 
-inline constexpr int kNumFxKinds = 16;
+inline constexpr int kNumFxKinds = 17;
 inline constexpr int kMaxFxParams = 5;
 
 // Values are stored in their own unit (dB, ms, Hz), never normalized, so

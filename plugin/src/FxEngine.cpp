@@ -83,6 +83,10 @@ constexpr std::array<FxSpec, kNumFxKinds> kSpecs{{
        {"drive", "Drive", "", 0.0f, 10.0f, 2.0f},
        {"balance", "Balance", "%", 0.0f, 100.0f, 50.0f},
        {"distance", "Distance", "%", 0.0f, 100.0f, 40.0f}}}},
+    {FxKind::Octaver, "octaver", "Octaver", 0.5f, 3,
+     {{{"sub1", "Sub 1", "%", 0.0f, 100.0f, 70.0f},
+       {"sub2", "Sub 2", "%", 0.0f, 100.0f, 0.0f},
+       {"up", "Up", "%", 0.0f, 100.0f, 0.0f}}}},
 }};
 
 using namespace fx;
@@ -609,6 +613,7 @@ std::unique_ptr<FxEngine> FxEngine::create(FxKind kind) {
     case FxKind::Tremolo: return fx::makeTremolo();
     case FxKind::Vibe: return fx::makeVibe();
     case FxKind::Rotary: return fx::makeRotary();
+    case FxKind::Octaver: return fx::makeOctaver();
   }
   return nullptr;
 }
