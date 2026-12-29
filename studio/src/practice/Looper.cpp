@@ -142,6 +142,7 @@ void Looper::handle(Track& t, Action action) noexcept {
 // --- Memory -----------------------------------------------------------------
 
 void Looper::empty(Track& t) noexcept {
+  const Changing changing(t);
   auto &a = t.pages[0], &b = t.pages[1];
   for (size_t p = 0, n = std::min(a.size(), pagesFor(std::max(t.length.load(), t.recorded))); p < n; ++p) {
     release(a[p]);
@@ -156,7 +157,6 @@ void Looper::empty(Track& t) noexcept {
   t.fade = 0;
   t.state = t.recordNext ? State::waiting : State::empty;
   t.recordNext = false;
-  ++t.revision;
   // A recording under way still counts on the length it was started with.
   if (std::none_of(tracks.begin(), tracks.end(), [](const Track& o) { return o.length > 0 || o.state == State::recording; }))
     cycle = cycleBars = 0;
@@ -178,6 +178,8 @@ Looper::Frame* Looper::writable(Track& t, std::int64_t index) noexcept {
 
 // What is there now becomes what undo goes back to.
 void Looper::beginLayer(Track& t) noexcept {
+  const Changing changing(t);
+  t.writing = true;
   const auto& live = t.table();
   auto& other = t.otherTable();
   for (size_t p = 0, n = pagesFor(t.length); p < n; ++p)
@@ -187,7 +189,6 @@ void Looper::beginLayer(Track& t) noexcept {
     }
   t.undoable = true;
   t.redoable = false;
-  ++t.revision;
 }
 
 // --- Recording --------------------------------------------------------------
@@ -213,8 +214,8 @@ void Looper::startWaiting(Track& t, const Segment& s, std::int64_t position) noe
   t.after = State::playing;
   t.recorded = t.finishAt = 0;
   t.origin = clock;
+  const Changing changing(t);
   t.live = 0;
-  ++t.revision;
   ranOut = false;
   for (size_t i = 0; i < history.size(); ++i) t.before[i] = history[(historyNext + i) % history.size()];
 }
@@ -243,6 +244,7 @@ void Looper::recordFrame(Track& t, Frame in) noexcept {
 }
 
 void Looper::finish(Track& t) noexcept {
+  const Changing changing(t);
   const std::int64_t length = t.finishAt, fade = fadeFrames;
   if (t.recorded < 2 * fade) {  // a slip of the foot
     empty(t);
@@ -282,7 +284,6 @@ void Looper::finish(Track& t) noexcept {
   t.length = length;
   t.state = t.after;
   t.gate = t.dub = 0.0f;
-  ++t.revision;
 }
 
 // --- Playing ----------------------------------------------------------------
@@ -390,10 +391,10 @@ void Looper::tick(Track& t, std::int64_t position, const Segment& s, Frame input
       const bool back = t.wantsUndo;
       (back ? t.wantsUndo : t.wantsRedo) = false;
       if (back ? t.undoable.load() : t.redoable.load()) {
+        const Changing changing(t);
         t.undoable = !back;
         t.redoable = back;
         t.live = 1 - t.live;
-        ++t.revision;
       }
     }
     if (const Head want{0, t.reverse, t.half, t.live}; t.now != want) {
@@ -461,10 +462,11 @@ juce::Result Looper::exportMix(const juce::File& file) const {
   std::vector<Source> sources;
   std::int64_t length = 1;
   for (const auto& t : tracks) {
+    const auto revision = t.revision.load();  // first, so that nothing below can change unnoticed
     if (t.length == 0) continue;
     if (t.writing) return juce::Result::fail("Finish recording before exporting the mix.");
     const Pan pan(t.pan);
-    sources.push_back({&t, Head{0, t.reverse, t.half, t.live}, {t.level * pan.left, t.level * pan.right}, t.revision});
+    sources.push_back({&t, Head{0, t.reverse, t.half, t.live}, {t.level * pan.left, t.level * pan.right}, revision});
     length = std::lcm(length, t.length * (t.half ? 2 : 1));
     if (static_cast<double>(length) > 1800.0 * sampleRate)
       return juce::Result::fail("These loops take more than half an hour to come round together. Export them one by one.");
@@ -487,6 +489,7 @@ juce::Result Looper::exportMix(const juce::File& file) const {
 juce::Result Looper::write(const juce::File& file, std::int64_t frames, const std::function<Frame(std::int64_t)>& frameAt,
                            const std::function<bool()>& unchanged) const {
   const auto failed = juce::Result::fail("Could not write " + file.getFullPathName());
+  const auto changed = juce::Result::fail("A loop changed while it was being exported. Try again.");
   juce::TemporaryFile temp(file);
   std::unique_ptr<juce::OutputStream> stream = temp.getFile().createOutputStream();
   if (stream == nullptr) return failed;
@@ -504,11 +507,13 @@ juce::Result Looper::write(const juce::File& file, std::int64_t frames, const st
     }
     // The audio thread carries on meanwhile. If it changed a loop, what we
     // just read may be half of each.
-    if (!unchanged()) return juce::Result::fail("A loop changed while it was being exported. Try again.");
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    if (!unchanged()) return changed;
     const float* channels[2] = {left.data(), right.data()};
     if (!writer->writeFromFloatArrays(channels, 2, static_cast<int>(n))) return failed;
     done += n;
   }
+  if (!unchanged()) return changed;
   if (!writer->flush()) return failed;
   writer.reset();
   return temp.overwriteTargetFileWithTemporary() ? juce::Result::ok() : failed;

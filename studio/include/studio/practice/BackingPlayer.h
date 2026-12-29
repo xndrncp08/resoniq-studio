@@ -47,7 +47,8 @@ public:
   void seek(double seconds) noexcept;  // in the song
   bool isPlaying() const noexcept { return sounding.load(); }  // in either mode
 
-  // Settings: any thread. All but the level are heard within some 10 ms.
+  // Settings: any thread. The level is heard at once, the others as soon as
+  // the player's thread has read ahead with them.
   void setLevel(float gain) noexcept { level.store(practice::bounded(gain, 0.0f, 2.0f)); }
   void setSpeed(double factor) noexcept;         // 0.5..1.5, pitch stays
   void setTranspose(double semitones) noexcept;  // -12..12, speed stays

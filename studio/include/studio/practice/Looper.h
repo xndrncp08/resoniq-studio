@@ -111,8 +111,9 @@ private:
     std::atomic<bool> reverse{false}, half{false}, undoable{false}, redoable{false}, writing{false};
     std::atomic<State> shownState{State::empty};
     std::atomic<std::int64_t> shownLength{0}, shownPosition{0};
-    // Written by the audio thread, read by an export. The revision counts
-    // changes, so an export notices if any of it changed meanwhile.
+    // Written by the audio thread, read by an export, which reads while the
+    // audio runs on. The revision moves before and after every change of what
+    // it may be reading, and an export that sees it move throws its work away.
     std::atomic<std::uint32_t> revision{0};
     std::atomic<std::int64_t> length{0}, origin{0};
     std::atomic<int> live{0};
@@ -130,6 +131,13 @@ private:
 
     std::vector<std::uint32_t>& table() noexcept { return pages[static_cast<size_t>(live.load())]; }
     std::vector<std::uint32_t>& otherTable() noexcept { return pages[static_cast<size_t>(1 - live.load())]; }
+  };
+
+  struct Changing {
+    explicit Changing(Track& t) noexcept : track(t) { ++track.revision; std::atomic_thread_fence(std::memory_order_seq_cst); }
+    ~Changing() { std::atomic_thread_fence(std::memory_order_seq_cst); ++track.revision; }
+    Changing(const Changing&) = delete;
+    Track& track;
   };
 
   static bool valid(int track) noexcept { return track >= 0 && track < kTracks; }

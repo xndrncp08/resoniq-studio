@@ -290,7 +290,7 @@ private:
 // --- Controls ---------------------------------------------------------------
 
 BackingPlayer::BackingPlayer() : worker(std::make_unique<Worker>(*this)) {}
-BackingPlayer::~BackingPlayer() = default;
+BackingPlayer::~BackingPlayer() { worker.reset(); }  // its thread uses the other members
 
 void BackingPlayer::prepare(double newSampleRate, int maxBlock) {
   sampleRate = newSampleRate;
