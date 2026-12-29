@@ -370,6 +370,7 @@ target_sources(${PROJECT_NAME}
         include/AppData.h
         src/AppData.cpp
         include/BlockEq.h
+        include/GlidingBiquad.h
         src/BlockEq.cpp
         include/BlockSpectrum.h
         src/BlockSpectrum.cpp
@@ -401,6 +402,9 @@ target_sources(${PROJECT_NAME}
         src/ProcessorHistory.cpp
         src/ProcessorPresets.cpp
         src/ProcessorScenes.cpp
+        src/BlockControls.cpp
+        src/ProcessorMacros.cpp
+        src/ProcessorMorph.cpp
         src/ProcessorState.cpp
         src/ProcessorModelLoader.cpp
         include/ChainDomain.h

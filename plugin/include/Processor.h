@@ -23,6 +23,7 @@
 #include "AutoOffset.h"
 #include "ChainOversampler.h"
 #include "RtWorkerPool.h"
+#include "Macros.h"
 #include "MidiMapper.h"
 #include "NoiseGate.h"
 #include "PitchShift.h"
@@ -289,6 +290,36 @@ public:
   static constexpr int kNumScenes = 4;
   bool selectScene(int index);
   bool renameScene(int index, const juce::String& name);
+
+  // Macros: eight knobs per preset, each holding up to eight controls (see
+  // plugin/docs/macros.md). The knobs are the host parameters "macro1" to
+  // "macro8"; a knob drag inside a parameter gesture is one undo step.
+  // A target is a block's control by its id in BlockControls.h, or with an
+  // empty `blockId` a faceplate parameter by its id. `min` and `max` are in
+  // the unit the target's own setter takes (a parameter's real unit, not
+  // 0..1); `curve` is "linear", "log" or "s". Assigning a target the macro
+  // already holds changes its range. Each call is undoable.
+  static constexpr int kNumMacros = 8;
+  static constexpr int kMaxMacroAssignments = 8;
+  bool renameMacro(int index, const juce::String& name);
+  bool setMacroAssignment(int index, const std::string& blockId, const juce::String& target,
+                          double min, double max, const juce::String& curve = "linear");
+  bool removeMacroAssignment(int index, const std::string& blockId, const juce::String& target);
+  bool clearMacro(int index);  // its name and everything it holds
+  // Everything a macro can hold right now: [{ blockId, target, min, max,
+  // value, isSwitch, isLog }], blockId "" for the faceplate.
+  juce::var getMacroTargets() const;
+
+  // Tone Morph: the rig between two scenes, at the host parameter "morph"
+  // (0 = `from`, 1 = `to`; see ProcessorMorph.cpp). Starting goes to the end
+  // that is the active scene already, so it is not heard. Stopping keeps
+  // the sound, as an edit of the nearer scene; selecting a scene stops it
+  // without touching either.
+  bool startMorph(int from, int to);
+  bool stopMorph();
+  // What each control does on the way: [{ blockId, target, from, to, motion:
+  // "morphs" | "switches" | "identical" }], empty while no morph is on.
+  juce::var getMorphReport() const;
 
   // Add an effect pedal (`kind`: an FxSpec id) to the slot `targetInsertId`,
   // or the active lane's first free one. Returns the new block's id, "" for
@@ -908,6 +939,9 @@ private:
 
   // Find a block by id across all lanes (ids are globally unique). Returns nullptr if absent.
   ChainBlock* findBlockById(const std::string& blockId);
+  const ChainBlock* findBlockById(const std::string& blockId) const {
+    return const_cast<TONE3000Processor*>(this)->findBlockById(blockId);
+  }
 
   // Shared tail of duplicateChainBlock/pasteChainBlock: land a freshly built
   // tone block in `side` at `index` (an insert slot there is consumed,
@@ -948,6 +982,108 @@ private:
   void applyScene(const juce::ValueTree& scene);
   juce::ValueTree serializeScenes() const;
   void restoreScenes(const juce::ValueTree& tree);
+
+  // Live controls (ProcessorMacros.cpp): the macros and the morph move the
+  // rig from the audio thread, at the top of a callback, and only when their
+  // own position has moved since. All of it is guarded by chainMutex.
+  //
+  // A ControlHold spans everything that sets blocks and parameters itself (a
+  // scene, a restore): while one is alive the live controls keep still, and
+  // when it ends it moves the knobs the restore recalled and takes every
+  // position as it then is, so recalling a knob never re-applies it.
+  // Construct and destroy it without holding chainMutex.
+  struct ControlHold {
+    explicit ControlHold(TONE3000Processor& proc);
+    ~ControlHold();
+    TONE3000Processor& p;
+  };
+  int controlHolds = 0;
+  using KnobMove = std::pair<juce::RangedAudioParameter*, float>;  // normalized
+  std::vector<KnobMove> recalledKnobs;
+
+  // Audio thread, or any other while no audio runs. Try-locks: a contended
+  // callback leaves the move to the next one.
+  void applyLiveControls();
+  // Moves `block`'s control. A switch that would click only gets in line
+  // (ChainBlock::pendingSwitches); flipPendingSwitches flips it in silence.
+  static void moveControl(ChainBlock& block, BlockControl control, float value) noexcept;
+  bool flipPendingSwitches(bool audioRunning) noexcept;
+
+  std::array<Macro, kNumMacros> macros;
+  std::array<juce::RangedAudioParameter*, kNumMacros> macroParams{};
+  std::array<float, kNumMacros> macroApplied{};  // the position last acted on
+  bool macrosInUse() const;
+  // Whether the block an assignment names is in the rig. One that isn't is
+  // neither applied, saved nor shown.
+  bool isLive(const MacroAssignment& assignment) const;
+  // The assignment those values describe, or nothing if there is no such
+  // target or the range is not a number.
+  std::optional<MacroAssignment> makeMacroAssignment(const std::string& blockId,
+                                                     const juce::String& target, double min,
+                                                     double max, ControlCurve curve) const;
+  void copyMacroAssignments(const std::string& fromBlockId, const std::string& toBlockId);
+  juce::ValueTree serializeMacros() const;
+  void restoreMacros(const juce::ValueTree& tree);
+  // The macro knobs and the faceplate parameters they hold, which a scene
+  // and an undo step carry beside the blocks.
+  juce::ValueTree captureKnobs() const;
+  void recallKnobs(const juce::ValueTree& knobs);
+  juce::RangedAudioParameter* recallableKnob(const juce::String& paramId) const;
+  juce::RangedAudioParameter* macroTargetParameter(const juce::String& paramId) const;
+
+  // Turns a gesture on a macro or the morph into one undo step, and applies
+  // a move at once while no audio is running to do it.
+  struct KnobListener : juce::AudioProcessorParameter::Listener {
+    explicit KnobListener(TONE3000Processor& proc) : p(proc) {}
+    void parameterValueChanged(int, float) override;
+    void parameterGestureChanged(int parameterIndex, bool starting) override;
+    struct Gesture {
+      float start = 0.0f;
+      juce::ValueTree before;  // invalid: continues the step on the stack
+    };
+    std::map<int, Gesture> gestures;  // message thread
+    TONE3000Processor& p;
+  };
+  KnobListener knobListener{*this};
+
+  struct MorphSetting {
+    BlockControl control;
+    ControlSpec spec;
+    float from, to;
+  };
+  struct MorphBlock {
+    std::string id;
+    bool fromOn, toOn;
+    std::vector<MorphSetting> settings;
+  };
+  struct MorphKnob {
+    juce::RangedAudioParameter* param;
+    ControlSpec spec;  // over the normalized value
+    float from, to;
+  };
+  struct Morph {
+    int from = 0, to = 1;
+    std::vector<MorphBlock> blocks;
+    std::vector<MorphKnob> knobs;
+  };
+  std::optional<Morph> morph;
+  juce::RangedAudioParameter* morphParam = nullptr;
+  float morphApplied = 0.0f;
+  void buildMorph(int from, int to);  // from the stored scenes and the live blocks
+  // The most parameters one callback can move: every macro target, and
+  // everything a morph takes along.
+  static constexpr int kMaxKnobMoves =
+      2 * kNumMacros * kMaxMacroAssignments + kNumMacros;
+  struct KnobMoves {
+    std::array<KnobMove, kMaxKnobMoves> moves;
+    int count = 0;
+    void add(juce::RangedAudioParameter* param, float value) {
+      if (count < kMaxKnobMoves)
+        moves[static_cast<size_t>(count++)] = {param, value};
+    }
+  };
+  bool moveMacros(KnobMoves& knobs);
+  bool moveMorph(KnobMoves& knobs);
   // Set a block's tone identity in one place: raw JSON, parsed var, and the
   // slim UI summary (see makeToneSummary) always stay in sync.
   static void setToneOnBlock(ChainBlock& block, int toneId, const juce::String& toneJson,
@@ -1293,6 +1429,7 @@ private:
   // post-chain image matrix, pre-pan), smoothed so knob moves glide instead
   // of stepping once per block. Audio thread only.
   juce::SmoothedValue<float> outputGainSmoother;
+  juce::SmoothedValue<float> inputGainSmoother;
 
   // Tuner mute: UI-set flag, faded through outputGainSmoother in the output
   // stage. Only honoured while the tuner is enabled (setTunerEnabled(false)
@@ -1455,15 +1592,10 @@ private:
 
   int maxBlockSize = 0;
   bool eqParamsDirty = true;
-  // Tracks the tone stack's power switch across blocks so re-enabling can
-  // reset the filters (stale biquad state would otherwise ring).
   bool toneEqWasEnabled = true;
 
-  // Input-stage noise gate (post input gain, host rate). The power switch is
-  // tracked across blocks so re-enabling resets the detector; a stale
-  // envelope must never decide the first block after power-on.
+  // Input-stage noise gate (post input gain, host rate).
   NoiseGate inputGate;
-  bool gateWasEnabled = true;
 
   // Input-stage pitch shifter (post gate, host rate; see PitchShift.h). Runs
   // while powered and through its power-off blend, then not at all, so a
@@ -1607,7 +1739,7 @@ private:
   bool cachePitchEnabled = false;
   PitchShift::Params cachePitch;
 
-  void updateEqCoefficients();
+  void updateEqCoefficients(bool glide);
   void updateCachedParameters();
   void processToneStack(juce::AudioBuffer<float>& buffer);
 
@@ -1616,12 +1748,7 @@ private:
   juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>, juce::dsp::IIR::Coefficients<float>>
       dcBlocker;
 
-  juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>, juce::dsp::IIR::Coefficients<float>>
-      bassFilter;
-  juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>, juce::dsp::IIR::Coefficients<float>>
-      midFilter;
-  juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>, juce::dsp::IIR::Coefficients<float>>
-      trebleFilter;
+  std::array<GlidingBiquad, 3> toneFilters;  // bass, mid, treble
 
   // Per-lane dry-copy scratch for the block mix stage (chain-domain sized;
   // see chainDomainBlockSize). One buffer per lane so the stereo lanes own

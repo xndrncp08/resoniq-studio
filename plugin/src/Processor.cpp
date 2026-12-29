@@ -29,11 +29,6 @@ TONE3000Processor::TONE3000Processor()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       parameters(*this, nullptr, juce::Identifier("PARAMETERS"), createParameterLayout()),
-      // Unity-gain seeds so the duplicators own valid coefficients from birth;
-      // prepareToPlay applies the real voicing via updateEqCoefficients().
-      bassFilter(juce::dsp::IIR::Coefficients<float>::makeLowShelf(48000, 150.0f, 0.707f, 1.0f)),
-      midFilter(juce::dsp::IIR::Coefficients<float>::makePeakFilter(48000, 425.0f, 0.7f, 1.0f)),
-      trebleFilter(juce::dsp::IIR::Coefficients<float>::makeHighShelf(48000, 1800.0f, 0.707f, 1.0f)),
       // 2 threads for background loading, +1 so a chain-edit-fade release
       // waiter (releaseChainEditFadeWhenLoadsSettle) never serializes the
       // very loads it is waiting on.
@@ -89,6 +84,19 @@ TONE3000Processor::TONE3000Processor()
   cleanLocalModelStash();
   cleanLeakedIrTempFiles();
 
+  // A parameter's first notification grows JUCE's listener list on the heap.
+  // Get it over with here: later ones come from the audio thread (MIDI,
+  // macros, host automation).
+  struct : juce::AudioProcessorValueTreeState::Listener {
+    void parameterChanged(const juce::String&, float) override {}
+  } nobody;
+  for (auto* param : AudioProcessor::getParameters())
+    if (auto* p = dynamic_cast<juce::AudioProcessorParameterWithID*>(param)) {
+      parameters.addParameterListener(p->paramID, &nobody);
+      p->sendValueChangedMessageToListeners(p->getValue());
+      parameters.removeParameterListener(p->paramID, &nobody);
+    }
+
   // Oversampling settings apply through a message-thread bounce (see
   // applyOversamplingSettings); the relays can fire from any thread.
   parameters.addParameterListener("osEnabled", this);
@@ -98,6 +106,9 @@ TONE3000Processor::TONE3000Processor()
   // so their changes must reach pollers (see parameterChanged).
   for (const auto& paramId : presetParameterIds())
     parameters.addParameterListener(paramId, this);
+  for (auto* param : macroParams)
+    param->addListener(&knobListener);
+  morphParam->addListener(&knobListener);
 
   // MIDI performance events (delivered on the message thread, see
   // MidiMapper): program changes and prev/next steps walk the preset list,
@@ -177,6 +188,9 @@ void TONE3000Processor::resolveParamRefs() {
   paramRefs.pitchTonality = get("pitchTonality");
   paramRefs.pitchWindow = get("pitchWindow");
   paramRefs.pitchMix = get("pitchMix");
+  for (int i = 0; i < kNumMacros; ++i)
+    macroParams[static_cast<size_t>(i)] = parameters.getParameter("macro" + juce::String(i + 1));
+  morphParam = parameters.getParameter("morph");
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout TONE3000Processor::createParameterLayout() {
@@ -383,6 +397,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout TONE3000Processor::createPar
   // pure shift, the default), so the dry signal can be mixed back in.
   layout.add(normParam("pitchMix", 44, 1.0f));
 
+  // The macro knobs and the morph position (plugin/docs/macros.md). They
+  // move other controls, and do nothing until something is assigned.
+  for (int i = 0; i < kNumMacros; ++i)
+    layout.add(normParam(("macro" + juce::String(i + 1)).toRawUTF8(), 45 + i, 0.0f));
+  layout.add(normParam("morph", 53, 0.0f));
+
   return layout;
 }
 
@@ -556,6 +576,9 @@ TONE3000Processor::~TONE3000Processor() {
   parameters.removeParameterListener("osFactor", this);
   for (const auto& paramId : presetParameterIds())
     parameters.removeParameterListener(paramId, this);
+  for (auto* param : macroParams)
+    param->removeListener(&knobListener);
+  morphParam->removeListener(&knobListener);
   // Stage jobs read the processor and re-arm the async update cancelled
   // below, so they stop first.
   supersedeStagedPreset();
@@ -983,9 +1006,6 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
   }
 
   juce::dsp::ProcessSpec spec{sampleRate, static_cast<juce::uint32>(samplesPerBlock), 2};
-  bassFilter.prepare(spec);
-  midFilter.prepare(spec);
-  trebleFilter.prepare(spec);
   dcBlocker.prepare(spec);
   spread.prepare(sampleRate, samplesPerBlock);
   spreadCorrelation.prepare(sampleRate);
@@ -1015,6 +1035,8 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
   // blast the output for the glide down.
   outputGainSmoother.reset(sampleRate, 0.02);
   outputGainSmoother.setCurrentAndTargetValue(tunerMuteActive() ? 0.0f : mainStageGain(cacheOutputLevel));
+  inputGainSmoother.reset(sampleRate, 0.02);
+  inputGainSmoother.setCurrentAndTargetValue(mainStageGain(cacheInputLevel));
 
   // Post-chain image matrix (balance × pan, or the mono fold): 20 ms ramps,
   // primed from the current parameters and rig so a restored session doesn't
@@ -1045,9 +1067,6 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
   *dcBlocker.state =
       *juce::dsp::IIR::Coefficients<float>::makeFirstOrderHighPass(sampleRate, 5.0f);
 
-  bassFilter.reset();
-  midFilter.reset();
-  trebleFilter.reset();
   dcBlocker.reset();
 
   // Scratch buffers, sized once here; the RT path never resizes them.
@@ -1063,9 +1082,7 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
   // unconditionally keeps the multi-core toggle a pure dispatch gate.
   rtWorkerPool.start(sampleRate, samplesPerBlock);
 
-  // Tone stack coefficients at the real host rate (the construction-time
-  // seeds are unity at 48 kHz).
-  updateEqCoefficients();
+  updateEqCoefficients(false);
 }
 
 // #################
@@ -1084,9 +1101,8 @@ void TONE3000Processor::releaseResources() {
   // or the user asks.
   
   // Only reset the audio processing components, not the plugin state
-  bassFilter.reset();
-  midFilter.reset();
-  trebleFilter.reset();
+  for (auto& filter : toneFilters)
+    filter.resetState();
   dcBlocker.reset();
   inputGate.reset();
 }
@@ -1112,48 +1128,48 @@ bool TONE3000Processor::isBusesLayoutSupported(const BusesLayout& layouts) const
 // knobs run 0-10 with 5 flat, each band maps linearly to dB with its own
 // sweep (bass ±20 dB, mid ±15 dB, treble ±10 dB), and the mid bell widens
 // when boosting (Q 0.7 vs 1.5) so pushed mids don't turn honky.
-void TONE3000Processor::updateEqCoefficients() {
+void TONE3000Processor::updateEqCoefficients(bool glide) {
+  using Design = juce::dsp::IIR::ArrayCoefficients<float>;
   const double rate = getSampleRate();
   const float bassDb = 4.0f * (cacheBassTone - 5.0f);
   const float midDb = 3.0f * (cacheMidTone - 5.0f);
   const float trebleDb = 2.0f * (cacheTrebleTone - 5.0f);
 
-  *bassFilter.state = *juce::dsp::IIR::Coefficients<float>::makeLowShelf(
-      rate, clampBelowNyquist(rate, 150.0f), 0.707f,
-      juce::Decibels::decibelsToGain(bassDb));
-  *midFilter.state = *juce::dsp::IIR::Coefficients<float>::makePeakFilter(
-      rate, clampBelowNyquist(rate, 425.0f), midDb < 0.0f ? 1.5f : 0.7f,
-      juce::Decibels::decibelsToGain(midDb));
-  *trebleFilter.state = *juce::dsp::IIR::Coefficients<float>::makeHighShelf(
-      rate, clampBelowNyquist(rate, 1800.0f), 0.707f,
-      juce::Decibels::decibelsToGain(trebleDb));
+  const std::array<std::array<float, 6>, 3> designs{
+      Design::makeLowShelf(rate, clampBelowNyquist(rate, 150.0f), 0.707f,
+                           juce::Decibels::decibelsToGain(bassDb)),
+      Design::makePeakFilter(rate, clampBelowNyquist(rate, 425.0f), midDb < 0.0f ? 1.5f : 0.7f,
+                             juce::Decibels::decibelsToGain(midDb)),
+      Design::makeHighShelf(rate, clampBelowNyquist(rate, 1800.0f), 0.707f,
+                            juce::Decibels::decibelsToGain(trebleDb))};
+  for (size_t i = 0; i < designs.size(); ++i) {
+    const auto& d = designs[i];  // b0, b1, b2, a0, a1, a2
+    GlidingBiquad::Coefficients wanted{d[0] / d[3], d[1] / d[3], d[2] / d[3], d[4] / d[3],
+                                       d[5] / d[3]};
+    if (!cacheToneEqEnabled)
+      wanted = GlidingBiquad::bypassed(wanted);
+    if (glide)
+      toneFilters[i].glideTo(wanted);
+    else
+      toneFilters[i].snapTo(wanted);
+  }
+  eqParamsDirty = false;
+  toneEqWasEnabled = cacheToneEqEnabled;
 }
 
 // ######################
 // GLOBAL 3-BAND TONE STACK
 // ######################
-// Runs once per block, after the DC blocker (post-chain). Skipped entirely
-// while powered off; filters reset on re-enable so no stale state rings in.
+// Runs once per block, after the DC blocker (post-chain). Powered off it
+// glides out of circuit, and is then skipped entirely.
 void TONE3000Processor::processToneStack(juce::AudioBuffer<float>& buffer) {
-  if (cacheToneEqEnabled) {
-    T3K_PROFILE_STAGE("ToneStack");
-    if (!toneEqWasEnabled) {
-      bassFilter.reset();
-      midFilter.reset();
-      trebleFilter.reset();
-    }
-    if (eqParamsDirty) {
-      updateEqCoefficients();
-      eqParamsDirty = false;
-    }
-
-    juce::dsp::AudioBlock<float> eqBlock(buffer);
-    juce::dsp::ProcessContextReplacing<float> eqContext(eqBlock);
-    bassFilter.process(eqContext);
-    midFilter.process(eqContext);
-    trebleFilter.process(eqContext);
-  }
-  toneEqWasEnabled = cacheToneEqEnabled;
+  if (eqParamsDirty || toneEqWasEnabled != cacheToneEqEnabled)
+    updateEqCoefficients(true);
+  T3K_PROFILE_STAGE("ToneStack");
+  for (auto& filter : toneFilters)
+    if (!filter.isIdle())
+      filter.process(buffer.getArrayOfWritePointers(), juce::jmin(buffer.getNumChannels(), 2),
+                     buffer.getNumSamples(), getSampleRate());
 }
 
 // ####################
@@ -1262,8 +1278,16 @@ void TONE3000Processor::processLane(ChainSide side, juce::AudioBuffer<float>& bu
     const bool swapPending = block->swapFadePending.load();
     const bool muteSwap = swapPending && block->swapMuteWet.load();
     const bool wantsWet = block->enabled && !(swapPending && !muteSwap);
+    // A block coming back from bypass starts at its settings: gliding there
+    // from the ones it left with would be heard over the fade-in.
+    if (block->loaded && wantsWet && !block->wetFadeGain.isSmoothing() &&
+        block->wetFadeGain.getCurrentValue() <= 0.001f) {
+      block->mixSmoother.setCurrentAndTargetValue(juce::jlimit(0.0f, 1.0f, block->mixNormalized));
+      block->outputGainSmoother.setCurrentAndTargetValue(
+          juce::Decibels::decibelsToGain((block->outputGainNormalized - 0.5f) * 48.0f));
+    }
     block->wetFadeGain.setTargetValue(block->loaded && wantsWet ? 1.0f : 0.0f);
-    block->swapWetMuteGain.setTargetValue(muteSwap ? 0.0f : 1.0f);
+    block->swapWetMuteGain.setTargetValue(muteSwap || block->numPendingSwitches > 0 ? 0.0f : 1.0f);
     const bool wetSilent =
         !block->wetFadeGain.isSmoothing() && block->wetFadeGain.getCurrentValue() <= 0.001f;
     if (wetSilent)
@@ -1522,8 +1546,12 @@ void TONE3000Processor::processLane(ChainSide side, juce::AudioBuffer<float>& bu
         (block->type == ChainBlockType::IR && !block->irIsLong) ? -18.0f : 0.0f;
     const float cabPadGain = juce::Decibels::decibelsToGain(irOffsetDb);
     const float gainDb = (block->outputGainNormalized - 0.5f) * 48.0f;
-    block->outputGainSmoother.setTargetValue(juce::Decibels::decibelsToGain(gainDb));
-    block->mixSmoother.setTargetValue(juce::jlimit(0.0f, 1.0f, block->mixNormalized));
+    // On its way to bypass a block keeps the mix it is fading from; the one
+    // it will come back with is not to be heard now.
+    if (wantsWet) {
+      block->outputGainSmoother.setTargetValue(juce::Decibels::decibelsToGain(gainDb));
+      block->mixSmoother.setTargetValue(juce::jlimit(0.0f, 1.0f, block->mixNormalized));
+    }
 
     float blockOutputPeakL = 0.0f, blockOutputPeakR = 0.0f;
     for (int i = 0; i < numSamples; ++i) {
@@ -1940,6 +1968,7 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     return;
   }
 
+  applyLiveControls();
   updateCachedParameters();
 
   // Heartbeat for isAudioActive(): fade handshakes skip their bounded waits
@@ -1990,9 +2019,8 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
   // Input gain + noise gate
   // #########################
 
-  // Input gain (level ±24 dB), constant across the block. Computed up front
-  // so the meters can show the post-gain level without a second pass over
-  // the samples.
+  // Input gain (level ±24 dB). Computed up front so the meters can show the
+  // post-gain level without a second pass over the samples.
   const float inputGain = mainStageGain(cacheInputLevel);
 
   // Per-channel input meters: raw peaks scaled by the input gain, so the
@@ -2024,22 +2052,21 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
   if (tuner.isEnabled())
     tuner.pushSamples(buffer.getReadPointer(0), numSamples);
 
-  // Apply the input gain (vectorized).
-  for (int ch = 0; ch < numChannels; ++ch)
-    buffer.applyGain(ch, 0, numSamples, inputGain);
+  // Apply the input gain: one vectorized ramp per block, which is a plain
+  // gain once the knob rests.
+  inputGainSmoother.setTargetValue(inputGain);
+  const float gainFrom = inputGainSmoother.getCurrentValue();
+  const float gainTo = inputGainSmoother.skip(numSamples);
+  buffer.applyGainRamp(0, numSamples, gainFrom, gainTo);
 
   // Noise gate, post input gain so the threshold knob's dB meaning matches
-  // the level heading into the chain. Envelope/hysteresis gate (NoiseGate.h);
-  // re-enabling resets the detector so a stale envelope never gates the
-  // first block.
-  if (cacheGateEnabled) {
+  // the level heading into the chain. Envelope/hysteresis gate (NoiseGate.h).
+  inputGate.setEnabled(cacheGateEnabled);
+  if (inputGate.isRunning()) {
     T3K_PROFILE_STAGE("Gate");
-    if (!gateWasEnabled)
-      inputGate.reset();
     inputGate.setParams({cacheGateThreshold, cacheGateRelease, cacheGateHold, cacheGateRange});
     inputGate.process(buffer);
   }
-  gateWasEnabled = cacheGateEnabled;
 
   // Pitch shift (PitchShift.h): shifts the instrument before the chain, so
   // the amp sees a down-tuned (or whammy-bent) guitar. After the gate so it

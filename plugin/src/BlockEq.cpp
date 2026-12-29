@@ -77,32 +77,10 @@ void BlockEq::process(juce::AudioBuffer<float>& buffer) {
 
   running = false;
   for (auto& filter : filters) {
-    if (filter.isWire())
+    if (filter.isIdle())
       continue;
-    if (filter.retargeted) {
-      filter.retargeted = false;
-      filter.glideLeft = juce::jmax(numSamples, juce::roundToInt(kGlideSeconds * sampleRate));
-      for (size_t c = 0; c < filter.step.size(); ++c)
-        filter.step[c] =
-            (filter.target[c] - filter.now[c]) / static_cast<float>(filter.glideLeft);
-    }
-    const int gliding = juce::jmin(filter.glideLeft, numSamples);
-    for (int i = 0; i < gliding; ++i) {
-      for (size_t c = 0; c < filter.step.size(); ++c)
-        filter.now[c] += filter.step[c];
-      for (int ch = 0; ch < numChannels; ++ch)
-        channels[ch][i] = filter.processSample(channels[ch][i], ch);
-    }
-    if (gliding > 0 && (filter.glideLeft -= gliding) == 0) {
-      filter.now = filter.target;
-      if (filter.isWire())
-        filter.resetState();
-    }
-    if (!filter.isWire())
-      for (int ch = 0; ch < numChannels; ++ch)
-        for (int i = gliding; i < numSamples; ++i)
-          channels[ch][i] = filter.processSample(channels[ch][i], ch);
-    running = running || !filter.isWire();
+    filter.process(channels, numChannels, numSamples, sampleRate);
+    running = running || !filter.isIdle();
   }
 }
 
@@ -129,10 +107,7 @@ BlockEq::Band BlockEq::clampBand(Band band) {
 
 // RBJ Audio EQ Cookbook coefficients, A = 10^(dB/40). Keep in exact sync with
 // the editor's mirror in plugin/ui/core/EqMath.cpp.
-BlockEq::Biquad::Coefficients BlockEq::design(const Band& band) const {
-  if (!enabled || !isBandActive(band))
-    return Biquad::kWire;
-
+GlidingBiquad::Coefficients BlockEq::design(const Band& band) const {
   const double freq = juce::jlimit(static_cast<double>(kMinFreqHz),
                                    juce::jmin(static_cast<double>(kMaxFreqHz), sampleRate * 0.49),
                                    static_cast<double>(band.freqHz));
@@ -189,23 +164,21 @@ BlockEq::Biquad::Coefficients BlockEq::design(const Band& band) const {
   }
 
   const double norm = 1.0 / a0;
-  return {static_cast<float>(b0 * norm), static_cast<float>(b1 * norm),
-          static_cast<float>(b2 * norm), static_cast<float>(a1 * norm),
-          static_cast<float>(a2 * norm)};
+  const GlidingBiquad::Coefficients filter{
+      static_cast<float>(b0 * norm), static_cast<float>(b1 * norm), static_cast<float>(b2 * norm),
+      static_cast<float>(a1 * norm), static_cast<float>(a2 * norm)};
+  return enabled && isBandActive(band) ? filter : GlidingBiquad::bypassed(filter);
 }
 
 void BlockEq::updateFilter(size_t index, bool glide) {
-  Biquad& f = filters[index];
+  GlidingBiquad& f = filters[index];
   const auto wanted = design(bands[index]);
-  if (!glide) {
-    f = Biquad{};
-    f.now = f.target = wanted;
-  } else if (wanted != f.target) {
-    f.target = wanted;
-    f.retargeted = true;
-  }
+  if (glide)
+    f.glideTo(wanted);
+  else
+    f.snapTo(wanted);
   running = std::any_of(filters.begin(), filters.end(),
-                        [](const Biquad& each) { return !each.isWire(); });
+                        [](const GlidingBiquad& each) { return !each.isIdle(); });
 }
 
 void BlockEq::updateFilters(bool glide) {

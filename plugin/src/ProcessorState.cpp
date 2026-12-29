@@ -217,6 +217,7 @@ juce::ValueTree TONE3000Processor::serializeBlockSettings(const ChainBlock& bloc
 }
 
 void TONE3000Processor::applyBlockControls(ChainBlock& block, const juce::ValueTree& blockState) {
+  block.numPendingSwitches = 0;
   block.enabled = static_cast<bool>(blockState.getProperty("enabled", true));
   block.normalizeEnabled = static_cast<bool>(blockState.getProperty("normalize", true));
   block.inputGainNormalized = static_cast<float>(blockState.getProperty("inputGain", 0.5f));
@@ -396,6 +397,7 @@ void TONE3000Processor::setStateInformation(const void* data, int sizeInBytes) {
       renamed > 0)
     juce::Logger::writeToLog("[Restore] Renamed " + juce::String(renamed) + " legacy parameter ids");
 
+  const ControlHold hold(*this);  // until the macros and their targets are both in
   if (parameterState.isValid()) {
     parameters.replaceState(parameterState);
     DBG("Parameters restored from state");

@@ -3,6 +3,7 @@
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
+#include "GlidingBiquad.h"
 
 /**
  * Six-band parametric EQ, one per chain block. Runs on the block's wet
@@ -14,20 +15,17 @@
  * plugin/ui/core/EqMath so the drawn curve is the audio truth),
  * processing, and (de)serialization.
  *
- * Threading model: setters run on the message thread while `chainMutex` is
- * held (the audio thread holds the same lock during processing), so plain
- * members are safe and all transcendental math happens off the audio thread.
- * process() does zero allocation.
+ * Threading model: setters run while `chainMutex` is held (the audio thread
+ * holds the same lock during processing), so plain members are safe. They
+ * run on the message thread, and on the audio thread for a macro or a morph.
+ * Neither they nor process() allocate.
  *
- * Glide: a change while the EQ sounds ramps each band's coefficients to the
- * new design across at least kGlideSeconds and at least one process() call,
- * so knobs, macros and morphs don't zipper at any block size. Two stable
- * biquads interpolate through stable ones only.
+ * Glide: a change while the EQ sounds glides (GlidingBiquad.h).
  *
  * Flat-skip: a band that is flat (a bell or shelf at ~0 dB) or bypassed by
- * `enabled` (the EQ power button) glides to a plain wire and then costs
+ * `enabled` (the EQ power button) glides out of circuit and then costs
  * nothing. Cut bands shape the signal the moment that type is selected. When
- * every band is a wire, isActive() is false and callers skip process()
+ * every band is out, isActive() is false and callers skip process()
  * entirely; a flat EQ costs one branch per audio block.
  */
 class BlockEq {
@@ -38,7 +36,6 @@ public:
   static constexpr float kMaxAbsGainDb = 15.0f;
   static constexpr float kMinQ = 0.1f;
   static constexpr float kMaxQ = 10.0f;
-  static constexpr double kGlideSeconds = 0.005;
 
   enum class BandType { LowCut, LowShelf, Bell, HighShelf, HighCut };
 
@@ -112,35 +109,16 @@ public:
   static BandType bandTypeFromString(const juce::String& s);
 
 private:
-  struct Biquad {
-    // b0, b1, b2, a1, a2, normalized (a0 == 1). The default is a wire.
-    using Coefficients = std::array<float, 5>;
-    static constexpr Coefficients kWire{1.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    Coefficients now{kWire}, target{kWire}, step{};
-    int glideLeft{0};        // samples until `now` is `target`
-    bool retargeted{false};  // `target` moved since the last process()
-    float z1[2]{0.0f, 0.0f}, z2[2]{0.0f, 0.0f};  // TDF2 state per channel
-
-    inline float processSample(float x, int ch) noexcept {
-      const float y = now[0] * x + z1[ch];
-      z1[ch] = now[1] * x - now[3] * y + z2[ch];
-      z2[ch] = now[2] * x - now[4] * y;
-      return y;
-    }
-    bool isWire() const noexcept { return !retargeted && glideLeft == 0 && now == kWire; }
-    void resetState() { z1[0] = z1[1] = z2[0] = z2[1] = 0.0f; }
-  };
-
   static bool isBandActive(const Band& band);
   static Band clampBand(Band band);
-  Biquad::Coefficients design(const Band& band) const;
+  GlidingBiquad::Coefficients design(const Band& band) const;
   /** Point a band's filter at its settings: `glide` there, or be there at
       once with clean history. */
   void updateFilter(size_t index, bool glide);
   void updateFilters(bool glide);
 
   std::array<Band, kNumBands> bands;
-  std::array<Biquad, kNumBands> filters;
+  std::array<GlidingBiquad, kNumBands> filters;
   bool running{false};
   bool enabled{true};
   bool pre{false};
