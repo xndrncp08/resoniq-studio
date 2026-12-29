@@ -99,4 +99,8 @@ void openMicSettings() {
 
 }  // namespace AudioPermissions
 
+// For JUCE's standalone holder (T3K_WINDOW_BEFORE_MIC, CMakeLists.txt).
+bool t3kMicrophoneUndecided();
+bool t3kMicrophoneUndecided() { return AudioPermissions::getMicStatus() == AudioPermissions::MicStatus::unknown; }
+
 #endif  // JUCE_IOS

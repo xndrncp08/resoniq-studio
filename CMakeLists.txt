@@ -244,6 +244,11 @@ endif()
 # saved device and cleared once a live device confirms the open
 # (StandaloneAudioSettings::markAudioInitClean). If it's still present next
 # launch, last open crashed and we boot on the default device instead.
+#
+# T3K_WINDOW_BEFORE_MIC (macOS): opening an input device blocks until the user
+# answers the system's microphone prompt, and JUCE opens it before there is a
+# window. While that is undecided the device stays closed;
+# StandaloneAudioSettings asks once the window is up, then opens it.
 set(_juce_standalone_h "${LIB_DIR}/juce/modules/juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h")
 if (EXISTS "${_juce_standalone_h}")
     file(READ "${_juce_standalone_h}" _juce_standalone_src)
@@ -372,6 +377,66 @@ if (EXISTS "${_juce_standalone_h}")
         endif()
         set(_juce_standalone_dirty TRUE)
         message(STATUS "Patched JUCE StandaloneFilterWindow: crash-safe audio device restore")
+    endif()
+
+    if (NOT _juce_standalone_src MATCHES "T3K_WINDOW_BEFORE_MIC")
+        # Each edit must find its anchor.
+        function (_juce_mic_edit old new)
+            string(REPLACE "\n" "${_juce_nl}" old "${old}")
+            string(REPLACE "\n" "${_juce_nl}" new "${new}")
+            string(FIND "${_juce_standalone_src}" "${old}" at)
+            if (at EQUAL -1)
+                message(FATAL_ERROR
+                    "T3K_WINDOW_BEFORE_MIC: failed to patch ${_juce_standalone_h}. "
+                    "The JUCE source layout likely changed in this version. Update the patch "
+                    "anchors in CMakeLists.txt.")
+            endif()
+            string(REPLACE "${old}" "${new}" patched "${_juce_standalone_src}")
+            set(_juce_standalone_src "${patched}" PARENT_SCOPE)
+        endfunction()
+        _juce_mic_edit(
+[=[namespace juce
+{
+
+//==============================================================================
+/**
+    An object that creates and plays a standalone instance]=]
+[=[#if JUCE_MAC
+bool t3kMicrophoneUndecided();  // T3K_WINDOW_BEFORE_MIC (AudioPermissions.mm)
+#endif
+
+namespace juce
+{
+
+//==============================================================================
+/**
+    An object that creates and plays a standalone instance]=])
+        _juce_mic_edit(
+[=[    void saveAudioDeviceState()
+    {
+        if (settings != nullptr)]=]
+[=[    // T3K_WINDOW_BEFORE_MIC: no device was opened, for want of an answer.
+    bool waitingForMicrophone = false;
+
+    void saveAudioDeviceState()
+    {
+        if (settings != nullptr && ! waitingForMicrophone)]=])
+        _juce_mic_edit(
+[=[                                 const AudioDeviceManager::AudioDeviceSetup* preferredSetupOptions)
+    {
+        std::unique_ptr<XmlElement> savedState;]=]
+[=[                                 const AudioDeviceManager::AudioDeviceSetup* preferredSetupOptions)
+    {
+       #if JUCE_MAC
+        waitingForMicrophone = enableAudioInput && t3kMicrophoneUndecided();
+
+        if (waitingForMicrophone)
+            return;
+       #endif
+
+        std::unique_ptr<XmlElement> savedState;]=])
+        set(_juce_standalone_dirty TRUE)
+        message(STATUS "Patched JUCE StandaloneFilterWindow: window before the microphone prompt")
     endif()
 
     if (_juce_standalone_dirty)

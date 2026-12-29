@@ -652,8 +652,15 @@ void StandaloneAudioSettings::ensureInitialPolicies() {
   if (initialPoliciesDone)
     return;
   auto* dm = deviceManager();
-  if (dm == nullptr || dm->getCurrentAudioDevice() == nullptr)
-    return;  // startup may still be waiting on the mic-permission prompt
+  if (dm == nullptr)
+    return;
+  if (dm->getCurrentAudioDevice() == nullptr) {
+    // Closed for want of an answer to the mic prompt: ask, now that there is
+    // a window behind it. Any other missing device waits for one.
+    if (auto* h = holder(); h->waitingForMicrophone)
+      ensureMicPermissionRequested();
+    return;
+  }
 
   // A device is live, so the saved-device open survived; retire the crash
   // sentinel before doing anything that might itself fault.
@@ -708,10 +715,13 @@ void StandaloneAudioSettings::ensureMicPermissionRequested() {
     auto* self = weak.get();
     if (self == nullptr)
       return;  // window closed while the prompt was up
-    // On grant, the input stream opened before permission is still silent;
-    // reopen so it goes live without a relaunch. Then refresh either way so
-    // the mic-denied banner appears/clears.
-    if (granted)
+    // The device startup left closed opens now, whatever the answer: the
+    // output works without the input. One opened before permission is still
+    // silent on a grant; reopen it so it goes live without a relaunch. Then
+    // refresh either way so the mic-denied banner appears/clears.
+    if (auto* h = holder(); h != nullptr && h->waitingForMicrophone)
+      h->reloadAudioDeviceState(true, {}, nullptr);
+    else if (granted)
       self->restartDevice();
     if (self->onDeviceStateChanged)
       self->onDeviceStateChanged();
