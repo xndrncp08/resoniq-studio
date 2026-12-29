@@ -24,6 +24,8 @@ inline std::unique_ptr<resoniq::Session> makeSession(const juce::File& folder, d
   return session;
 }
 
+inline bool same(float a, float b) { return juce::exactlyEqual(a, b); }
+
 // A repeatable signal that is loud everywhere and never repeats itself.
 inline float noiseAt(std::int64_t i, int seed = 0) {
   auto x = static_cast<std::uint64_t>(i) * 0x9e3779b97f4a7c15u + static_cast<std::uint64_t>(seed) * 0xbf58476d1ce4e5b9u;
