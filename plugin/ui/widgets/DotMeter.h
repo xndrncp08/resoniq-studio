@@ -39,11 +39,13 @@ void paintFocus(juce::Graphics& g, juce::Rectangle<float> dot);
 // Geometry + painter for one strip, shared by DotMeter (a component of its
 // own) and DbMeter (which paints two strips beside a label rail in float
 // coordinates, since its stereo overflow lands on half pixels).
+// A ladder of lit bars.
 struct DotRail {
-  float dotSize;
+  float dotSize;  // a bar, along the meter
   float gap;
   int count;
   bool vertical;
+  float across;   // a bar, across the meter
 
   // Extent along the meter axis.
   float length() const { return count * dotSize + (count - 1) * gap; }
@@ -53,7 +55,7 @@ struct DotRail {
   // Centre of dot `i` (0 = quietest) inside `box`.
   juce::Point<float> centre(int i, juce::Rectangle<float> box) const;
   juce::Rectangle<float> dot(int i, juce::Rectangle<float> box) const {
-    return juce::Rectangle<float>(dotSize, dotSize).withCentre(centre(i, box));
+    return juce::Rectangle<float>(vertical ? across : dotSize, vertical ? dotSize : across).withCentre(centre(i, box));
   }
   juce::Rectangle<float> clipDot(juce::Rectangle<float> box) const { return dot(count - 1, box); }
 
@@ -67,9 +69,7 @@ struct DotRail {
 // Presentational strip: the caller feeds it a level and clip state.
 class DotMeter : public juce::Component {
 public:
-  static constexpr float kDotSize = 4;
-  // Matches DbMeter's gap so the rails read as one family.
-  static constexpr float kGap = 10;
+  static constexpr float kDotSize = 2, kGap = 2, kAcross = 6;
 
   DotMeter(int length, bool vertical);
 

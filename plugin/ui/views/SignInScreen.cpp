@@ -342,8 +342,7 @@ void SignInScreen::paint(juce::Graphics& g) {
 
 void SignInScreen::resized() {
   const int w = getWidth();
-  const int colW = std::min(design::kWidth - 2 * kPadX, w);
-  back_.setTopLeftPosition((w - colW) / 2, kPadTop);
+  back_.setTopLeftPosition(std::min(kPadX, w), kPadTop);
   layoutColumn();
 }
 

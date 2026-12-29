@@ -568,29 +568,10 @@ public:
   // an unknown id, a non-NAM block, or a block still loading.
   int namEngineVoiceCount(const std::string& blockId) const;
 
-  // Editor window scale, 1.0 = the 1024x578 design size. Written by the
-  // editor whenever it is resized and read back when a new editor opens, so
-  // the chosen size survives editor teardown. Saved with the plugin/session
-  // state but deliberately not with presets: window size is a workstation
-  // preference, not tone. Atomic: hosts may call get/setStateInformation off
-  // the message thread.
-  std::atomic<double> editorScale{1.0};
-
-  // Design px the user's window is taller than the design box at that scale
-  // (the content column stretches by it; see ui/core/WindowFit.h).
-  // Persisted with editorScale so the window reopens at the shape it was
-  // left in. 0 = the design's own aspect.
-  std::atomic<int> editorStretch{0};
-
-  // Extra window height (design px) for persistent chrome strips, currently
-  // just the hint bar. Persisted like editorScale so the next editor opens at
-  // the height the UI's first paint will actually need, instead of growing a
-  // beat after launch. Dynamic strips (the standalone banner) are excluded.
-  // Default 36 = the hint bar, which the UI shows by default: a fresh insert
-  // then opens at its final height and never asks the host to resize. Some
-  // hosts (LUNA) grant a post-open grow without re-laying-out their own
-  // plugin-window chrome, which visibly misplaces it.
-  std::atomic<int> editorExtraHeight{36};
+  // The editor window's size, 0 until one has opened. Saved with the session
+  // but not with presets: it is the user's workspace, not their tone. Atomic
+  // because hosts may save and restore state off the message thread.
+  std::atomic<int> editorWidth{0}, editorHeight{0};
 
   // Which lane loadTone falls back to ("left"/"right") when no valid target
   // insert id is supplied. The UI sets it when an Add starts, so a tone

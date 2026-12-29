@@ -826,7 +826,7 @@ PresetBar::PresetBar(Services& services)
   services_.presets.addListener(this);
   services_.chain.addListener(this);
   services_.prefs.addListener(this);
-  setSize(kWidth, kHeight);
+  setSize(widthFor(kPillWidth), kHeight);
   refreshChrome();
 }
 
@@ -924,12 +924,15 @@ void PresetBar::paint(juce::Graphics& g) {
 }
 
 void PresetBar::resized() {
-  auto pill = getLocalBounds().removeFromLeft(kPillWidth).reduced(4, 0);
+  auto area = getLocalBounds();
+  newButton_.setBounds(area.removeFromRight(28).withSizeKeepingCentre(28, 28));
+  area.removeFromRight(4);
+  save_.setBounds(area.removeFromRight(28).withSizeKeepingCentre(28, 28));
+  area.removeFromRight(4);
+  auto pill = area.reduced(4, 0);
   prev_->setBounds(pill.removeFromLeft(22));
   next_->setBounds(pill.removeFromRight(22));
   name_->setBounds(pill);
-  save_.setBounds(kPillWidth + 8, (kHeight - 28) / 2, 28, 28);
-  newButton_.setBounds(kPillWidth + 8 + 28 + 8, (kHeight - 28) / 2, 28, 28);
 }
 
 }  // namespace t3k::ui

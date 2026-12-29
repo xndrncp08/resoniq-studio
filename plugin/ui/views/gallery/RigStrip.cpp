@@ -1,5 +1,7 @@
 #include "RigStrip.h"
 
+#include <utility>
+
 #include "core/Fonts.h"
 #include "core/Help.h"
 #include "core/Paint.h"
@@ -9,7 +11,7 @@
 namespace t3k::ui {
 
 namespace {
-constexpr int kKeyWidth = 36, kKeyGap = 6, kMaxNameWidth = 96, kNameFieldWidth = 132;
+constexpr int kKeyWidth = 28, kKeyGap = 4, kMaxNameWidth = 96, kNameFieldWidth = 132;
 constexpr int kMaxNameLength = 24;
 constexpr float kNamePx = 13.0f;
 }  // namespace
@@ -23,18 +25,21 @@ public:
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
   }
 
+  int widthFor(bool compact) const {
+    if (compact || name_.isEmpty()) return kKeyWidth;
+    return kKeyWidth + 6 + juce::jmin(kMaxNameWidth, 1 + juce::roundToInt(juce::GlyphArrangement::getStringWidth(Fonts::sans(kNamePx), name_)));
+  }
+
   void set(const juce::String& name, bool active) {
     name_ = name;
     setTitle("Snapshot " + letter_ + (name.isEmpty() ? juce::String() : ", " + name));
     setToggleState(active, juce::dontSendNotification);
-    const int text = name.isEmpty() ? 0 : 8 + juce::jmin(kMaxNameWidth, 1 + juce::roundToInt(juce::GlyphArrangement::getStringWidth(Fonts::sans(kNamePx), name)));
-    setSize(kKeyWidth + text, kHeight);
     repaint();
   }
 
   void paintButton(juce::Graphics& g, bool over, bool) override {
     const bool on = getToggleState();
-    auto box = getLocalBounds().toFloat().reduced(0, 4);
+    auto box = getLocalBounds().toFloat().reduced(0, 6);
     paint::fill(g, box, 5.0f, on ? theme::kAmber.withAlpha(0.16f) : theme::kWhite.withAlpha(over ? 0.09f : 0.05f));
     if (on) {
       g.setColour(theme::kAmber.withAlpha(0.55f));
@@ -43,7 +48,7 @@ public:
     g.setColour(on ? theme::kAmber : over ? theme::kWhite : theme::kGray);
     g.setFont(Fonts::panel(12.0f));
     g.drawText(letter_, box.removeFromLeft(static_cast<float>(kKeyWidth)), juce::Justification::centred, false);
-    if (name_.isEmpty()) return;
+    if (box.getWidth() < 12.0f) return;
     g.setColour(on ? theme::kWhite : theme::kGray);
     g.setFont(Fonts::sans(kNamePx));
     g.drawText(name_, box.withTrimmedRight(8.0f), juce::Justification::centredLeft, true);
@@ -67,7 +72,7 @@ private:
   std::unique_ptr<ContextMenu> menu_;
 };
 
-RigStrip::RigStrip(Services& services) : a11y::AccessibleGroup("Snapshots and routing", true), services_(services) {
+RigStrip::RigStrip(Services& services) : a11y::AccessibleGroup("Snapshots", true), services_(services) {
   for (int i = 0; i < kNumSnapshots; ++i) {
     auto& key = snapshots_[static_cast<size_t>(i)] = std::make_unique<Snapshot>(i, [this, i] {
       juce::MessageManager::callAsync([self = juce::Component::SafePointer<RigStrip>(this), i] {
@@ -77,8 +82,6 @@ RigStrip::RigStrip(Services& services) : a11y::AccessibleGroup("Snapshots and ro
     key->onClick = [this, i] { services_.chain.selectSnapshot(i); };
     addAndMakeVisible(*key);
   }
-  stereo_.onToggle = [this](bool stereo) { services_.chain.setStereoMode(stereo); };
-  addAndMakeVisible(stereo_);
   services_.chain.addListener(this);
   chainChanged(services_.chain.state());
 }
@@ -88,8 +91,7 @@ RigStrip::~RigStrip() { services_.chain.removeListener(this); }
 void RigStrip::chainChanged(const ChainState& state) {
   for (size_t i = 0; i < snapshots_.size(); ++i)
     snapshots_[i]->set(state.snapshotNames[i], static_cast<int>(i) == state.activeSnapshot);
-  stereo_.setStereoEnabled(state.stereoEnabled);
-  resized();
+  layOut();
 }
 
 void RigStrip::rename(int index) {
@@ -111,7 +113,7 @@ void RigStrip::rename(int index) {
   name_->onBlur = [end] { end(true); };
   name_->onEscape = [end] { end(false); };
   addAndMakeVisible(*name_);
-  resized();
+  layOut();
   name_->focus();
 }
 
@@ -121,19 +123,30 @@ void RigStrip::endRename(bool keep) {
   const int index = std::exchange(naming_, -1);
   name_.reset();
   if (keep) services_.chain.renameSnapshot(index, text);
-  resized();
+  layOut();
 }
 
-void RigStrip::resized() {
+void RigStrip::setCompact(bool compact) {
+  if (std::exchange(compact_, compact) != compact) layOut();
+}
+
+int RigStrip::widthFor(bool compact) const {
+  int width = -kKeyGap;
+  for (size_t i = 0; i < snapshots_.size(); ++i)
+    width += kKeyGap + (static_cast<int>(i) == naming_ && name_ != nullptr ? kNameFieldWidth : snapshots_[i]->widthFor(compact));
+  return width;
+}
+
+void RigStrip::layOut() {
   int x = 0;
   for (size_t i = 0; i < snapshots_.size(); ++i) {
     const bool naming = static_cast<int>(i) == naming_ && name_ != nullptr;
+    const int width = naming ? kNameFieldWidth : snapshots_[i]->widthFor(compact_);
     snapshots_[i]->setVisible(!naming);
-    if (naming) name_->setBounds(x, 4, kNameFieldWidth, kHeight - 8);
-    snapshots_[i]->setTopLeftPosition(x, 0);
-    x += (naming ? kNameFieldWidth : snapshots_[i]->getWidth()) + kKeyGap;
+    (naming ? static_cast<juce::Component&>(*name_) : *snapshots_[i]).setBounds(x, naming ? 5 : 0, width, naming ? kHeight - 10 : kHeight);
+    x += width + kKeyGap;
   }
-  stereo_.setTopLeftPosition(getWidth() - stereo_.getWidth(), 0);
+  setSize(x - kKeyGap, kHeight);
 }
 
 }  // namespace t3k::ui

@@ -1,11 +1,11 @@
-// The bordered detail card (port of ChainBlock.tsx minus the ← BLOCK row):
-// a 45px chrome header (power, size/calibration, EQ menu, info, share, swap,
-// trash) over a body that shows one of three views:
-//   tone:  In rail | artwork + ToneMeta over the model picker | Mix | Out rail
-//          (the Out rail carries NAM normalize or an IR's stereo/mono state)
-//   eq:    BlockEqView, edge to edge
-//   info:  smaller artwork + ToneMeta with BlockInfoPanel; grows past the
-//          fixed height and the owner scrolls it.
+// One block's controls in a single column, at whatever width it is given:
+//   tools:  power, size and calibration, then info, share, swap and trash
+//   the gear: a pedal to play, or the tone's artwork and ToneMeta (with the
+//     info panel under them while it is open) over the model picker
+//   trims:  In, Mix and Out between their meters (Out carries NAM normalize
+//     or an IR's stereo/mono state)
+//   EQ:     its power, PRE and view, over BlockEqView
+// The owner scrolls it: heightFor() says how tall it is at a width.
 // Controls hold optimistic values and native converges via chain resyncs
 // (setBlock). Catalog metadata (info panel, favorite, model list) is fetched
 // from TONE3000 through the session and never written into chain state;
@@ -48,14 +48,7 @@ class BlockCard : public juce::Component,
                   private UiPrefs::Listener,
                   private ToneIdentity::Listener {
 public:
-  // chainLayout.tsx: 16px-radius card, 45px chrome header, 275px padded
-  // body (the last 2px hide under the border, so 273 show).
-  static constexpr int kWidth = 800;
-  static constexpr int kHeaderHeight = 45;
-  static constexpr int kBodyHeight = 275;
-  static constexpr int kBodyPadding = 16;
-  static constexpr int kHeight = kHeaderHeight + kBodyHeight;
-  static constexpr int kRadius = 16;
+  static constexpr int kPad = 16;
 
   BlockCard(Services& services, const ChainItem& block, bool namDownstream);
   ~BlockCard() override;
@@ -64,20 +57,17 @@ public:
   void setBlock(const ChainItem& block, bool namDownstream);
   const std::string& blockId() const { return block_.blockId; }
 
-  // Info view open/closed: the owner drops the meter-band pads so the card
-  // can scroll to the faceplate, and lets the card grow.
-  std::function<void(bool)> onInfoVisible;
-  // The header's ⇄: launch the Select flow to swap this block's tone.
+  // The card's height changed: the info panel or the EQ opened or closed, or
+  // the info arrived.
+  std::function<void()> onHeightChanged;
+  // The ⇄: launch the Select flow to swap this block's tone.
   std::function<void()> onSwap;
-  // The card's height in the current view (kHeight, or taller in info).
-  int preferredHeight();
+  int heightFor(int width);
 
   void paint(juce::Graphics& g) override;
-  void paintOverChildren(juce::Graphics& g) override;
   void resized() override;
 
 private:
-  enum class Body { tone, eq, info };
   class Indicator;
   class IrImageButton;
 
@@ -88,15 +78,16 @@ private:
 
   void buildHeader();
   void buildBody();
-  void layoutHeader(juce::Rectangle<int> header);
-  void layoutToneBody(juce::Rectangle<int> body);
-  int layoutInfoBody(juce::Rectangle<int> body);
-  Body body() const { return showEq_ ? Body::eq : showInfo_ ? Body::info : Body::tone; }
+  // Places everything in a card this wide and returns its height; without
+  // `place`, only measures.
+  int layOut(int width, bool place);
+  void layOutTools(int width);
+  void layOutEqBar(juce::Rectangle<int> bar);
+  void heightChanged();
   void syncFromBlock();
   void syncHeader();
   void syncMeta();
   void syncModelSelect();
-  void setBodyView();
   void setShowEq(bool show);
   void setShowInfo(bool show);
 
@@ -159,6 +150,7 @@ private:
   std::unique_ptr<IrImageButton> irImage_;
   std::unique_ptr<PedalPanel> pedal_;  // in place of artwork, meta and picker
   juce::Component imageFrame_;
+  int eqTop_ = 0;  // the EQ bar's top edge
   ToneImage image_;
   LoadingDots loading_;
   RetryLoadBadge retry_;
@@ -171,7 +163,7 @@ private:
   // Optimistic UI state
   bool enabled_ = true, normalizeOn_ = true, slimFull_ = false;
   bool eqOn_ = true, eqPre_ = false;
-  bool showEq_ = false, showInfo_ = false;
+  bool showEq_ = true, showInfo_ = false;
   BlockEqView::View eqViewMode_ = BlockEqView::View::sliders;
   bool switchingModel_ = false;
 

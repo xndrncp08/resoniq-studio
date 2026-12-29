@@ -1,5 +1,7 @@
 #include "ToneTile.h"
 
+#include <utility>
+
 #include "GalleryGeometry.h"
 #include "core/Fonts.h"
 #include "core/Help.h"
@@ -13,7 +15,7 @@ namespace t3k::ui {
 namespace {
 constexpr int kImageFadeMs = 200;
 constexpr float kDimmedImage = 0.35f;
-constexpr float kTitleSize = 13.0f, kGearSize = 11.0f;
+constexpr float kTitleSize = 13.0f, kGearSize = 8.0f;
 }  // namespace
 
 void ToneTile::Strip::paint(juce::Graphics& g) {
@@ -149,7 +151,7 @@ void ToneTile::resized() {
                   theme::kIconBoxSize);
 
   ledSlot_.setTopLeftPosition(getWidth() - kLedInset - BlockLed::kSize,
-                              getHeight() - kLedInset - BlockLed::kSize);
+                              getHeight() - (gallery::kLip + BlockLed::kSize) / 2);
 }
 
 void ToneTile::paint(juce::Graphics& g) {
@@ -159,14 +161,27 @@ void ToneTile::paint(juce::Graphics& g) {
     Icons::draw(g, Icon::Upload, getLocalBounds().toFloat().withSizeKeepingCentre(s, s), theme::kGray);
     return;
   }
-  auto caption = getLocalBounds().removeFromBottom(kCaptionHeight).reduced(BlockLed::kSize + kLedInset, 0);
+  // The name on the ledge's lip, under the gear.
+  auto lip = getLocalBounds().removeFromBottom(gallery::kLip);
+  auto caption = lip.reduced(BlockLed::kSize + kLedInset, 0).withTrimmedTop(5);
   g.setColour(enabled_ ? theme::kWhite : theme::kGray);
   g.setFont(Fonts::sans(kTitleSize, /*bold=*/true));
-  g.drawText(block_.tone.title, caption.removeFromTop(kCaptionHeight / 2), juce::Justification::centred, true);
-  g.setColour(theme::kGray);
-  g.setFont(Fonts::sans(kGearSize));
+  g.drawText(block_.tone.title, caption.removeFromTop(16), juce::Justification::centred, true);
+  g.setColour(enabled_ ? theme::kTitanium : theme::kGray);
+  g.setFont(Fonts::panel(kGearSize));
   const auto gear = !enabled_ ? juce::String("Bypassed") : block_.fx ? juce::String("Pedal") : labels::gear(block_.tone.gear);
-  g.drawText(gear, caption.withTrimmedBottom(2), juce::Justification::centred, true);
+  g.drawText(gear.toUpperCase(), caption.removeFromTop(11), juce::Justification::centred, true);
+  if (!selected_) return;
+  const auto lamp = juce::Rectangle<float>(static_cast<float>(getWidth()) * 0.42f, 2.0f)
+                        .withCentre({static_cast<float>(getWidth()) / 2, static_cast<float>(getHeight()) - 1.5f});
+  g.setColour(theme::kAmber.withAlpha(0.22f));
+  g.fillRoundedRectangle(lamp.expanded(5.0f, 1.5f), 2.5f);
+  g.setColour(theme::kAmber);
+  g.fillRoundedRectangle(lamp, 1.0f);
+}
+
+void ToneTile::setSelected(bool selected) {
+  if (std::exchange(selected_, selected) != selected) repaint();
 }
 
 void ToneTile::paintOverChildren(juce::Graphics& g) {

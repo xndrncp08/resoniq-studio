@@ -93,130 +93,56 @@ NativeEditor::NativeEditor(TONE3000Processor& owner)
       prefs_(&prefsFile_->file, &prefsFile_->lock),
       session_(backend_, prefs_, http_, sessionConfig(owner.wrapperType)),
       services_(backend_, session_, *this, prefs_),
-      root_(services_) {
+      root_(services_),
+      viewport_(services_.zoom, root_) {
   // Dark-theme every JUCE-drawn surface outside the root (standalone audio
   // settings dialog etc.). SharedResourcePointer keeps one instance across
   // plugin instances in the same process.
   juce::LookAndFeel::setDefaultLookAndFeel(&darkLookAndFeel_.get());
   setOpaque(true);
-  addAndMakeVisible(root_);
+  addAndMakeVisible(viewport_);
   // Nothing polls or repaints while the window is minimised or the editor
   // hidden (isShowing covers both); visibilityChanged /
   // parentHierarchyChanged wake the clock when it is back.
   services_.clock.visible = [this] { return isShowing(); };
-  // extraContentHeight_ is already set: the root reported its chrome from
-  // its constructor (see setExtraContentHeight).
 
+  const auto start = startSize();
   if (kiosk_) {
-    // The iPad app gets one fixed, full-screen window: no corner drags, no
-    // host resize request, no persisted size. The kiosk window hands us its
-    // bounds and the root fits into them (see fitRoot): the 4:3 screen
-    // stretches the column by what it has over the design box.
-    setSize(design::kWidth, minDesignHeight());
     setResizable(false, false);
   } else {
-    setResizable(true, true);
-    // Read the persisted shape before installing the constrainer: it snaps
-    // the editor to the 1x minimum, and resized() writes that back through
-    // the processor. Limits first: setConstrainer reads them to decide
-    // whether the host may resize us at all.
-    const auto start = startFit();
-    bounds_.setMinDesignHeight(minDesignHeight());
-    bounds_.updateLimitsFor(design::kWidth);
-    setConstrainer(&bounds_);
-    applyScaledSize(start.scale, start.stretch);
+    // The standalone's window has its own edges to drag.
+    setResizable(true, !StandaloneAudioSettings::isAvailable());
+    setResizeLimits(kMinWidth, kMinHeight, kMaxSide, kMaxSide);
   }
+  setSize(start.x, start.y);
   // Separates a crash inside PluginRoot's construction (log stops at "Fonts
   // ready") from one in the host's window attach (stops here).
   trace("Constructed: " + juce::String(getWidth()) + "x" + juce::String(getHeight()));
 }
 
-NativeEditor::~NativeEditor() { stopTimer(); }
+NativeEditor::~NativeEditor() = default;
 
-design::Fit NativeEditor::startFit() const {
-  // The persisted shape, cut down to the room the window may open into. In a
-  // DAW the host owns the plugin window, so only the design's own range
-  // applies. The standalone fits the primary display's usable area, with
-  // headroom for the native title bar (GitHub issue #43; Mutter's 2x title
-  // bar is 37 logical px). The scale floors at 1x: the design box is the
-  // hard minimum.
-  const int minH = minDesignHeight();
-  int roomW = juce::roundToInt(design::kWidth * design::kMaxScale);
-  int roomH = juce::roundToInt((minH + design::kMaxStretch) * design::kMaxScale);
-  if (StandaloneAudioSettings::isAvailable()) {
-    if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
-      constexpr int titleBarAllowance = 40;
-      const auto usable = display->userBounds.toNearestInt();
-      roomW = juce::jmin(roomW, usable.getWidth());
-      roomH = juce::jmin(roomH, usable.getHeight() - titleBarAllowance);
-    }
+// As the user left it, or the default; the standalone's fits the display.
+juce::Point<int> NativeEditor::startSize() const {
+  juce::Point<int> size(processor_.editorWidth.load(), processor_.editorHeight.load());
+  if (size.x < kMinWidth || size.y < kMinHeight) size = {workspace::kDefaultWidth, workspace::kDefaultHeight};
+  if (!StandaloneAudioSettings::isAvailable()) return size;
+  if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+    constexpr int kTitleBar = 40;
+    const auto room = display->userBounds.toNearestInt();
+    size.x = juce::jlimit(kMinWidth, juce::jmax(kMinWidth, room.getWidth()), size.x);
+    size.y = juce::jlimit(kMinHeight, juce::jmax(kMinHeight, room.getHeight() - kTitleBar), size.y);
   }
-  const double maxScale = juce::jmax(1.0, juce::jmin(roomW / static_cast<double>(design::kWidth),
-                                                     roomH / static_cast<double>(minH)));
-  const double scale = juce::jlimit(1.0, maxScale, processor_.editorScale.load());
-  const int maxStretch =
-      juce::jlimit(0, design::kMaxStretch, static_cast<int>(std::floor(roomH / scale)) - minH);
-  return {scale, juce::jlimit(0, maxStretch, processor_.editorStretch.load())};
+  return size;
 }
 
-void NativeEditor::applyScaledSize(double scale, int stretch) {
-  setSize(juce::roundToInt(design::kWidth * scale), juce::roundToInt((minDesignHeight() + stretch) * scale));
+bool NativeEditor::canFillScreen() const {
+  return !kiosk_ && dynamic_cast<juce::DocumentWindow*>(getTopLevelComponent()) != nullptr;
 }
 
-void NativeEditor::setExtraContentHeight(int total, int persistent) {
-  const int clamped = juce::jlimit(0, kMaxExtraHeight, total);
-  // Remember the session-persistent portion (the hint bar; the banner is
-  // dynamic) even when the window size itself doesn't change, so the next
-  // editor opens pre-sized for the chrome the UI will render on first paint.
-  processor_.editorExtraHeight.store(juce::jlimit(0, kMaxExtraHeight, persistent));
-  if (clamped == extraContentHeight_) return;
-  const bool grew = clamped > extraContentHeight_;
-  extraContentHeight_ = clamped;
-  // Before the constructor has sized us there is nothing to resize yet.
-  if (getWidth() == 0) return;
-
-  // A taller box keeps the current scale until the (possibly async or
-  // refused) host resize lands, or the grace period ends.
-  shrinkAllowedAtMs_ = grew ? juce::Time::currentTimeMillis() + kShrinkGraceMs : 0;
-  if (kiosk_) {
-    // The window is the screen; it cannot grow. The column gives up the
-    // strip's height from its stretch, or the box shrinks to fit.
-    fitRoot();
-    return;
-  }
-  // Keep the scale and the stretch, grow by the strip. setSize() reaches the
-  // host as a resize request through the plugin wrapper (resizeView in
-  // VST3); a host that refuses keeps the old size, and fitRoot takes the
-  // strip out of the stretch, or letterboxes once that is spent. The
-  // constrainer's own limits update in resized(); its minimum follows the
-  // design box, so a drag can't shrink us under the new chrome either way.
-  bounds_.setMinDesignHeight(minDesignHeight());
-  applyScaledSize(currentScale(), root_.stretch());
-  fitRoot();
-}
-
-void NativeEditor::fitRoot() {
-  auto fit = design::fit(getWidth(), getHeight(), minDesignHeight());
-  if (fit.scale < currentScale() - 1e-6) {
-    // The box is taller than the window allows. Hold the width-driven scale
-    // while a resize may still land (bottom strip clips, black on black),
-    // then fit.
-    const auto now = juce::Time::currentTimeMillis();
-    if (now < shrinkAllowedAtMs_) {
-      startTimer(static_cast<int>(shrinkAllowedAtMs_ - now) + 1);
-      fit = {currentScale(), 0};
-    } else {
-      stopTimer();
-    }
-  } else {
-    stopTimer();
-  }
-  root_.setStretch(fit.stretch);
-  root_.setTransform(juce::AffineTransform::scale(static_cast<float>(fit.scale)));
-  services_.zoom.set(fit.scale);
-  // Top-anchored, horizontally centred: the stretch fills the height, and a
-  // letterboxed box leaves its black at the sides and the bottom.
-  root_.setTopLeftPosition(juce::roundToInt((getWidth() - design::kWidth * fit.scale) / 2), 0);
+void NativeEditor::toggleFillScreen() {
+  if (canFillScreen())
+    if (auto* peer = getPeer()) peer->setFullScreen(!peer->isFullScreen());
 }
 
 void NativeEditor::paint(juce::Graphics& g) { g.fillAll(juce::Colours::black); }
@@ -236,20 +162,15 @@ void NativeEditor::paintOverChildren(juce::Graphics& g) {
 void NativeEditor::resized() {
   if (!loggedFirstResize_) {
     loggedFirstResize_ = true;
-    trace("First resized: " + juce::String(getWidth()) + "x" + juce::String(getHeight()) +
-          " (scale " + formatScale(currentScale()) + ", extraHeight " +
-          juce::String(extraContentHeight_) + ")");
+    trace("First resized: " + juce::String(getWidth()) + "x" + juce::String(getHeight()) + " (zoom " +
+          formatScale(services_.zoom.factor()) + ")");
   }
-  fitRoot();
-  if (kiosk_) return;  // no chosen shape: the window is the screen
-  // The height range hosts read follows the width we now have.
-  bounds_.updateLimitsFor(getWidth());
-  // Persist the user's (or host's) chosen shape; skip while correcting our
-  // own size.
-  if (!restoringSize_) {
-    processor_.editorScale.store(currentScale());
-    processor_.editorStretch.store(root_.stretch());
-  }
+  viewport_.setBounds(getLocalBounds());
+  // The chosen size, not the screen's while the window fills it.
+  if (kiosk_ || restoringSize_) return;
+  if (const auto* peer = getPeer(); peer != nullptr && peer->isFullScreen()) return;
+  processor_.editorWidth.store(getWidth());
+  processor_.editorHeight.store(getHeight());
 }
 
 // Key presses reach the editor when no control took them (the peer falls
@@ -273,10 +194,12 @@ void NativeEditor::parentHierarchyChanged() {
     // Flipping the native title bar on relayouts the window's content split
     // and can briefly mis-size us; re-assert our exact size so JUCE's own
     // resize listener grows the window to contain us again, and don't let
-    // that correction clobber the persisted scale.
+    // that correction overwrite the stored one.
     const int w = getWidth();
     const int h = getHeight();
     restoringSize_ = true;
+    // The zoom button fills the screen, as in any Mac window.
+    window->setTitleBarButtonsRequired(juce::DocumentWindow::allButtons, false);
     window->setUsingNativeTitleBar(true);
     // Plugin wrappers read usesWindowsMultiTouch(); the standalone's window
     // owns the peer instead, so opt it in here (see NativeEditor.h).

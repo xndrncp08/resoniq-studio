@@ -1,7 +1,5 @@
 #include "Host.h"
 
-#include "core/Design.h"
-
 namespace t3k::ui::testbed {
 
 namespace {
@@ -9,7 +7,12 @@ namespace {
 // Seed UiPrefs the way a real install would already hold them: the
 // scenario's own entries, the auth tokens + cached user when `auth`, and the
 // hints toggle.
-void seedPrefs(UiPrefs& prefs, const Scenario& scenario, const juce::var& fixtures) {
+std::unique_ptr<UiPrefs> seeded(const Scenario& scenario, const juce::var& fixtures) {
+  auto made = std::make_unique<UiPrefs>();
+  auto& prefs = *made;
+  // The bench alone, unless a scenario selects a block or opens a panel.
+  prefs.setBool("studio.inspector", scenario.data["sessionStorage"].hasProperty(UiPrefs::kDetailBlockId));
+  prefs.set("studio.zoom", juce::String(scenario.zoom()));
   auto seed = [](const juce::var& obj, auto&& put) {
     if (auto* props = obj.getDynamicObject())
       for (const auto& [name, value] : props->getProperties()) put(name.toString(), value.toString());
@@ -25,6 +28,7 @@ void seedPrefs(UiPrefs& prefs, const Scenario& scenario, const juce::var& fixtur
     prefs.setJson(UiPrefs::kCachedUser, fixtures["user"]);
   }
   if (!scenario.hints()) prefs.setBool(UiPrefs::kShowHints, false);
+  return made;
 }
 
 // Placeholder artwork for keys without a real photo: a deterministic
@@ -61,11 +65,9 @@ juce::Image placeholderImage(const juce::String& key) {
 juce::File fixturesDir() { return juce::File(T3K_TESTBED_FIXTURES); }
 
 ScaledHost::ScaledHost(Backend& backend, const Scenario& scenario, const juce::var& fixtures)
-    : zoom_(scenario.zoom()),
-      stretch_(scenario.stretch()),
+    : prefs(seeded(scenario, fixtures)),
       session(scenario.data, fixtures),
-      services(backend, session, *this, prefs, /*updateNotice=*/true) {
-  seedPrefs(prefs, scenario, fixtures);
+      services(backend, session, *this, *prefs, /*updateNotice=*/true) {
   // Artwork comes from fixtures/img (real gear photos) instead of the
   // network, and every fetch fails under `imagesOffline`.
   services.images.offline = static_cast<bool>(scenario.data.getProperty("imagesOffline", false));
@@ -78,39 +80,10 @@ ScaledHost::ScaledHost(Backend& backend, const Scenario& scenario, const juce::v
     return placeholderImage(key);
   };
   root = std::make_unique<PluginRoot>(services);
-  addAndMakeVisible(*root);
+  viewport = std::make_unique<RootViewport>(services.zoom, *root);
+  addAndMakeVisible(*viewport);
   setVisible(true);  // offscreen captures have no window to make us visible
-  setSize(juce::roundToInt(design::kWidth * zoom_), juce::roundToInt((minDesignHeight() + stretch_) * zoom_));
-  resized();  // the root's chrome report already sized us; fit it now that it exists
-}
-
-int ScaledHost::minDesignHeight() const { return design::kHeight + chrome_; }
-
-void ScaledHost::setExtraContentHeight(int total, int) {
-  chrome_ = total;
-  bounds_.setMinDesignHeight(minDesignHeight());
-  // Grow by the strip, keeping scale and stretch (NativeEditor's desktop
-  // path). Before the root exists its constructor is reporting; the
-  // constructor sizes us after.
-  const int stretch = root != nullptr ? root->stretch() : stretch_;
-  if (auto* window = findParentComponentOfClass<juce::DocumentWindow>()) {
-    const double scale = getWidth() / static_cast<double>(design::kWidth);
-    window->setContentComponentSize(juce::roundToInt(design::kWidth * scale),
-                                    juce::roundToInt((minDesignHeight() + stretch) * scale));
-  } else {
-    setSize(juce::roundToInt(design::kWidth * zoom_),  // offscreen capture: the scenario's zoom, 1:1 by default
-            juce::roundToInt((minDesignHeight() + stretch) * zoom_));
-  }
-}
-
-void ScaledHost::resized() {
-  if (root == nullptr) return;
-  const auto fit = design::fit(getWidth(), getHeight(), minDesignHeight());
-  root->setStretch(fit.stretch);
-  root->setTransform(juce::AffineTransform::scale(static_cast<float>(fit.scale)));
-  root->setTopLeftPosition(juce::roundToInt((getWidth() - design::kWidth * fit.scale) / 2), 0);
-  services.zoom.set(fit.scale);
-  bounds_.updateLimitsFor(getWidth());
+  setSize(scenario.width(), scenario.height());
 }
 
 }  // namespace t3k::ui::testbed

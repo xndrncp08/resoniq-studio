@@ -55,6 +55,7 @@ target_sources(UiTestbed PRIVATE
     SelfTests.h
     SelfTests.cpp
     StudioSelfTests.cpp
+    LayoutTests.cpp
 )
 
 target_compile_definitions(UiTestbed PRIVATE

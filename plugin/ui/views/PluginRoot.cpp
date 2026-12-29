@@ -1,6 +1,8 @@
 #include "PluginRoot.h"
 
-#include "core/Design.h"
+#include <algorithm>
+#include <initializer_list>
+
 #include "core/Help.h"
 #include "core/NoDefaultFocus.h"
 #include "core/Theme.h"
@@ -10,9 +12,8 @@
 namespace t3k::ui {
 
 namespace {
-// The toast floats 24px above the faceplate (Faceplate.tsx PLATE_HEIGHT),
-// or above the column's foot while a takeover covers the faceplate.
-constexpr int kToastGap = 24;
+constexpr int kToastGap = 24;    // over the console
+constexpr int kSettleMs = 160;   // after the last change of size
 
 bool envFlag(const char* name) { return juce::SystemStats::getEnvironmentVariable(name, "") == "1"; }
 bool dialogPreviewEnabled() {
@@ -25,7 +26,7 @@ PluginRoot::PluginRoot(Services& services)
     : services_(services),
       header_(services),
       hintBar_(services),
-      main_(services),
+      bench_(services),
       faceplate_(services),
       toast_(services.toast),
       hintTracker_(services.hints, *this),
@@ -48,7 +49,7 @@ PluginRoot::PluginRoot(Services& services)
   banner_.onDismiss = [this](const juce::String& id) { services_.banners.dismiss(id); };
 
   // Network-dependent entry points pass the connection gate first.
-  // A plain login lands back on the chain. One sign-in at a time: the
+  // One sign-in at a time: the
   // header stays live over the sign-in screen, so a second press is not a
   // second browser tab.
   header_.onLogin = [this] {
@@ -57,23 +58,46 @@ PluginRoot::PluginRoot(Services& services)
   };
   header_.onLogout = [this] { logout(); };
 
-  // The add / swap browse flows: + and ⇄ open the tone browser through the
-  // load flow, which remembers the target slot or block for the pick.
-  main_.chainScreen().onSelectTone = [this](ChainSide side, const std::string& id) {
-    services_.loadFlow.select(side, id);
+  // The add / swap browse flows: + and ⇄ open the library through the load
+  // flow, which remembers the target slot or block for the pick.
+  bench_.onSelectTone = [this](ChainSide side, const std::string& id) { services_.loadFlow.select(side, id); };
+  bench_.onOpenBlock = [this](const std::string& id) { inspect(id); };
+  // A pick landed: a docked library stays for the next one, a floating one
+  // is in the way.
+  services_.loadFlow.onShowBrowser = [this](bool show) {
+    if (show) return setBrowserShown(true);
+    if (browser_ == nullptr) return;
+    browser_->pickLanded();
+    closeAudioSearch();
+    if (places_.libraryFloats) setBrowserShown(false);
   };
-  services_.loadFlow.onShowBrowser = [this](bool show) { setBrowserShown(show); };
   // A browse-intent login (a sign-in CTA inside the browser) comes back to
   // the browser.
   services_.session.onAuthenticated = [this] { setBrowserShown(true); };
 
   header_.onOpenSettings = [this] { openSettings(); };
+  header_.onToggleLibrary = [this] {
+    if (browserShown()) services_.loadFlow.clearPendingTargets();
+    services_.panels.toggle(Panels::Id::library);
+  };
+  header_.onToggleInspector = [this] { services_.panels.toggle(Panels::Id::inspector); };
+  faceplate_.onFold = [this] { services_.panels.toggle(Panels::Id::console); };
 
   addAndMakeVisible(header_);
-  addAndMakeVisible(main_);
+  addAndMakeVisible(bench_);
   addAndMakeVisible(faceplate_);
-  addChildComponent(hintBar_);
+  addAndMakeVisible(hintBar_);
   addChildComponent(banner_);
+  const auto divide = [this](Divider& edge, Panels::Id id, help::Key hint) {
+    edge.setHelpText(help::text(hint));
+    edge.width = [this, id] { return services_.panels.width(id); };
+    edge.onDrag = [this, id](int width) { services_.panels.setWidth(id, width); };
+    edge.onDone = [this, id] { services_.panels.keepWidth(id); };
+    edge.onReset = [this, id] { services_.panels.resetWidth(id); };
+    addChildComponent(edge);
+  };
+  divide(libraryEdge_, Panels::Id::library, help::Key::dividerLibrary);
+  divide(inspectorEdge_, Panels::Id::inspector, help::Key::dividerInspector);
 
   // Popovers, toast and modals sit above everything; the layer itself is
   // click-through.
@@ -82,14 +106,13 @@ PluginRoot::PluginRoot(Services& services)
   overlay_.addChildComponent(toast_);
 
   addMouseListener(&focusPolicy_, true);
-  services_.hints.addListener(this);
   services_.banners.addListener(this);
   services_.connection.addListener(this);
   services_.updates.addListener(this);
   services_.session.addListener(this);
   services_.backend.addListener(this);
-  hintsVisible_ = services_.hints.enabled();
-  updateChromeHeight();
+  services_.panels.addListener(this);
+  panelsChanged();
   bannerChanged();
   connectionProblemChanged();
   updateNoticeChanged();
@@ -109,13 +132,12 @@ PluginRoot::~PluginRoot() {
   if (keyWindow_ != nullptr) keyWindow_->removeKeyListener(&focusPolicy_);
   services_.session.onAuthenticated = nullptr;
   services_.loadFlow.onShowBrowser = nullptr;
-  if (watchedParent_ != nullptr) watchedParent_->removeComponentListener(this);
+  services_.panels.removeListener(this);
   services_.backend.removeListener(this);
   services_.session.removeListener(this);
   services_.updates.removeListener(this);
   services_.connection.removeListener(this);
   services_.banners.removeListener(this);
-  services_.hints.removeListener(this);
 }
 
 // Modals
@@ -239,12 +261,7 @@ void PluginRoot::authFlowChanged() {
       self->signInOpener_.remember(*self);
       self->announceSignIn_ = !self->services_.session.authenticated();
       self->signIn_ = std::make_unique<SignInScreen>(self->services_);
-      // Right above the browser when there is one (it is where a browse
-      // sign-in returns to), else above the faceplate; under a tuner,
-      // Settings and the overlay.
-      juce::Component* below = self->browser_ ? static_cast<juce::Component*>(self->browser_.get())
-                                              : static_cast<juce::Component*>(&self->faceplate_);
-      self->addChildComponent(*self->signIn_, self->getIndexOfChildComponent(below) + 1);
+      self->addChildComponent(*self->signIn_);
       self->services_.hints.setHover({});
     } else {
       const bool focusInside = self->signIn_->hasKeyboardFocus(true);
@@ -308,64 +325,18 @@ void PluginRoot::updateNoticeChanged() {
   });
 }
 
-void PluginRoot::hintChanged() {
-  if (hintsVisible_ == services_.hints.enabled()) return;
-  hintsVisible_ = services_.hints.enabled();
-  updateChromeHeight();
-}
-
-void PluginRoot::updateChromeHeight() {
-  const int hintExtra = hintsVisible_ ? design::kHintHeight : 0;
-  const int bannerExtra = bannerPhase_ != BannerPhase::hidden ? AppBanner::kHeight : 0;
-  hintBar_.setVisible(hintsVisible_);
-  applyDesignSize();
-  services_.shell.setExtraContentHeight(bannerExtra + hintExtra, hintExtra);
-}
-
-void PluginRoot::setStretch(int px) {
-  px = juce::jlimit(0, design::kMaxStretch, px);
-  if (px == stretch_) return;
-  stretch_ = px;
-  applyDesignSize();
-}
-
-void PluginRoot::applyDesignSize() {
-  const int hintExtra = hintsVisible_ ? design::kHintHeight : 0;
-  const int bannerExtra = bannerPhase_ != BannerPhase::hidden ? AppBanner::kHeight : 0;
-  setSize(design::kWidth, design::kHeight + stretch_ + bannerExtra + hintExtra);
-}
-
-// Banner choreography
+// The banner takes a strip under the rail and everything else moves down.
 void PluginRoot::bannerChanged() {
   const auto& active = services_.banners.active();
+  const bool arrives = active && !banner_.isVisible();
   if (active) {
-    switch (bannerPhase_) {
-      case BannerPhase::hidden:
-        // From cold the window has to grow first; show once it has.
-        bannerPhase_ = BannerPhase::waiting;
-        banner_.setSpec(*active);
-        describeBanner(*active);
-        updateChromeHeight();
-        if (viewportFits()) {
-          bannerShow();
-        } else {
-          bannerWait_.start(kBannerWaitMs, [this] { bannerShow(); });
-        }
-        break;
-      case BannerPhase::waiting:
-      case BannerPhase::shown:
-        // Rule swaps render directly.
-        banner_.setSpec(*active);
-        describeBanner(*active);
-        break;
-    }
-    return;
+    banner_.setSpec(*active);
+    describeBanner(*active);
   }
-  if (bannerPhase_ == BannerPhase::hidden) return;
-  bannerWait_.cancel();
-  bannerPhase_ = BannerPhase::hidden;
-  banner_.setVisible(false);
-  updateChromeHeight();
+  if (banner_.isVisible() == active.has_value()) return;
+  banner_.setVisible(active.has_value());
+  resized();
+  if (arrives) help::announce(plainText(active->content));
 }
 
 void PluginRoot::describeBanner(const BannerSpec& spec) {
@@ -377,32 +348,12 @@ void PluginRoot::describeBanner(const BannerSpec& spec) {
     if (auto* button = dynamic_cast<juce::Button*>(child)) button->setDescription(text);
 }
 
-bool PluginRoot::viewportFits() const {
-  // The viewport is the parent the shell scales us into; it fits once it is
-  // at least the banner-inclusive box at the current scale (2px tolerance
-  // for rounding). No parent yet: the check reruns when one arrives.
-  const auto* parent = getParentComponent();
-  if (parent == nullptr) return false;
-  const float scale = getTransform().mat00;  // pure uniform scale from the shell
-  return parent->getHeight() >= designHeight() * scale - 2;
-}
-
-void PluginRoot::componentMovedOrResized(juce::Component&, bool, bool) {
-  if (bannerPhase_ == BannerPhase::waiting && viewportFits()) bannerShow();
-}
-
 void PluginRoot::parentHierarchyChanged() {
   if (auto* top = getTopLevelComponent(); top != this && top != keyWindow_.getComponent()) {
     if (keyWindow_ != nullptr) keyWindow_->removeKeyListener(&focusPolicy_);
     keyWindow_ = top;
     top->addKeyListener(&focusPolicy_);
   }
-  auto* parent = getParentComponent();
-  if (parent == watchedParent_) return;
-  if (watchedParent_ != nullptr) watchedParent_->removeComponentListener(this);
-  watchedParent_ = parent;
-  if (watchedParent_ != nullptr) watchedParent_->addComponentListener(this);
-  componentMovedOrResized(*this, false, true);
 }
 
 // Keyboard focus (see the header): JUCE's tab order, with no default.
@@ -411,7 +362,7 @@ std::unique_ptr<juce::ComponentTraverser> PluginRoot::createKeyboardFocusTravers
 }
 
 bool PluginRoot::FocusPolicy::keyPressed(const juce::KeyPress& key, juce::Component*) {
-  if (root_.previewDialogKey(key)) return true;
+  if (root_.previewDialogKey(key) || root_.zoomKey(key)) return true;
   // Focus resting on the window itself (a standalone DocumentWindow takes
   // it when the OS activates it) is nothing focused as far as the UI goes.
   auto* focused = juce::Component::getCurrentlyFocusedComponent();
@@ -480,8 +431,9 @@ DragScroller* PluginRoot::frontScroller() {
   if (frontModal() != nullptr) return nullptr;  // behind a scrim: nothing moves
   if (settings_ != nullptr) return &settings_->scroller();
   if (stage_ != nullptr || tunerShown() || signInShown()) return nullptr;  // none of them scrolls
-  if (browserShown()) return &browser_->scroller();
-  return &main_.chainScreen().scroller();
+  if (browser_ != nullptr && places_.libraryFloats) return &browser_->scroller();
+  if (inspector_ != nullptr && places_.inspectorFloats) return &inspector_->scroller();
+  return &bench_.scroller();
 }
 
 void PluginRoot::FocusPolicy::mouseDown(const juce::MouseEvent& event) {
@@ -491,6 +443,21 @@ void PluginRoot::FocusPolicy::mouseDown(const juce::MouseEvent& event) {
   if (focused == nullptr || pressed == nullptr || !root_.isParentOf(focused)) return;
   if (focused == pressed || focused->isParentOf(pressed) || pressed->isParentOf(focused)) return;
   focused->giveAwayKeyboardFocus();
+}
+
+bool PluginRoot::zoomKey(const juce::KeyPress& key) {
+  const auto mods = key.getModifiers();
+  if (!mods.isCommandDown() || mods.isAltDown()) return false;
+  if (!services_.chain.state().standalone && !hasKeyboardFocus(true)) return false;
+  const auto is = [&](std::initializer_list<int> codes) {
+    return std::any_of(codes.begin(), codes.end(), [&](int code) { return key.isKeyCode(code); });
+  };
+  if (is({'=', '+', juce::KeyPress::numberPadAdd})) services_.zoom.step(1);
+  else if (is({'-', juce::KeyPress::numberPadSubtract})) services_.zoom.step(-1);
+  else if (is({'0', juce::KeyPress::numberPad0})) services_.zoom.actualSize();
+  else return false;
+  help::announce("Zoom " + services_.zoom.label());
+  return true;
 }
 
 // A text field, a menu or deck, or a dialog has the keyboard: a key that
@@ -548,24 +515,20 @@ bool PluginRoot::closeFrontScreen() {
     signIn_->back();  // the page's back arrow; authFlowChanged returns focus to signInOpener_
     return true;
   }
-  if (browserShown()) {
-    // The browser's Close, posted: it tears down the browser the focused
-    // control sits in. setBrowserShown returns focus to browserOpener_.
-    juce::MessageManager::callAsync([self = juce::Component::SafePointer<PluginRoot>(this)] {
-      if (self != nullptr && self->browser_ != nullptr && self->browser_->onClose) self->browser_->onClose();
+  // A docked panel is part of the workspace: Escape is its Close only while
+  // the keyboard is in it. Posted: it tears down what the focused control
+  // sits in, and then returns focus to what opened it.
+  const auto close = [this](Panels::Id id) {
+    juce::MessageManager::callAsync([self = juce::Component::SafePointer<PluginRoot>(this), id] {
+      if (self == nullptr) return;
+      if (id == Panels::Id::library) self->services_.loadFlow.clearPendingTargets();
+      self->services_.panels.setOpen(id, false);
     });
     return true;
-  }
-  // An open block card: its back arrow, focus returning to the block's tile.
-  return main_.isVisible() && main_.chainScreen().back();
-}
-
-void PluginRoot::bannerShow() {
-  bannerWait_.cancel();
-  bannerPhase_ = BannerPhase::shown;
-  banner_.setVisible(true);
-  resized();
-  if (const auto& spec = services_.banners.active()) help::announce(plainText(spec->content));
+  };
+  if (browser_ != nullptr && (places_.libraryFloats || browser_->hasKeyboardFocus(true))) return close(Panels::Id::library);
+  if (inspector_ != nullptr && (places_.inspectorFloats || inspector_->hasKeyboardFocus(true))) return close(Panels::Id::inspector);
+  return false;
 }
 
 void PluginRoot::handleBannerAction(BannerAction action) {
@@ -592,8 +555,7 @@ void PluginRoot::setTunerShown(bool shown) {
   if (shown) {
     tuner_ = std::make_unique<TunerView>(services_);
     tuner_->onClose = [this] { setTunerShown(false); };
-    addAndMakeVisible(*tuner_);
-    overlay_.toFront(false);  // popovers and the toast stay above the takeover
+    addAndMakeVisible(*tuner_, getIndexOfChildComponent(&bench_) + 1);
   } else {
     tuner_.reset();
   }
@@ -639,20 +601,40 @@ void PluginRoot::tunerToggleRequested() {
   setTunerShown(!tunerShown());
 }
 
-void PluginRoot::setBrowserShown(bool shown) {
-  if (shown == browserShown()) return;
-  // The keyboard follows the screen only when it is already in the plugin.
+// Panels
+void PluginRoot::panelsChanged() {
+  const auto& panels = services_.panels;
+  if (panels.isOpen(Panels::Id::library) != browserShown()) {
+    libraryChanged();
+    lastOpened_ = Panels::Id::library;
+  }
+  if (panels.isOpen(Panels::Id::inspector) != inspectorShown()) {
+    inspectorChanged();
+    lastOpened_ = Panels::Id::inspector;
+  }
+  faceplate_.setFolded(!panels.isOpen(Panels::Id::console));
+  header_.setPanels(browserShown(), inspectorShown());
+  syncTakeovers();
+  resized();
+}
+
+void PluginRoot::libraryChanged() {
+  const bool shown = !browserShown();
+  // The keyboard follows the panel only when it is already in the plugin.
   const bool transferFocus = hasKeyboardFocus(true);
   if (shown) {
     browserOpener_.remember(*this);
     browser_ = std::make_unique<ToneBrowser>(services_);
     // Closing without picking abandons any pending swap / insert target.
+    // From the button inside the panel: once its click has unwound.
     browser_->onClose = [this] {
-      services_.loadFlow.clearPendingTargets();
-      setBrowserShown(false);
+      juce::MessageManager::callAsync([self = juce::Component::SafePointer<PluginRoot>(this)] {
+        if (self == nullptr) return;
+        self->services_.loadFlow.clearPendingTargets();
+        self->setBrowserShown(false);
+      });
     };
-    // The browser's sign-in CTAs run the login flow and return to this
-    // same browser.
+    // The sign-in CTAs run the login flow and return to this same panel.
     browser_->onSignIn = [this] {
       if (signInShown()) return;
       services_.connection.requireConnection([this] { services_.session.login(ToneSession::LoginIntent::browse); });
@@ -660,37 +642,69 @@ void PluginRoot::setBrowserShown(bool shown) {
     browser_->onSearchByAudio = [this] {
       services_.connection.requireConnection([this] { openAudioSearch(); });
     };
-    // Right above the faceplate: under a tuner, Settings and the overlay.
-    addChildComponent(*browser_, getIndexOfChildComponent(&faceplate_) + 1);
+    addChildComponent(*browser_, getIndexOfChildComponent(&libraryEdge_));
   } else {
     closeAudioSearch();
     browser_.reset();
   }
-  syncTakeovers();
-  resized();
   if (!transferFocus) {
     if (!shown) browserOpener_.forget();
     return;
   }
   juce::MessageManager::callAsync([self = juce::Component::SafePointer(this), shown] {
     if (self == nullptr || self->browserShown() != shown || self->hasKeyboardFocus(true)) return;
-    // Into the browser as it opens; on close back to what opened it.
+    // Into the panel as it opens; on close back to what opened it.
     if (shown) a11y::focusFirst(*self->browser_);
-    else self->browserOpener_.restore(&self->main_);
+    else self->browserOpener_.restore(&self->bench_);
   });
 }
 
-// What a takeover covers is hidden, not left painting underneath: the meters
+void PluginRoot::inspectorChanged() {
+  if (inspectorShown()) {
+    const bool focusInside = inspector_->hasKeyboardFocus(true);
+    const auto block = inspector_->blockId();
+    inspector_.reset();
+    bench_.setSelected({});
+    if (focusInside) bench_.focusTile(block);
+    return;
+  }
+  inspector_ = std::make_unique<Inspector>(services_);
+  inspector_->onClose = [this] {
+    juce::MessageManager::callAsync([self = juce::Component::SafePointer<PluginRoot>(this)] {
+      if (self != nullptr) self->services_.panels.setOpen(Panels::Id::inspector, false);
+    });
+  };
+  inspector_->onSelect = [this](const std::string& id) { bench_.setSelected(id); };
+  inspector_->onSwap = [this](const std::string& id) {
+    services_.loadFlow.select(services_.chain.state().sideOf(id).value_or(ChainSide::left), id);
+  };
+  addChildComponent(*inspector_, getIndexOfChildComponent(&libraryEdge_));
+  inspector_->show({});
+  bench_.setSelected(inspector_->blockId());
+}
+
+void PluginRoot::inspect(const std::string& blockId) {
+  const bool keyboard = bench_.hasKeyboardFocus(true);
+  services_.panels.setOpen(Panels::Id::inspector, true);
+  if (inspector_ == nullptr) return;
+  inspector_->show(blockId);
+  bench_.setSelected(inspector_->blockId());
+  if (keyboard) a11y::focusFirst(*inspector_);
+}
+
+// What a screen covers is hidden, not left painting underneath: the meters
 // tick at 30 Hz and would otherwise repaint for nothing.
 void PluginRoot::syncTakeovers() {
-  const bool tuner = tunerShown(), browser = browserShown(), signIn = signInShown();
-  const bool column = browser || signIn;  // something covers the whole column
-  const bool stage = stage_ != nullptr;
+  const bool stage = stage_ != nullptr, signIn = signInShown(), tuner = tunerShown();
   header_.setVisible(!stage);
-  main_.setVisible(!stage && !tuner && !column);
-  faceplate_.setVisible(!stage && (tuner || !column));
-  if (browser_) browser_->setVisible(!tuner && !signIn);
-  if (signIn_) signIn_->setVisible(!tuner);
+  hintBar_.setVisible(!stage);
+  bench_.setVisible(!stage && !signIn && !tuner);
+  faceplate_.setVisible(!stage && !signIn);
+  if (browser_) browser_->setVisible(!stage && !signIn);
+  if (inspector_) inspector_->setVisible(!stage && !signIn);
+  libraryEdge_.setVisible(browser_ != nullptr && !stage && !signIn);
+  inspectorEdge_.setVisible(inspector_ != nullptr && !stage && !signIn);
+  if (signIn_) signIn_->setVisible(!stage);
 }
 
 void PluginRoot::closeTunerThen(const std::function<void()>& fn) {
@@ -700,17 +714,14 @@ void PluginRoot::closeTunerThen(const std::function<void()>& fn) {
 
 void PluginRoot::showChainThen(const std::function<void()>& fn) {
   setTunerShown(false);
-  if (browserShown()) {
-    services_.loadFlow.clearPendingTargets();
-    setBrowserShown(false);
-  }
-  main_.chainScreen().returnToGallery();
+  services_.loadFlow.clearPendingTargets();
+  if (places_.libraryFloats) setBrowserShown(false);
+  bench_.returnToGallery();
   if (fn) fn();
 }
 
 void PluginRoot::logout() {
   services_.loadFlow.clearPendingTargets();
-  setBrowserShown(false);
   services_.session.logout();
 }
 
@@ -758,29 +769,49 @@ void PluginRoot::resized() {
                       static_cast<ModalLayer*>(connectionModal_.get())})
     if (modal != nullptr) modal->setBounds(getLocalBounds());
 
-  // The banner strip, then the content column at its full height (the core
-  // plus the stretch); while the window has the strip's space but the
-  // banner isn't shown yet, the gap at the bottom is black on black.
-  const int slotH = bannerPhase_ == BannerPhase::shown ? AppBanner::kHeight : 0;
-  banner_.setBounds(0, 0, design::kWidth, AppBanner::kHeight);
-  const int hintH = hintsVisible_ ? design::kHintHeight : 0;
-  const int coreH = design::kHeight + stretch_;
-  auto column = juce::Rectangle<int>(0, slotH, design::kWidth, coreH + hintH);
-  if (stage_) stage_->setBounds(column);
-  if (hintsVisible_) hintBar_.setBounds(column.removeFromBottom(hintH));
-  header_.setBounds(column.removeFromTop(PluginHeader::kHeight));
-  if (browser_) browser_->setBounds(column);  // the rest, faceplate included
-  if (signIn_) signIn_->setBounds(column);
-  faceplate_.setBounds(column.removeFromBottom(Faceplate::kHeight));
-  main_.setBounds(column);
-  if (tuner_) tuner_->setBounds(column);
+  const auto& panels = services_.panels;
+  workspace::Room room;
+  room.width = getWidth();
+  room.height = getHeight();
+  room.libraryOpen = browserShown();
+  room.inspectorOpen = inspectorShown();
+  room.consoleOpen = panels.isOpen(Panels::Id::console);
+  room.libraryWidth = panels.width(Panels::Id::library);
+  room.inspectorWidth = panels.width(Panels::Id::inspector);
+  room.banner = banner_.isVisible();
+  places_ = workspace::arrange(room);
 
-  // The toast floats above the faceplate, measured from the overlay's bottom;
-  // over the tone browser or the sign-in screen (no faceplate) it floats the
-  // same gap above the column's foot.
-  const int belowColumn = getHeight() - (slotH + coreH + hintH);
-  const int plateH = browser_ || signIn_ ? 0 : design::kPlateHeight;
-  toast_.setBottomOffset(belowColumn + plateH + hintH + kToastGap);
+  // While the window moves the renders are drawn from the sizes there are;
+  // they are made exact once it rests.
+  if (isShowing() && getPeer() != nullptr) {
+    equipment_->moving = true;
+    settle_.start(kSettleMs, [this] {
+      equipment_->moving = false;
+      repaint();
+    });
+  }
+  // Two floating panels would cover the bench and each other: the later one
+  // stays. Posted, as either may be what is changing the arrangement.
+  if (places_.libraryFloats && places_.inspectorFloats)
+    juce::MessageManager::callAsync([self = juce::Component::SafePointer<PluginRoot>(this)] {
+      if (self != nullptr && self->places_.libraryFloats && self->places_.inspectorFloats)
+        self->services_.panels.setOpen(self->lastOpened_ == Panels::Id::library ? Panels::Id::inspector : Panels::Id::library, false);
+    });
+  header_.setBounds(places_.rail);
+  banner_.setBounds(places_.banner);
+  bench_.setBounds(places_.bench);
+  faceplate_.setBounds(places_.console);
+  hintBar_.setBounds(places_.strip);
+  if (tuner_) tuner_->setBounds(places_.bench);
+  if (browser_) browser_->setBounds(places_.library);
+  if (inspector_) inspector_->setBounds(places_.inspector);
+  libraryEdge_.setBounds(places_.library.withLeft(places_.library.getRight() - 1).expanded(Divider::kGrab / 2, 0));
+  inspectorEdge_.setBounds(places_.inspector.withWidth(1).expanded(Divider::kGrab / 2, 0));
+  if (signIn_) signIn_->setBounds(places_.body);
+  if (stage_) stage_->setBounds(getLocalBounds().withTrimmedTop(places_.banner.getHeight()));
+  if (stage_ && banner_.isVisible()) banner_.setBounds(getLocalBounds().removeFromTop(AppBanner::kHeight));
+
+  toast_.setBottomOffset(getHeight() - (signIn_ ? places_.body.getBottom() : places_.console.getY()) + kToastGap);
 }
 
 }  // namespace t3k::ui

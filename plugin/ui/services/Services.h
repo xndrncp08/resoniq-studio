@@ -16,6 +16,7 @@
 #include "MeterStore.h"
 #include "MidiMapStore.h"
 #include "ModelLoads.h"
+#include "Panels.h"
 #include "Pointer.h"
 #include "PresetStore.h"
 #include "Toast.h"
@@ -37,9 +38,9 @@ namespace t3k::ui {
 class Shell {
 public:
   virtual ~Shell() = default;
-  // Chrome strips (banner, hint bar) grow the window instead of squishing the
-  // core UI; `persistent` is the part remembered for the next session.
-  virtual void setExtraContentHeight(int total, int persistent) = 0;
+  // Whether the window is Studio's own, to put on the whole screen.
+  virtual bool canFillScreen() const { return false; }
+  virtual void toggleFillScreen() {}
 };
 
 class Services {
@@ -67,7 +68,9 @@ public:
         connection(t),
         audition(chain, t, toast),
         loadFlow(chain, connection, t, audition, browser),
-        updates(t, prefs, b.pluginVersion(), updateNotice) {}
+        updates(t, prefs, b.pluginVersion(), updateNotice),
+        zoom(p),
+        panels(p) {}
 
   Backend& backend;
   ToneSession& session;
@@ -94,6 +97,7 @@ public:
   ToneLoadFlow loadFlow;
   UpdateCheck updates;
   Zoom zoom;
+  Panels panels;
   Pointer pointer;
 };
 

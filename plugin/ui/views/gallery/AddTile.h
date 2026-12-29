@@ -1,5 +1,5 @@
-// The insert slot: tape marks on the bench where the next piece goes, with a
-// plus on the lane's cable. Sortable so the insert point can be repositioned
+// The insert slot: a socket on the lane's cable where the next piece is
+// patched in; tape marks show its place on the bench under the pointer. Sortable so the insert point can be repositioned
 // within its lane like any block. Also the drop zone for local .nam / IR
 // .wav files.
 #pragma once

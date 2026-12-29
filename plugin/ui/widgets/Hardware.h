@@ -25,8 +25,8 @@ float travel(const FxParamSpec& spec, float value);
 float valueAt(const FxParamSpec& spec, float travel);
 KnobScale scaleFor(const FxParamSpec& spec);
 
-// Where the block stands in `area`: on its lower edge, raised if it would
-// not reach the cable's height, and where the cable meets its two sides.
+// Where the block stands in `area`: on its lower edge, and where the cable
+// meets its two sides, at `cableY` if it is as tall as that.
 struct Place {
   juce::Rectangle<float> box;
   juce::Point<float> in, out;
@@ -62,11 +62,14 @@ private:
 };
 
 // A pedal to play: its knobs, switches and footswitch on the enclosure, and
-// the settings read out beside it.
+// the settings read out under it.
 class PedalPanel : public juce::Component {
 public:
   explicit PedalPanel(const FxSpec& spec);
   ~PedalPanel() override;
+
+  // The pedal at its full size and its settings, in a panel this wide.
+  int heightFor(int width) const;
 
   void setValues(const FxValues& values);
   void setOn(bool on);

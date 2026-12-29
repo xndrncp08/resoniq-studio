@@ -36,6 +36,14 @@ public:
 
   ChainSide side() const { return side_; }
   int tileSize() const { return tile_; }
+  // Where a slot is in the lane, its gap after it not counted; and the slot
+  // at an x, taking each gap with the slot before it.
+  juce::Range<int> slotSpan(int slot) const;
+  int slotAt(int x) const;
+  // The same items at another size.
+  void setTileSize(int tileSize) {
+    if (tileSize != tile_) setItems(std::vector<ChainItem>(items_), tileSize);
+  }
   const std::vector<ChainItem>& items() const { return items_; }
 
   // Rebuild from a lane snapshot (native's, or the optimistic mirror).

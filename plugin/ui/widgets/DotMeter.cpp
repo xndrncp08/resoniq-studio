@@ -60,8 +60,8 @@ void paintFocus(juce::Graphics& g, juce::Rectangle<float> dot) {
 
 // DotRail
 juce::Rectangle<float> DotRail::boxAt(juce::Point<float> origin) const {
-  return vertical ? juce::Rectangle<float>(origin.x, origin.y - length(), dotSize, length())
-                  : juce::Rectangle<float>(origin.x, origin.y, length(), dotSize);
+  return vertical ? juce::Rectangle<float>(origin.x, origin.y - length(), across, length())
+                  : juce::Rectangle<float>(origin.x, origin.y, length(), across);
 }
 
 juce::Point<float> DotRail::centre(int i, juce::Rectangle<float> box) const {
@@ -78,7 +78,7 @@ void DotRail::paint(juce::Graphics& g, juce::Rectangle<float> box, float db, boo
     const float dotDb = meter::kMinDb + position * (meter::kMaxDb - meter::kMinDb);
     const bool active = i == count - 1 ? clipped : db >= dotDb;
     g.setColour(meter::gradientColour(position).withAlpha(active ? 1.0f : kDimOpacity));
-    g.fillEllipse(dot(i, box));
+    g.fillRect(dot(i, box));
   }
 }
 
@@ -92,9 +92,9 @@ int DotRail::countForStrip(int length, float dotSize, float gap) {
 
 // DotMeter
 DotMeter::DotMeter(int length, bool vertical)
-    : rail_{kDotSize, kGap, DotRail::countForStrip(length, kDotSize, kGap), vertical} {
+    : rail_{kDotSize, kGap, DotRail::countForStrip(length, kDotSize, kGap), vertical, kAcross} {
   const int extent = juce::roundToInt(rail_.length());
-  const int across = static_cast<int>(kDotSize);
+  const int across = static_cast<int>(kAcross);
   setSize(vertical ? across : extent, vertical ? extent : across);
   setPaintingIsUnclipped(true);
   setAccessible(false);  // live levels; accessible only while a clip latches (clipA11y)

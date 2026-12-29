@@ -6,8 +6,7 @@
 namespace t3k::ui {
 
 DragScroller::DragScroller(Axis axis, Keys keys) : axis_(axis), keys_(keys) {
-  const bool vertical = axis == Axis::vertical;
-  setScrollBarsShown(false, false, vertical, !vertical);
+  setScrollBarsShown(false, false, scrolls(true), scrolls(false));
   setScrollOnDragMode(ScrollOnDragMode::all);
   // Not a Tab stop: the controls inside are, and the view follows them.
   setWantsKeyboardFocus(false);
@@ -42,16 +41,15 @@ bool DragScroller::wheelBurstOwnedByOther(const juce::Component& c) const {
   return wheelBurstLive() && burstOwner_.getComponent() != &c;
 }
 
-DragScroller::Span DragScroller::span() const {
+DragScroller::Span DragScroller::span(bool vertical) const {
   const auto* content = getViewedComponent();
-  if (axis_ == Axis::vertical)
-    return {getViewPositionY(), getMaximumVisibleHeight(), content != nullptr ? content->getHeight() : 0};
+  if (vertical) return {getViewPositionY(), getMaximumVisibleHeight(), content != nullptr ? content->getHeight() : 0};
   return {getViewPositionX(), getMaximumVisibleWidth(), content != nullptr ? content->getWidth() : 0};
 }
 
-void DragScroller::setSpanPosition(int position) {
+void DragScroller::setSpanPosition(bool vertical, int position) {
   // Viewport clamps to the content's range.
-  if (axis_ == Axis::vertical)
+  if (vertical)
     setViewPosition(getViewPositionX(), position);
   else
     setViewPosition(position, getViewPositionY());
@@ -59,9 +57,11 @@ void DragScroller::setSpanPosition(int position) {
 
 bool DragScroller::scrollByKey(const juce::KeyPress& key) {
   using KP = juce::KeyPress;
-  const auto s = span();
+  const bool upDown = key == KP::upKey || key == KP::downKey;
+  // On both axes the pages and the ends run along the longer way: sideways.
+  const bool vertical = axis_ == Axis::both ? upDown : axis_ == Axis::vertical;
+  const auto s = span(vertical);
   if (s.content <= s.visible) return false;
-  const bool vertical = axis_ == Axis::vertical;
   const int back = vertical ? KP::upKey : KP::leftKey, forward = vertical ? KP::downKey : KP::rightKey;
   const int page = juce::jmax(kKeyLineStep, s.visible - kKeyLineStep);
   int target;
@@ -79,7 +79,7 @@ bool DragScroller::scrollByKey(const juce::KeyPress& key) {
     target = s.content - s.visible;
   else
     return false;
-  setSpanPosition(target);
+  setSpanPosition(vertical, target);
   return true;
 }
 
@@ -105,16 +105,18 @@ void DragScroller::reveal(const juce::Component& target, int margin) {
       box = box.intersects(frame) ? box.getIntersection(frame) : frame;
     }
   }
-  const auto s = span();
-  const bool vertical = axis_ == Axis::vertical;
-  const int start = (vertical ? box.getY() : box.getX()) - margin;
-  const int end = (vertical ? box.getBottom() : box.getRight()) + margin;
-  // Past the top edge (or too tall to fit): align its start. Past the
-  // bottom edge: align its end. Within view: leave the page where it is.
-  if (start < s.position || end - start > s.visible)
-    setSpanPosition(start);
-  else if (end > s.position + s.visible)
-    setSpanPosition(end - s.visible);
+  for (const bool vertical : {false, true}) {
+    if (!scrolls(vertical)) continue;
+    const auto s = span(vertical);
+    const int start = (vertical ? box.getY() : box.getX()) - margin;
+    const int end = (vertical ? box.getBottom() : box.getRight()) + margin;
+    // Past the top edge (or too tall to fit): align its start. Past the
+    // bottom edge: align its end. Within view: leave the page where it is.
+    if (start < s.position || end - start > s.visible)
+      setSpanPosition(vertical, start);
+    else if (end > s.position + s.visible)
+      setSpanPosition(vertical, end - s.visible);
+  }
 }
 
 void DragScroller::globalFocusChanged(juce::Component* focused) {
@@ -130,7 +132,9 @@ void DragScroller::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWh
   // owns the burst: a knob sliding under the stationary pointer must not edit.
   claimWheelBurst(*this);
 
-  if (axis_ != Axis::horizontal || e.mods.isAltDown() || e.mods.isCtrlDown() || e.mods.isCommandDown()) {
+  const auto upDown = span(true);
+  const bool sideways = axis_ == Axis::horizontal || (axis_ == Axis::both && upDown.content <= upDown.visible);
+  if (!sideways || e.mods.isAltDown() || e.mods.isCtrlDown() || e.mods.isCommandDown()) {
     juce::Viewport::mouseWheelMove(e, wheel);
     return;
   }

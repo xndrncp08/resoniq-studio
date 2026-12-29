@@ -9,6 +9,7 @@
 
 #include "Design.h"
 #include "Fonts.h"
+#include "Theme.h"
 
 namespace t3k::ui::paint {
 
@@ -52,6 +53,12 @@ inline void text(juce::Graphics& g, const juce::String& s, juce::Rectangle<int> 
   g.setFont(font);
   g.setColour(colour);
   g.drawText(s, area, just, true);
+}
+
+// A panel's or a module's name: small expanded capitals.
+inline void panelHeading(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& name,
+                         juce::Justification just = juce::Justification::centredLeft) {
+  text(g, name.toUpperCase(), area, Fonts::panel(10.0f), theme::kMuted, just);
 }
 
 // One line of text in a CSS line box `lineHeightPx` tall whose top is at

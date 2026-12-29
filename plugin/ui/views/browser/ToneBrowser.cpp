@@ -25,24 +25,14 @@ constexpr float kSearchPx = 14;
 constexpr int kSearchIcon = 18;
 constexpr int kSearchPadX = 16;
 constexpr int kSearchIconGap = 10;
-// Cards slide under the filter row and the paginator through this much
-// black (paint::scrollFades).
-constexpr int kScrollFade = 32;
+// Cards slide under the filter row and the paginator through this much of
+// the panel's colour (paint::scrollFades).
+constexpr int kScrollFade = 24;
 
 std::unique_ptr<PillButton> makeFilledButton(const juce::String& label) {
   return std::make_unique<PillButton>(label, PillButton::Style::filled);
 }
 }  // namespace
-
-// Everything under the ← row, at 1x whatever the window zoom.
-class ToneBrowser::Body : public juce::Component {
-public:
-  explicit Body(ToneBrowser& owner) : owner_(owner) {}
-  void paintOverChildren(juce::Graphics& g) override { owner_.paintScrollFades(g); }
-
-private:
-  ToneBrowser& owner_;
-};
 
 // The scrolled column: hosts the cards, prompts and paginator, and paints
 // the two bare text rows (pick error, empty copy) itself.
@@ -54,29 +44,29 @@ public:
 
   void paint(juce::Graphics& g) override {
     if (pickError.isNotEmpty()) paint::text(g, pickError, pickErrorBox, Fonts::sans(kPickErrorPx), theme::kAlert);
-    if (emptyCopy.isNotEmpty())
-      paint::text(g, emptyCopy, emptyBox, Fonts::sans(kEmptyPx), theme::kMuted, juce::Justification::centred);
+    if (emptyCopy.isEmpty()) return;
+    g.setFont(Fonts::sans(kEmptyPx));
+    g.setColour(theme::kMuted);
+    g.drawFittedText(emptyCopy, emptyBox, juce::Justification::centredTop, 3, 1.0f);
   }
 };
 
 ToneBrowser::ToneBrowser(Services& services)
     : services_(services),
       state_(services.browser),
-      back_("Select Tone", help::Key::closeToneBrowser),
       signInBack_({}, help::Key::browserBackToTrending),
-      body_(std::make_unique<Body>(*this)),
       filters_(services, services.browser),
       scroller_(std::make_unique<DragScroller>(DragScroller::Axis::vertical)),
       content_(std::make_unique<Content>()) {
   a11y::makeGroup(*this, "Select Tone");
-  setOpaque(true);  // covers the meters, chain and faceplate outright
-  back_.onClick = [this] {
+  setOpaque(true);
+  close_.setHelpText(help::text(help::Key::closeToneBrowser));
+  close_.onClick = [this] {
     if (onClose) onClose();
   };
-  addAndMakeVisible(back_);
+  addAndMakeVisible(close_);
   signInBack_.onClick = [this] { setSignInPageShown(false); };
   addChildComponent(signInBack_);
-  addAndMakeVisible(*body_);
 
   search_.setPlaceholder(juce::String::fromUTF8("Search\xe2\x80\xa6"));
   search_.setFontSize(kSearchPx);
@@ -95,30 +85,29 @@ ToneBrowser::ToneBrowser(Services& services)
     search_.setText({});
     submit();
   };
-  body_->addChildComponent(search_);
+  addChildComponent(search_);
 
   audioField_.setTrailingInset(AudioButton::kInset + audioButton_.getWidth());
   audioField_.onRemove = [this] { removeAudioSearch(); };
   audioField_.onRetry = [this] { fetch(); };
-  body_->addChildComponent(audioField_);
+  addChildComponent(audioField_);
   audioButton_.onClick = [this] {
     if (onSearchByAudio) onSearchByAudio();
   };
-  body_->addChildComponent(audioButton_);
+  addChildComponent(audioButton_);
 
   filters_.onChange = [this] { queryChanged(); };
-  body_->addChildComponent(filters_);
+  addChildComponent(filters_);
 
   scroller_->setViewedComponent(content_.get(), false);
   scroller_->setFocusMargin(kGridGap);  // a focused card clears its neighbours' gap
-  body_->addAndMakeVisible(*scroller_);
+  addAndMakeVisible(*scroller_);
   content_->addChildComponent(dots_);
   paginator_.onPageChange = [this](int page) { setPage(page); };
-  body_->addChildComponent(paginator_);
+  addChildComponent(paginator_);
 
   services_.session.addListener(this);
   services_.audition.addListener(this);
-  services_.zoom.addListener(this);
   if (signedOut() && !authPending()) state_.audio.reset();  // it went with the session
   // Back to the page this screen was left on, so long as it is the same
   // kind of page (a signed-in search page, or the signed-out trending feed);
@@ -133,7 +122,6 @@ ToneBrowser::ToneBrowser(Services& services)
 }
 
 ToneBrowser::~ToneBrowser() {
-  services_.zoom.removeListener(this);
   services_.audition.removeListener(this);
   services_.session.removeListener(this);
 }
@@ -316,7 +304,7 @@ void ToneBrowser::select(const Tone& tone) {
   pickError_.clear();
   pickingId_ = tone.id;
   rebuildBody();
-  // On success the parent closes the browser; the scope guards the reply.
+  // On success the parent says when it is in the chain (pickLanded).
   services_.session.selectTone(tone.id, scope_.wrap([this](const juce::String& error) {
     if (error.isEmpty()) return;
     pickError_ = kPickError;
@@ -324,6 +312,12 @@ void ToneBrowser::select(const Tone& tone) {
     rebuildBody();
     help::announce(pickError_);
   }));
+}
+
+void ToneBrowser::pickLanded() {
+  if (!pickingId_) return;
+  pickingId_.reset();
+  rebuildBody();
 }
 
 void ToneBrowser::setSignInPageShown(bool shown) {
@@ -381,9 +375,7 @@ void ToneBrowser::rebuildBody() {
   const bool showError = error_ && !loading_;
   const bool hasCards = state_.result && !state_.result->data.empty();
 
-  // The header row: ← SELECT TONE closes the browser; the sign-in page has
-  // the bare ← back to the cards instead.
-  back_.setVisible(!signInPage);
+  // The sign-in page has a ← back to the cards where the panel's name is.
   signInBack_.setVisible(signInPage);
 
   // The search box exists only for a session; signed out the filter row is
@@ -465,53 +457,41 @@ void ToneBrowser::rebuildBody() {
 }
 
 // Layout
-void ToneBrowser::paint(juce::Graphics& g) { g.fillAll(theme::kBlack); }
-
-void ToneBrowser::resized() {
-  // Design space: the ← row, and the box the body fills under it.
-  const int w = getWidth();
-  const int colW = std::min(kColumnWidth, w);
-  back_.setTopLeftPosition((w - colW) / 2, kPadTop);
-  signInBack_.setTopLeftPosition((w - colW) / 2, kPadTop);
-  const int top = kPadTop + BackLink::kHeight;
-  const int h = std::max(0, getHeight() - top);
-
-  // The body holds 1x on screen: counter-scaled by the zoom and sized in
-  // screen pixels over that box.
-  const float z = zoom();
-  body_->setTransform(juce::AffineTransform::scale(1 / z).translated(0, static_cast<float>(top)));
-  body_->setBounds(0, 0, juce::roundToInt(w * z), juce::roundToInt(h * z));
-  layoutBody();
+void ToneBrowser::paint(juce::Graphics& g) {
+  g.fillAll(theme::kPanelBg);
+  g.setColour(theme::kBorder);
+  g.fillRect(getLocalBounds().removeFromRight(1));
+  const auto head = getLocalBounds().removeFromTop(kHeader);
+  if (!signInPage_) paint::panelHeading(g, head.reduced(kPadX, 0).withTrimmedRight(24), "Tones");
+  paint::hairlineH(g, 0, static_cast<float>(getWidth()), static_cast<float>(head.getBottom() - 1), theme::kBorder);
 }
 
-// Screen pixels from here down. The column under the ← row is kColumnWidth
-// design px wide: that times the zoom.
-void ToneBrowser::layoutBody() {
-  const int w = body_->getWidth(), h = body_->getHeight();
-  const int colW = std::min(juce::roundToInt(kColumnWidth * zoom()), w);
-  const int colX = (w - colW) / 2;
-  int y = 0;
+void ToneBrowser::resized() {
+  auto area = getLocalBounds().withTrimmedRight(1);
+  const auto head = area.removeFromTop(kHeader);
+  close_.setTopLeftPosition(head.getRight() - close_.getWidth() - 10, head.getCentreY() - close_.getHeight() / 2);
+  signInBack_.setTopLeftPosition(kPadX, head.getCentreY() - signInBack_.getHeight() / 2);
+
+  const auto row = [&](int height) {
+    area.removeFromTop(kHeaderGap);
+    return area.removeFromTop(height).reduced(kPadX, 0);
+  };
   if (search_.isVisible() || audioField_.isVisible()) {
-    y += kHeaderGap;
-    search_.setBounds(colX, y, colW, kSearchHeight);
-    audioField_.setBounds(colX, y, colW, kSearchHeight);
-    audioButton_.setTopLeftPosition(colX + colW - AudioButton::kInset - audioButton_.getWidth(),
-                                    y + (kSearchHeight - AudioButton::kHeight) / 2);
-    y += kSearchHeight;
+    const auto box = row(kSearchHeight);
+    search_.setBounds(box);
+    audioField_.setBounds(box);
+    audioButton_.setTopLeftPosition(box.getRight() - AudioButton::kInset - audioButton_.getWidth(),
+                                    box.getCentreY() - AudioButton::kHeight / 2);
   }
-  if (filters_.isVisible()) {
-    y += kHeaderGap;
-    filters_.setColumn({colX, y, colW, FilterBar::kHeight});
-    y += FilterBar::kHeight;
-  }
-  // The paginator is pinned at the bottom, right-aligned to the column; the
-  // results scroll between it and the filter row.
-  int bottom = h;
+  if (filters_.isVisible()) filters_.setColumn(row(FilterBar::kHeight));
+  // The paginator is pinned at the foot; the cards scroll between it and
+  // the filter row.
   if (paginator_.isVisible()) {
-    bottom = h - kPadBottom - Paginator::kHeight;
-    paginator_.setTopLeftPosition(colX + colW - paginator_.getWidth(), bottom);
+    area.removeFromBottom(kPadBottom);
+    const auto foot = area.removeFromBottom(Paginator::kHeight);
+    paginator_.setTopLeftPosition(foot.getCentreX() - paginator_.getWidth() / 2, foot.getY());
   }
-  scroller_->setBounds(0, y, w, std::max(0, bottom - y));
+  scroller_->setBounds(area);
   layoutContent();
 }
 
@@ -520,14 +500,13 @@ void ToneBrowser::layoutBody() {
 void ToneBrowser::paintScrollFades(juce::Graphics& g) {
   const int viewY = scroller_->getViewPositionY();
   paint::scrollFades(g, scroller_->getBounds().toFloat(), kScrollFade, viewY > 0,
-                     viewY + scroller_->getViewHeight() < content_->getHeight(), juce::Colours::black);
+                     viewY + scroller_->getViewHeight() < content_->getHeight(), theme::kPanelBg);
 }
 
 void ToneBrowser::layoutContent() {
   const int w = scroller_->getWidth();
   if (w <= 0) return;
-  const int colW = std::min(juce::roundToInt(kColumnWidth * zoom()), w);
-  const int colX = (w - colW) / 2;
+  const int colX = kPadX, colW = std::max(1, w - 2 * kPadX);
   int y = 0;
 
   if (errorLine().isNotEmpty()) {
@@ -550,17 +529,16 @@ void ToneBrowser::layoutContent() {
     dots_.setTopLeftPosition(colX + (colW - dots_.getWidth()) / 2, y + kDotsPadY);
     y += kDotsPadY + dots_.getHeight() + kDotsPadY;
   } else if (content_->emptyCopy.isNotEmpty()) {
-    const int line = Fonts::normalLineHeight(kEmptyPx);
-    content_->emptyBox = {colX + kEmptyPadX, y + kEmptyPadY, colW - 2 * kEmptyPadX, line};
-    y += kEmptyPadY + line + kEmptyPadY;
+    const int lines = 3 * Fonts::normalLineHeight(kEmptyPx);  // a narrow panel wraps it
+    content_->emptyBox = {colX, y + kEmptyPadY, colW, lines};
+    y += kEmptyPadY + lines + kEmptyPadY;
   } else if (!cards_.empty() && cards_.front()->isVisible()) {
-    // Two columns of cards that widen with the window, three once three fit
-    // at kMinCardWidth. Grid rows are as tall as their tallest card,
+    // As many columns as fit at kMinCardWidth, never none. Grid rows are as tall as their tallest card,
     // fractionally (a wrapped 14px title is 36.4px): the rows accumulate at
     // that precision and each card's edges snap where they land, as the CSS
     // grid does.
     const int gridTop = y;
-    const size_t cols = colW >= 3 * kMinCardWidth + 2 * kGridGap ? 3 : 2;
+    const auto cols = static_cast<size_t>(std::max(1, (colW + kGridGap) / (kMinCardWidth + kGridGap)));
     const int cardW = (colW - static_cast<int>(cols - 1) * kGridGap) / static_cast<int>(cols);
     float rowY = static_cast<float>(y);
     for (size_t i = 0; i < cards_.size(); i += cols) {

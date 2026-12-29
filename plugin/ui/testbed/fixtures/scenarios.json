@@ -4857,10 +4857,10 @@
    "hasDrive": true
   },
   {
-   "id": "main-mono-stretched",
+   "id": "main-mono-tall",
    "section": "main",
-   "title": "Signal chain - mono, stretched column",
-   "description": "The main-mono state in a window 160 design px taller than the design box (an iPad's 4:3 landscape screen asks for about 90). The width picks the scale and the surplus stretches the column between header and faceplate: the SIGNAL CHAIN title keeps its place under the header, the tiles centre in the taller column (as the meters do), and header, faceplate and hint bar are untouched.",
+   "title": "Signal chain - mono, tall window",
+   "description": "The main-mono state in a taller window: the gear grows to its room and stands in the middle of the bench; rail, console and strip keep their sizes.",
    "chain": {
     "revision": 1,
     "canUndo": true,
@@ -5165,13 +5165,13 @@
    "auth": false,
    "hasDrive": false,
    "nativeOnly": true,
-   "stretch": 160
+   "height": 1100
   },
   {
-   "id": "main-detail-stretched",
+   "id": "main-detail-tall",
    "section": "main",
-   "title": "Block detail card, stretched column",
-   "description": "The main-detail state with the column stretched by 160 design px: the back link keeps its place under the header and the card, which fills the design column exactly, centres in the room below it.",
+   "title": "Inspector, tall window",
+   "description": "The main-detail state in a taller window: the inspector shows more of its page.",
    "chain": {
     "revision": 1,
     "canUndo": true,
@@ -5450,7 +5450,7 @@
    "banner": false,
    "hasDrive": true,
    "nativeOnly": true,
-   "stretch": 160
+   "height": 1100
   },
   {
    "id": "main-detail-info",

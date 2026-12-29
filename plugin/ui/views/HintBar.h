@@ -1,16 +1,19 @@
-// Hint strip under the faceplate (port of HintBar.tsx): the current help
-// line on the left, the CPU readout and a × that hides the bar on the right.
-// Like the banner it grows the window rather than eating into the plugin.
+// The status strip along the foot of the window: the help line for whatever is
+// under the pointer, and at the right the engine's load and the zoom. With
+// hints off in Settings the line is blank; the strip stays.
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <memory>
+
 #include "services/Services.h"
+#include "widgets/ContextMenu.h"
 #include "widgets/IconButton.h"
 
 namespace t3k::ui {
 
-class HintBar : public juce::Component, private HintBus::Listener {
+class HintBar : public juce::Component, private HintBus::Listener, private Zoom::Listener {
 public:
   explicit HintBar(Services& services);
   ~HintBar() override;
@@ -34,12 +37,18 @@ private:
     void cpuChanged() override { repaint(); }
     MeterStore& meters_;
   };
+  // The zoom as a percentage; opens the menu of sizes.
+  class ZoomLevel;
 
   void hintChanged() override { repaint(); }
+  void zoomChanged() override;
+  void openZoomMenu();
 
   Services& services_;
   CpuReadout cpu_;
-  IconButton hide_{Icon::X, 20, 16};
+  IconButton out_, in_;
+  std::unique_ptr<ZoomLevel> level_;
+  std::unique_ptr<ContextMenu> menu_;
 };
 
 }  // namespace t3k::ui

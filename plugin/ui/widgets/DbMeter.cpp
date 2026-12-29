@@ -8,7 +8,7 @@
 namespace t3k::ui {
 
 namespace {
-constexpr int kScaleMarks[] = {-60, -48, -36, -24, -18, -12, -9, -6, -3, 0};
+constexpr int kScaleMarks[] = {-60, -36, -18, 0};
 constexpr float kLabelFontPx = 8;
 }  // namespace
 
@@ -16,7 +16,7 @@ DbMeter::DbMeter(MeterStore& meters, bool input, int height, Labels labels)
     : meters_(meters),
       input_(input),
       labels_(labels),
-      rail_{kDotSize, kDotGap, DotRail::countForColumn(height, kDotSize, kDotGap), true} {
+      rail_{kDotSize, kDotGap, DotRail::countForColumn(height, kDotSize, kDotGap), true, kLadder} {
   setName(input ? "input meter" : "output meter");
   setAccessible(false);  // live levels: noise to a screen reader (a latched clip is not; see syncLatch)
   setMouseClickGrabsKeyboardFocus(false);
@@ -36,6 +36,7 @@ void DbMeter::setStereo(bool stereo) {
                 MeterStore::mainId(input_, MeterStore::Channel::right)};
   else
     columns_ = {MeterStore::mainId(input_)};
+  rail_.across = stereo ? (kLadder - kColumnGap) / 2 : static_cast<float>(kLadder);
   repaint();
   syncLatch();
 }
@@ -83,35 +84,25 @@ void DbMeter::meterChanged(const juce::String& id) {
     }
 }
 
-// Row geometry: the labels+dots row is centred in the slot, which is the
-// footprint less the margin that a tighter right-side gap gives back.
 juce::Rectangle<float> DbMeter::columnBox(int i) const {
-  const float labelGap = labels_ == Labels::left ? kLabelGap : kLabelGapRight;
-  const float slotW = kLabelWidth + labelGap + kDotSize;
-  const int n = static_cast<int>(columns_.size());
-  const float dotsW = n * kDotSize + (n - 1) * kColumnGap;
-  const float rowW = kLabelWidth + labelGap + dotsW;
-  const float rowX = kInset + (slotW - rowW) / 2;
-  const float dotsX = labels_ == Labels::left ? rowX + kLabelWidth + labelGap : rowX;
-  return rail_.boxAt({dotsX + i * (kDotSize + kColumnGap), static_cast<float>(getHeight())});
+  const float x = labels_ == Labels::left ? kLabelWidth + kLabelGap : 0.0f;
+  return rail_.boxAt({x + i * (rail_.across + kColumnGap), static_cast<float>(getHeight())});
 }
 
 void DbMeter::paint(juce::Graphics& g) {
   const float h = static_cast<float>(getHeight());
-  const auto first = columnBox(0), last = columnBox(static_cast<int>(columns_.size()) - 1);
 
-  // Labels: centred on the dot centres, MIN at the bottom dot, 0 dB at the
-  // top (clip) dot; right-aligned digits in a fixed-width rail.
-  const float labelGap = labels_ == Labels::left ? kLabelGap : kLabelGapRight;
-  const float labelX =
-      labels_ == Labels::left ? first.getX() - labelGap - kLabelWidth : last.getRight() + labelGap;
+  // Labels: each beside its bar, 0 dB at the top (clip) one, the digits
+  // against the ladder.
+  const bool left = labels_ == Labels::left;
+  const float labelX = left ? 0.0f : kLadder + kLabelGap;
   g.setFont(Fonts::mono(kLabelFontPx));
   g.setColour(theme::kGray);
   for (int db : kScaleMarks) {
     const float cy = h - (kDotSize / 2 + meter::unit(static_cast<float>(db)) * (h - kDotSize));
     g.drawText(juce::String(db),
-               juce::Rectangle<float>(labelX, cy - kLabelFontPx / 2, kLabelWidth, kLabelFontPx),
-               juce::Justification::centredRight, false);
+               juce::Rectangle<float>(labelX, juce::jlimit(0.0f, h - kLabelFontPx, cy - kLabelFontPx / 2), kLabelWidth, kLabelFontPx),
+               left ? juce::Justification::centredRight : juce::Justification::centredLeft, false);
   }
 
   for (int i = 0; i < static_cast<int>(columns_.size()); ++i)

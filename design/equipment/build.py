@@ -1062,6 +1062,48 @@ def panel():
     shoot("panel")
 
 
+def even_light():
+    """The same light at every point along x, so a picture can repeat."""
+    area("key", (0, 60, 90), (0, 0, 0), (900, 40), 30000)
+    area("top", (0, 90, 20), (0, 0, 0), (900, 16), 9000, (1, 0.90, 0.78))
+    area("front", (0, 30, 260), (0, 0, 0), (900, 60), 420000)
+
+
+def ledge():
+    """What the gear stands on: a walnut shelf with a titanium lip. One tile
+    of it, two repeats of the veneer wide; the app lays them side by side."""
+    reset()
+    world(0.10, math.radians(160))
+    w, depth, face = 400, 9.0, 4.4
+    board = slab("board", w, face, depth, 0.05, wood(), (0, -face / 2, 0), bevel=0.12)
+    board.data.materials[0].node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.36
+    slab("lip", w, face + 0.02, 0.35, 0.03, brushed("lip", (0.24, 0.228, 0.212), 0.42), (0, -face / 2, depth), bevel=0.07)
+    even_light()
+    fw, fh = 48, 7.6
+    camera((0, -1.3, depth / 2), AMP_TILT * 2, fw, fh, 32)
+    note("ledge", {"cm": [fw, fh]})
+    shoot("ledge")
+
+
+def wall():
+    """The cloth behind the gear. Repeats both ways."""
+    reset()
+    world(0.5, math.radians(160))
+    m = Mat("cloth").set(Roughness=0.95, Sheen_Weight=0.2)
+    weave = m.image("poly_wool_herringbone_diff.jpg", 24, colour=True)
+    mix = m.n.new("ShaderNodeMix")
+    mix.data_type, mix.blend_type = "RGBA", "MULTIPLY"
+    mix.inputs[0].default_value = 1.0
+    m.l.new(weave, mix.inputs[6])
+    mix.inputs[7].default_value = (0.055, 0.045, 0.036, 1)
+    m.l.new(mix.outputs[2], m.b.inputs["Base Color"])
+    m.bump(weave, 0.7, 0.05)
+    slab("wall", 300, 300, 1, 0.05, m.m, bevel=0)
+    area("key", (0, 300, 220), (0, 0, 0), (900, 60), 5200000)
+    camera((0, 0, 0), 0, 24, 24, 24)
+    shoot("wall")
+
+
 def icon():
     """The app icon: the mark as two titanium plates, amber light in the slot."""
     reset()
@@ -1121,7 +1163,7 @@ SHOTS = {
     "speaker": speaker, "speaker-side": speaker_side, "mic-dynamic": lambda: mic("mic-dynamic"), "mic-ribbon": lambda: mic("mic-ribbon"),
     "mic-condenser": lambda: mic("mic-condenser"), "rack": rack,
     "stomp-up": lambda: stage_switch(False), "stomp-down": lambda: stage_switch(True),
-    "meter": meter, "panel": panel, "icon": icon,
+    "meter": meter, "panel": panel, "ledge": ledge, "wall": wall, "icon": icon,
 }
 
 for shot, run in SHOTS.items():

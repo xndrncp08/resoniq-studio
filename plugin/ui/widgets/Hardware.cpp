@@ -91,7 +91,7 @@ Place placeIn(const ChainItem& item, juce::Rectangle<float> area, float cableY) 
   Place place{equipment::fit(name, area, juce::Justification::centredBottom), {}, {}, item.fx || name == "capture"};
   auto& box = place.box;
   if (!place.jacks) {
-    if (box.getY() > cableY - box.getHeight() * 0.25f) box.setCentre({box.getCentreX(), cableY});
+    cableY = std::max(cableY, box.getY() + box.getHeight() * 0.35f);
     // Out of sight, behind the enclosure.
     place.in = {box.getX() + box.getWidth() * 0.12f, cableY};
     place.out = {box.getRight() - box.getWidth() * 0.12f, cableY};
@@ -171,9 +171,10 @@ void HardwareImage::paint(juce::Graphics& g) {
 }
 
 namespace {
-constexpr int kReadoutGap = 28;
-constexpr int kRowHeight = 26;
-constexpr int kReadoutWidth = 220;
+constexpr int kPedalHeight = 288;
+constexpr int kReadoutGap = 10;
+constexpr int kRowHeight = 24;
+constexpr int kColumnGap = 20;
 }  // namespace
 
 class PedalPanel::Switch : public Clickable {
@@ -259,13 +260,17 @@ void PedalPanel::setOn(bool on) {
   repaint();
 }
 
+int PedalPanel::heightFor(int width) const {
+  const auto* shot = equipment::shot(spec_.id);
+  const float pedal = shot == nullptr ? 0.0f : std::min(static_cast<float>(kPedalHeight), static_cast<float>(width) / shot->aspect());
+  return juce::roundToInt(pedal) + kReadoutGap + kRowHeight * ((spec_.numParams + 1) / 2);
+}
+
 void PedalPanel::resized() {
   const auto* shot = equipment::shot(spec_.id);
   if (shot == nullptr) return;
-  auto area = getLocalBounds().toFloat();
-  const float width = area.getHeight() * shot->aspect();
-  const float left = std::max(0.0f, (area.getWidth() - width - kReadoutGap - kReadoutWidth) / 2);
-  pedal_ = area.withTrimmedLeft(left).withWidth(width);
+  const auto area = getLocalBounds().withTrimmedBottom(kReadoutGap + kRowHeight * ((spec_.numParams + 1) / 2)).toFloat();
+  pedal_ = equipment::fit(spec_.id, area, juce::Justification::centred);
   const float cm = pedal_.getWidth() / shot->sizeCm.x;
   const auto place = [&](juce::Component& c, juce::Point<float> f, float side) {
     const auto centre = juce::Point<float>(pedal_.getX() + f.x * pedal_.getWidth(), pedal_.getY() + f.y * pedal_.getHeight());
@@ -284,24 +289,18 @@ void PedalPanel::paint(juce::Graphics& g) {
   equipment::draw(g, spec_.id, pedal_);
   if (on_ && shot->lamp) hardware::drawLamp(g, hardware::at(pedal_, *shot->lamp), pedal_.getWidth() / shot->sizeCm.x);
 
-  // The settings, read out like a spec plate.
-  auto plate = juce::Rectangle<float>(pedal_.getRight() + kReadoutGap, 0, kReadoutWidth, static_cast<float>(getHeight()));
-  const float height = 34.0f + kRowHeight * static_cast<float>(spec_.numParams);
-  plate = plate.withSizeKeepingCentre(plate.getWidth(), height);
-  g.setColour(theme::kWhite);
-  g.setFont(Fonts::panel(13.0f));
-  g.drawText(juce::String(spec_.name).toUpperCase(), plate.removeFromTop(24.0f), juce::Justification::centredLeft, false);
-  plate.removeFromTop(10.0f);
+  // The settings, two to a row.
+  const int column = (getWidth() - kColumnGap) / 2, top = getHeight() - kRowHeight * ((spec_.numParams + 1) / 2);
   for (int i = 0; i < spec_.numParams; ++i) {
     const auto& param = spec_.params[static_cast<size_t>(i)];
     const float value = values_[static_cast<size_t>(i)];
-    auto row = plate.removeFromTop(kRowHeight);
+    const auto row = juce::Rectangle<int>((i % 2) * (column + kColumnGap), top + i / 2 * kRowHeight, column, kRowHeight).toFloat();
     paint::hairlineH(g, row.getX(), row.getRight(), row.getY(), theme::kBorder);
     g.setColour(theme::kGray);
-    g.setFont(Fonts::sans(13.0f));
+    g.setFont(Fonts::sans(12.0f));
     g.drawText(param.name, row, juce::Justification::centredLeft, false);
     g.setColour(theme::kWhite);
-    g.setFont(Fonts::mono(12.0f));
+    g.setFont(Fonts::mono(11.0f));
     g.drawText(param.isSwitch ? juce::String(value >= 0.5f ? "On" : "Off")
                               : hardware::scaleFor(param).format(hardware::travel(param, value)),
                row, juce::Justification::centredRight, false);

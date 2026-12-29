@@ -11,7 +11,7 @@
 namespace t3k::ui {
 
 namespace {
-constexpr int kHeight = gallery::kStereoTileSize * 2 + gallery::kLaneGap;
+constexpr int kHeight = gallery::kTileLeast * 2 + gallery::kLaneGap;
 // Web knob control height (36 knob + 8 gap + 17 label); Knob::heightFor adds
 // the 2px editor overflow below, which isn't layout.
 constexpr int kKnobVisualHeight = theme::kKnobSizeSecondary + theme::kKnobLabelGap + Knob::kLabelSlot;

@@ -5,7 +5,7 @@
 
 #include "Cable.h"
 #include "GalleryGeometry.h"
-#include "core/Fonts.h"
+#include "core/Equipment.h"
 #include "core/Help.h"
 #include "core/Paint.h"
 #include "core/Theme.h"
@@ -23,6 +23,8 @@ void arrayMove(std::vector<T>& v, int from, int to) {
   v.erase(v.begin() + from);
   v.insert(v.begin() + to, std::move(item));
 }
+
+constexpr int kRailPad = 16;  // the pan rail's left margin
 
 std::vector<std::string> idsOf(const std::vector<ChainItem>& items) {
   std::vector<std::string> ids;
@@ -47,14 +49,19 @@ private:
   juce::Image image_;
 };
 
-// The lanes column inside the scroller: the lanes, and the rails that meet
-// at the branch and merge points, drawn with the same lines as the lane
-// rails. On a single row (mono) the rows coincide and a point is a straight
+// What the scroller holds: the ledges, the lanes on them, and the cables that
+// meet at the branch and merge points, drawn with the same lines as the lanes'
+// own. On a single row (mono) the rows coincide and a point is a straight
 // rail.
 class ChainView::Column : public juce::Component {
 public:
   std::array<const Junction*, 2> points{};
   float topRow = 0, bottomRow = 0;  // the rows' centre y
+  struct Ledge {
+    int left, right, foot;  // foot: the lip's lower edge
+    bool operator==(const Ledge&) const = default;
+  };
+  std::vector<Ledge> ledges;
 
   explicit Column(MeterStore& meters) : meters_(meters) {}
 
@@ -74,6 +81,16 @@ public:
 
   // The chains' cables turn from their rows into the shared one.
   void paint(juce::Graphics& g) override {
+    constexpr float kTall = gallery::kLip / gallery::kLipShare;
+    for (const auto& ledge : ledges) {
+      const auto board = juce::Rectangle<float>::leftTopRightBottom(
+          static_cast<float>(ledge.left), static_cast<float>(ledge.foot) - kTall, static_cast<float>(ledge.right), static_cast<float>(ledge.foot));
+      // Its shadow on the wall below.
+      const auto under = board.withY(board.getBottom()).withHeight(26.0f);
+      g.setGradientFill(juce::ColourGradient::vertical(theme::kBlack.withAlpha(0.7f), under.getY(), theme::kBlack.withAlpha(0.0f), under.getBottom()));
+      g.fillRect(under);
+      equipment::tile(g, "ledge", board, kTall);
+    }
     const float middle = (topRow + bottomRow) / 2;
     for (size_t p = 0; p < points.size(); ++p) {
       const auto* point = points[p];
@@ -109,17 +126,19 @@ private:
 
 ChainView::ChainView(Services& services)
     : services_(services),
-      strip_(services),
       rail_(services),
-      scroller_(std::make_unique<DragScroller>(DragScroller::Axis::horizontal)),
+      scroller_(std::make_unique<DragScroller>(DragScroller::Axis::both)),
       column_(std::make_unique<Column>(services.meters)) {
-  addAndMakeVisible(strip_);
-  addChildComponent(rail_);
-
+  a11y::makeGroup(*this, "Signal chain");
+  setOpaque(true);
   scroller_->setViewedComponent(column_.get(), false);
-  scroller_->setFocusMargin(gallery::kEdgeFadeWidth);  // a focused tile clears the edge fade
-  scroller_->onScroll = [this] { saveScroll(); };
+  scroller_->setFocusMargin(gallery::kBenchEnd);
+  scroller_->onScroll = [this] {
+    saveScroll();
+    placeRail();
+  };
   addAndMakeVisible(*scroller_);
+  addChildComponent(rail_);
 
   for (const auto side : kChainSides) {
     auto& l = *(laneViews_[static_cast<size_t>(side)] = std::make_unique<GalleryLane>(services_, side));
@@ -170,8 +189,6 @@ ChainView::ChainView(Services& services)
 
 ChainView::~ChainView() { services_.chain.removeListener(this); }
 
-int ChainView::tileSize() const { return gallery::tileSize(stereo()); }
-
 // State
 void ChainView::chainChanged(const ChainState&) { syncFromNative(); }
 
@@ -198,7 +215,7 @@ void ChainView::syncFromNative() {
 
 void ChainView::applyLanes() {
   const auto& state = services_.chain.state();
-  const int tile = tileSize();
+  fitTile();
   // Reparenting a tile across lanes clears JUCE focus, including when a
   // keyboard move is committed or cancelled. Restore the same block.
   std::string focusedId;
@@ -217,12 +234,13 @@ void ChainView::applyLanes() {
           lane(to).adoptTile(lane(from).releaseTile(item.blockId));
     }
   for (const auto side : kChainSides) {
-    lane(side).setItems(lanes_.of(side), tile);
+    lane(side).setItems(lanes_.of(side), tile_);
     lane(side).setVisible(live(side));
     lane(side).setCanPaste(state.canPasteBlock);
   }
   applyRouting(!dragging_);
   describeTiles();
+  setSelected(selected_);
   layoutColumn();
   if (!focusedId.empty())
     if (const auto side = lanes_.sideOf(focusedId))
@@ -313,16 +331,55 @@ const ChainItem* ChainView::Lanes::find(ChainSide side, const std::string& id) c
   return at == lane.end() ? nullptr : &*at;
 }
 
-// Layout. The scroller fills the column, so a stretched column (see
-// PluginRoot::setStretch) centres the lanes in the extra room (layoutColumn)
-// while the strip keeps its place under the header.
+void ChainView::setSelected(const std::string& blockId) {
+  selected_ = blockId;
+  for (const auto side : kChainSides)
+    for (const auto& item : lane(side).items())
+      if (auto* tile = dynamic_cast<ToneTile*>(lane(side).tileFor(item.blockId))) tile->setSelected(item.blockId == blockId);
+}
+
+// Layout
 void ChainView::resized() {
-  auto area = getLocalBounds().reduced(kPadX, kPadY);
-  strip_.setBounds(area.removeFromTop(RigStrip::kHeight).reduced(gallery::kEdgeFadeWidth, 0));
-  if (stereo()) rail_.setBounds(area.removeFromLeft(StereoPanRail::kWidth).withSizeKeepingCentre(
-      StereoPanRail::kWidth, rail_.getHeight()));
+  auto area = getLocalBounds();
+  if (stereo()) area.removeFromLeft(kRailPad + StereoPanRail::kWidth);
   scroller_->setBounds(area);
+  if (dragging_) return layoutColumn();
+  const int before = tile_;
+  fitTile();
+  if (tile_ != before)
+    for (const auto side : kChainSides) lane(side).setTileSize(tile_);
   layoutColumn();
+}
+
+void ChainView::fitTile() {
+  if (dragging_ && tile_ > 0) return;
+  // Each lane in tile widths, and what its gaps take.
+  struct Run {
+    float slots = 0;
+    int gaps = 0;
+  };
+  const auto run = [this](ChainSide side) {
+    Run r;
+    if (!live(side)) return r;
+    for (const auto& item : lanes_.of(side)) r.slots += item.isInsert ? gallery::kSpotShare : 1.0f;
+    r.gaps = std::max(0, static_cast<int>(lanes_.of(side).size()) - 1);
+    return r;
+  };
+  const auto head = run(ChainSide::head), left = run(ChainSide::left), right = run(ChainSide::right), tail = run(ChainSide::tail);
+  const auto& chains = left.slots >= right.slots ? left : right;
+  const int gaps = head.gaps + chains.gaps + tail.gaps;
+  const int junctions = (live(ChainSide::head) ? 1 : 0) + (live(ChainSide::tail) ? 1 : 0);
+  tile_ = gallery::tileFor({scroller_->getWidth(), scroller_->getHeight()}, stereo() ? 2 : 1, head.slots + chains.slots + tail.slots,
+                           2 * gallery::kBenchEnd + gaps * gallery::kTileGap + junctions * gallery::kJunctionGap);
+}
+
+// The pan rail stays at the left while the bench scrolls sideways, and goes
+// with its two lanes when it scrolls up and down.
+void ChainView::placeRail() {
+  if (!stereo()) return;
+  const int height = 2 * tile_ + gallery::kLaneGap;
+  const int top = juce::roundToInt(column_->topRow - static_cast<float>(tile_) / 2);
+  rail_.setBounds(kRailPad, top - scroller_->getViewPositionY(), StereoPanRail::kWidth, height);
 }
 
 // The lanes left to right in signal order: head, chains, tail. The chains
@@ -330,14 +387,16 @@ void ChainView::resized() {
 // middle line between them. A branch or merge point is the junction gap
 // between a shared lane and the chains, where their rails meet.
 void ChainView::layoutColumn() {
-  const int tile = tileSize();
+  const int tile = tile_;
   const int gap = gallery::kTileGap;
   const int junction = gallery::kJunctionGap;
   const bool twoRows = stereo();
   const bool branched = live(ChainSide::head), merged = live(ChainSide::tail);
   const int lanesHeight = twoRows ? tile * 2 + gallery::kLaneGap : tile;
-  const int height = scroller_->getHeight();
-  const int top = (height - lanesHeight) / 2;
+  const int height = std::max(scroller_->getHeight(), lanesHeight + 2 * gallery::kBenchPad);
+  // A little under the middle: the gear stands low in its tile and the wall
+  // is above it.
+  const int top = juce::jmin((height - lanesHeight) * 3 / 5, height - lanesHeight - gallery::kBenchPad);
   const int bottom = top + lanesHeight - tile;
   const int middle = (top + bottom) / 2;
 
@@ -371,7 +430,7 @@ void ChainView::layoutColumn() {
   column_->setSignals(0, {chainsLead, chainsLead, chainsLead});
   column_->setSignals(1, {left.endMeter(), left.endMeter(), right.endMeter()});
 
-  int x = gallery::kEdgeFadeWidth;
+  int x = gallery::kBenchEnd;
   branchPoint_.x.reset();
   if (branched) {
     head.setTopLeftPosition(x, middle);
@@ -392,8 +451,20 @@ void ChainView::layoutColumn() {
     x += tail.getWidth();
   }
 
-  column_->setSize(std::max(scroller_->getWidth(), x + gallery::kEdgeFadeWidth), height);
+  column_->setSize(std::max(scroller_->getWidth(), x + gallery::kBenchEnd), height);
+
+  // A ledge under each lane, from one end of the bench to the other; a
+  // shared lane's stops where its cable parts.
+  const int width = column_->getWidth();
+  const int from = branchPoint_.x.value_or(0), to = mergePoint_.x.value_or(width);
+  auto& ledges = column_->ledges;
+  ledges.clear();
+  if (branched) ledges.push_back({0, from - gap / 2, middle + tile});
+  ledges.push_back({branched ? from + gap / 2 : 0, merged ? to - gap / 2 : width, top + tile});
+  if (twoRows) ledges.push_back({branched ? from + gap / 2 : 0, merged ? to - gap / 2 : width, bottom + tile});
+  if (merged) ledges.push_back({to + gap / 2, width, middle + tile});
   column_->repaint();
+  placeRail();
 
   // Restore the persisted offset once the scroller has its size (an offset
   // past the end, the chain shrank, clamps on assignment).
@@ -414,9 +485,15 @@ void ChainView::returnToGallery() {
   scroller_->setViewPosition(0, 0);
 }
 
-// Fade the lanes out under the gutters as they scroll.
-void ChainView::paintOverChildren(juce::Graphics& g) {
-  paint::edgeFades(g, scroller_->getBounds().toFloat(), gallery::kEdgeFadeWidth, theme::kBlack);
+// The wall: cloth in a pool of warm light.
+void ChainView::paint(juce::Graphics& g) {
+  const auto box = getLocalBounds().toFloat();
+  g.fillAll(theme::kBlack);
+  equipment::tile(g, "wall", box, 288.0f);
+  juce::ColourGradient light(theme::kBlack.withAlpha(0.30f), box.getCentreX(), box.getHeight() * 0.36f, theme::kBlack.withAlpha(0.86f),
+                             box.getCentreX() + std::max(box.getWidth(), box.getHeight()) * 0.62f, box.getHeight() * 0.36f, true);
+  g.setGradientFill(light);
+  g.fillRect(box);
 }
 
 // Sorting: pointer + keyboard
@@ -525,10 +602,9 @@ void ChainView::tileDragMove(const juce::MouseEvent& e) {
 
   // Target by the dragged tile's centre: ahead of the branch point it is
   // over the head, past the merge point over the tail, between them over
-  // the chain whose band it is in. Then the slot under it, landing after
-  // the hovered tile once the centre has passed the hovered tile's centre.
+  // the chain whose band it is in. Then the slot under it, landing past the
+  // hovered one once the centre has passed its centre.
   const auto centre = column_->getLocalPoint(&overlay, ghost_->getBounds().getCentre());
-  const int tile = tileSize();
   ChainSide side = ChainSide::left;
   if (branchPoint_.x && centre.x < *branchPoint_.x) {
     side = ChainSide::head;
@@ -545,14 +621,17 @@ void ChainView::tileDragMove(const juce::MouseEvent& e) {
     return;
   }
   const int localX = centre.x - target.getX();
-  const int slot = juce::jlimit(0, count - 1, juce::roundToInt(std::floor(localX / static_cast<float>(tile + gallery::kTileGap))));
+  const int slot = target.slotAt(localX);
+  const auto span = target.slotSpan(slot);
+  const int middle = span.getStart() + span.getLength() / 2;
   const auto from = lanes_.sideOf(activeId_);
   if (from && *from == side) {
-    moveActiveTo(side, slot);
+    // Its neighbours differ in width: until the hovered one's centre is
+    // passed they stay put, or they would trade places under a still pointer.
+    const int own = target.indexOf(activeId_);
+    moveActiveTo(side, slot > own && localX < middle ? slot - 1 : slot < own && localX > middle ? slot + 1 : slot);
   } else {
-    const int hoveredCentre = target.getX() + gallery::tileX(slot, tile) + tile / 2;
-    const bool landAfter = centre.x > hoveredCentre;
-    moveActiveTo(side, localX >= gallery::laneWidth(count, tile) ? count : slot + (landAfter ? 1 : 0));
+    moveActiveTo(side, slot + (localX > middle ? 1 : 0));
   }
 }
 
@@ -657,7 +736,7 @@ bool ChainView::tileKey(GalleryTile& tile, const juce::KeyPress& key) {
   // The travelling tile stays in view, as it would under a finger.
   if (const auto now = lanes_.sideOf(activeId_))
     if (auto* moved = lane(*now).tileFor(activeId_)) {
-      scroller_->reveal(*moved, gallery::kEdgeFadeWidth);
+      scroller_->reveal(*moved, gallery::kBenchEnd);
       // A lane is only worth naming while there is more than one.
       const auto where = services_.chain.state().severalLanes() ? lane(*now).getTitle().toLowerCase() + ", " : juce::String();
       help::announce(moved->getTitle() + ", " + where + "position " + juce::String(lane(*now).indexOf(activeId_) + 1));

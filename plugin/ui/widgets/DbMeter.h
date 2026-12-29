@@ -20,20 +20,12 @@ class DbMeter : public juce::Component, private MeterStore::Listener {
 public:
   enum class Labels { left, right };
 
-  static constexpr float kDotSize = 6;
-  static constexpr float kDotGap = 10;
-  static constexpr float kColumnGap = 5;
-  static constexpr float kLabelGap = 10;
-  // Tighter when labels sit right of the dots: right-aligned digits are
-  // ragged on the side facing the dots, so the gap already reads larger.
-  static constexpr float kLabelGapRight = 6;
-  static constexpr float kLabelWidth = 18;
-  // The mono footprint (labels + gap + one column), independent of side.
-  static constexpr int kFootprint = static_cast<int>(kLabelWidth + kLabelGap + kDotSize);
-  // Component width: the footprint plus room for the stereo overflow on both
-  // sides. Place it at slotX - kInset to put the footprint on the slot.
-  static constexpr int kInset = 6;
-  static constexpr int kWidth = kFootprint + 2 * kInset;
+  static constexpr float kDotSize = 3, kDotGap = 2;
+  static constexpr int kLadder = 19;  // one column, or two with a gap between
+  static constexpr float kColumnGap = 3;
+  static constexpr float kLabelGap = 6;
+  static constexpr float kLabelWidth = 16;
+  static constexpr int kWidth = kLadder + static_cast<int>(kLabelGap + kLabelWidth);
 
   // `height` is the requested column extent; the meter rounds down to whole
   // dots and sizes itself to the actual column height.

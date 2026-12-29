@@ -24,10 +24,10 @@ struct Scenario {
   bool hints() const { return static_cast<bool>(data.getProperty("hints", true)); }
   bool banner() const { return static_cast<bool>(data.getProperty("banner", false)); }
   int settleMs() const { return static_cast<int>(data.getProperty("settle", 400)); }
-  // Window zoom to lay the root out at (the grid holds 1x under it).
   double zoom() const { return static_cast<double>(data.getProperty("zoom", 1.0)); }
-  // Design px the window is taller than the design box (PluginRoot::setStretch).
-  int stretch() const { return static_cast<int>(data.getProperty("stretch", 0)); }
+  // The window's size.
+  int width() const { return static_cast<int>(data.getProperty("width", 1280)); }
+  int height() const { return static_cast<int>(data.getProperty("height", 800)); }
 };
 
 struct Fixtures {

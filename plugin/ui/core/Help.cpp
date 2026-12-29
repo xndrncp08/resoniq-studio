@@ -288,7 +288,17 @@ std::map<Key, String> buildTable() {
 
   // The hint bar itself
   t[Key::cpuLoad] = U("CPU: audio engine load.");
-  t[Key::hideHints] = U("Hide Info Bar: hide this bar. Re-enable in Settings.");
+  t[Key::libraryToggle] = U("Library: browse tones beside the rig.");
+  t[Key::inspectorToggle] = U("Inspector: the selected block's controls.");
+  t[Key::inspectorClose] = U("Close: hide the inspector.");
+  t[Key::consoleFold] = U("Console: fold the global controls away, or bring them back.");
+  t[Key::dividerLibrary] = U("Drag to resize the library. Double-click for its usual width.");
+  t[Key::dividerInspector] = U("Drag to resize the inspector. Double-click for its usual width.");
+  t[Key::zoomOut] = U("Zoom out: smaller controls, more room.");
+  t[Key::zoomIn] = U("Zoom in: larger controls.");
+  t[Key::zoomMenu] = U("Zoom: the size of everything in the window.");
+  t[Key::zoomActual] = U("Actual Size: 100%.");
+  t[Key::zoomFit] = U("Fit to Window: the zoom follows the window's size.");
 
   for (auto& [key, value] : t) value = touchify(value);
   return t;

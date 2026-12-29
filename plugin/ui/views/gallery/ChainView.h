@@ -1,13 +1,15 @@
-// Chain gallery (ChainView.tsx): blocks as square image tiles in horizontal
-// lanes over a ghost rail of plus circles. The lanes sit in signal order:
-// the shared head (a branched rig), the chain or the two L/R chains (stereo,
-// with the pan rail on the left), the shared tail (a merged rig). In stereo
-// a shared lane is centred between the two chains, and the branch and merge
-// points are drawn where the rails split and join. This component owns the
-// drag orchestration: the lane lists are mirrored into optimistic local
-// state, so cross-lane drags reflow the target lane live and drops land
-// without any snap-back while the native roundtrip completes. Tap/click
-// opens the detail takeover.
+// The bench: the rig's gear standing on ledges against a wall, one ledge for
+// each lane, cabled in signal order. The lanes run left to right: the shared
+// head (a branched rig), the chain or the two L/R chains (stereo, with the
+// pan rail on the left), the shared tail (a merged rig). In stereo a shared
+// lane is centred between the two chains, and the branch and merge points are
+// drawn where the cables split and join. The gear is sized to the room
+// (gallery::tileFor) and the bench scrolls both ways past that.
+//
+// This component owns the drag orchestration: the lane lists are mirrored
+// into optimistic local state, so cross-lane drags reflow the target lane
+// live and drops land without any snap-back while the native roundtrip
+// completes. A click on a block selects it for the inspector.
 #pragma once
 
 #include <array>
@@ -24,7 +26,6 @@
 #include "StereoPanRail.h"
 #include "services/ChainStore.h"
 #include "services/Services.h"
-#include "RigStrip.h"
 #include "widgets/DragScroller.h"
 #include "widgets/AccessibleGroup.h"
 
@@ -32,28 +33,28 @@ namespace t3k::ui {
 
 class ChainView : public juce::Component, public TileDragHost, private ChainStore::Listener {
 public:
-  std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override { return a11y::ignoredHandler(*this); }
-  static constexpr int kPadY = 12;
-  static constexpr int kPadX = 24;
+  std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override { return a11y::groupHandler(*this); }
 
   explicit ChainView(Services& services);
   ~ChainView() override;
 
-  // Preset load / reset: back to the gallery at the left edge.
+  // Preset load / reset: back to the start of the rig.
   void returnToGallery();
 
-  // Open the detail takeover for a block.
+  // A block was clicked: show its controls.
   std::function<void(const std::string& blockId)> onOpenBlock;
+  // The block the inspector is on, or none.
+  void setSelected(const std::string& blockId);
   // Launch the Select flow: `insertBlockId` adds, a tone block's id swaps.
   std::function<void(ChainSide side, const std::string& targetBlockId)> onSelectTone;
 
   // Keyboard focus to a block's tile, or the first control if it is gone.
   void focusTile(const std::string& blockId);
 
-  // The lane: the main screen's scroller.
+  // The lanes: the main scroller.
   DragScroller& scroller() { return *scroller_; }
 
-  void paintOverChildren(juce::Graphics& g) override;
+  void paint(juce::Graphics& g) override;
   void resized() override;
   bool keyPressed(const juce::KeyPress& key) override;
 
@@ -104,7 +105,9 @@ private:
   bool routingFocused() const;
   void focusRouting(const Junction& point, const std::vector<std::string>& ahead);
   bool stereo() const { return live(ChainSide::right); }
-  int tileSize() const;
+  // The tile the room calls for; it holds still while one is dragged.
+  void fitTile();
+  void placeRail();
 
   // Drag machinery (pointer and keyboard share it).
   void beginSort(GalleryTile& tile, bool pointer);
@@ -120,7 +123,8 @@ private:
   void saveScroll();
 
   Services& services_;
-  RigStrip strip_;
+  int tile_ = 0;
+  std::string selected_;
   Lanes native_, lanes_;
   bool dragging_ = false;
   std::string activeId_;

@@ -159,7 +159,7 @@ const std::map<juce::String, Drive>& drives() {
        [](PluginRoot& root, MockBackend&) { clickByHelp(root, "Routing:"); wait(200); }},
       {"stage", [](PluginRoot& root, MockBackend&) { root.showView(StudioView::stage); wait(900); }},
       {"main-detail", [](PluginRoot&, MockBackend&) { wait(300); }},
-      {"main-detail-stretched", [](PluginRoot&, MockBackend&) { wait(300); }},
+      {"main-detail-tall", [](PluginRoot&, MockBackend&) { wait(300); }},
       {"main-detail-local", [](PluginRoot&, MockBackend&) { wait(300); }},
       {"main-detail-local-matched", [](PluginRoot&, MockBackend&) { wait(300); }},
       {"load-detail-loading", [](PluginRoot&, MockBackend&) { wait(300); }},
@@ -176,13 +176,11 @@ const std::map<juce::String, Drive>& drives() {
        }},
       {"main-detail-eq-sliders",
        [](PluginRoot& root, MockBackend&) {
-         clickByHelp(root, "EQ:");
+         juce::ignoreUnused(root);  // the EQ is open from the start
          wait(300);
        }},
       {"main-detail-eq-curve",
        [](PluginRoot& root, MockBackend&) {
-         clickByHelp(root, "EQ:");
-         wait(200);
          clickByHelp(root, "Curve:");
          wait(400);
        }},

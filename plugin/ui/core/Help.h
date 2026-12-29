@@ -54,7 +54,10 @@ enum class Key {
   // Meters
   clipDot,
   // The hint bar itself
-  cpuLoad, hideHints,
+  cpuLoad,
+  // The workspace
+  libraryToggle, inspectorToggle, inspectorClose, consoleFold, dividerLibrary, dividerInspector,
+  zoomOut, zoomIn, zoomMenu, zoomActual, zoomFit,
 };
 
 // The (touch-reworded when applicable) copy for a key.

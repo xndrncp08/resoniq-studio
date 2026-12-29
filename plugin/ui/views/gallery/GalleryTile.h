@@ -40,6 +40,10 @@ public:
 
   const std::string& blockId() const { return blockId_; }
   int tileSize() const { return size_; }
+  void setTileSize(int size) {
+    size_ = size;
+    setSize(size, size);
+  }
   // The web dims a travelling tile (dnd-kit Feedback) to 0.75.
   void setTravelling(bool travelling);
   bool travelling() const { return travelling_; }

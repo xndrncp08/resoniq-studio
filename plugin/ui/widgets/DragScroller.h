@@ -1,4 +1,4 @@
-// The one scroll area: along one axis, no scrollbars (the web's
+// The one scroll area: along one axis or both, no scrollbars (the web's
 // hide-scrollbar containers), and every way of moving it built in, so each
 // list, lane and page in the UI scrolls the same on every device:
 //
@@ -43,7 +43,9 @@ namespace t3k::ui {
 
 class DragScroller : public juce::Viewport, private juce::FocusChangeListener {
 public:
-  enum class Axis { horizontal, vertical };
+  // both: the bench. The wheel follows the fingers, except that a plain
+  // wheel with nothing to scroll up or down pans sideways.
+  enum class Axis { horizontal, vertical, both };
   // Whether the scroll keys bubbling up from a focused control inside are
   // this scroller's (scroll) or its owner's (none: a menu walks its rows).
   enum class Keys { scroll, none };
@@ -106,8 +108,9 @@ private:
   struct Span {
     int position, visible, content;
   };
-  Span span() const;
-  void setSpanPosition(int position);
+  Span span(bool vertical) const;
+  void setSpanPosition(bool vertical, int position);
+  bool scrolls(bool vertical) const { return axis_ == Axis::both || (axis_ == Axis::vertical) == vertical; }
   void globalFocusChanged(juce::Component* focused) override;
 
   bool wheelBurstLive() const;

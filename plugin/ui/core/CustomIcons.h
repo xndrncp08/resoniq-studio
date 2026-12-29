@@ -8,6 +8,15 @@ namespace t3k::ui::custom_icons {
 inline constexpr const char* kTuningFork =
     R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v7a4 4 0 0 0 8 0V3"/><line x1="12" y1="14" x2="12" y2="21"/></svg>)svg";
 
+inline constexpr const char* kMinus =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>)svg";
+
+// A window with its left or right panel.
+inline constexpr const char* kPanelLeft =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="1.5"/><line x1="9.5" y1="4" x2="9.5" y2="20"/></svg>)svg";
+inline constexpr const char* kPanelRight =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="1.5"/><line x1="14.5" y1="4" x2="14.5" y2="20"/></svg>)svg";
+
 // Two overlapping 12px circles for the stereo segment (StereoModeToggle.tsx,
 // size 12: r = 6, overlap = 5.4).
 inline constexpr const char* kStereoCircles =

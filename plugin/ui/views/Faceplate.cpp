@@ -1,9 +1,10 @@
 #include "Faceplate.h"
 
+#include <algorithm>
 #include <array>
+#include <utility>
 
 #include "core/CustomIcons.h"
-#include "core/Design.h"
 #include "core/Fonts.h"
 #include "core/Icons.h"
 #include "core/Paint.h"
@@ -15,13 +16,16 @@ namespace t3k::ui {
 
 namespace {
 
-// Faceplate.tsx: padding 16 30 (input/output align with the UV meters).
-constexpr int kPadX = 30, kPadY = 16;
-constexpr int kGroupGap = 10;  // knob ↔ companion within a group
-constexpr int kToneGap = 24;   // between the three tone knobs
-// Gate ↔ Pitch inside the effects cluster: the tone stack's knob spacing,
-// so the two read as one group against the wider peer gap.
-constexpr int kEffectsGap = kToneGap;
+constexpr int kHeadingY = 9, kHeadingHeight = 14;
+constexpr int kFootPad = 10;
+constexpr int kModulePad = 18;  // each side of a module's controls, at the least
+constexpr int kMostPad = 44;    // and at the most: past it the modules keep to the middle
+constexpr int kGroupGap = 10;   // knob ↔ companion within a group
+constexpr int kToneGap = 18;    // between the three tone knobs
+constexpr int kLadderHeight = 74, kLadderGap = 14;
+constexpr int kNeedleWidth = 118, kNeedleHeight = 76, kNeedleGap = 16;
+constexpr float kSlant = 7.0f;  // a seam's lean, the angle of the mark's cut
+constexpr int kFoldedMeter = 150;
 // Chrome boxes in a bottom-aligned row sit on the secondary-knob centreline.
 constexpr int kChromeLift = theme::faceplateChromeLift(theme::kKnobSizeSecondary);
 
@@ -219,9 +223,38 @@ private:
   std::unique_ptr<Menu> menu_;
 };
 
-// Plate
+// The modules' surface, which scrolls when the window is narrower.
+class Faceplate::Board : public juce::Component {
+public:
+  explicit Board(const std::vector<Module>& modules) : modules_(modules) { setInterceptsMouseClicks(false, true); }
+  void paint(juce::Graphics& g) override {
+    const auto bottom = static_cast<float>(getHeight());
+    for (size_t i = 0; i < modules_.size(); ++i) {
+      const auto& m = modules_[i];
+      paint::panelHeading(g, {m.left, kHeadingY, m.right - m.left, kHeadingHeight}, m.name, juce::Justification::centred);
+      if (i == 0) continue;
+      const auto x = static_cast<float>(m.left);
+      const juce::Line<float> cut(x + kSlant, 0, x - kSlant, bottom);
+      g.setColour(theme::kBlack.withAlpha(0.75f));
+      g.drawLine(cut, 1.5f);
+      g.setColour(theme::kWhite.withAlpha(0.09f));
+      g.drawLine({cut.getStartX() + 1.5f, 0, cut.getEndX() + 1.5f, bottom}, 1.0f);
+    }
+  }
+
+private:
+  const std::vector<Module>& modules_;
+};
+
 Faceplate::Faceplate(Services& services)
     : services_(services),
+      foldedIn_(services.meters, MeterStore::mainId(/*input=*/true), kFoldedMeter, /*vertical=*/false),
+      foldedOut_(services.meters, MeterStore::mainId(/*input=*/false), kFoldedMeter, /*vertical=*/false),
+      board_(std::make_unique<Board>(modules_)),
+      inputMeter_(services.meters, /*input=*/true, kLadderHeight, DbMeter::Labels::left),
+      outputMeter_(services.meters, /*input=*/false, kLadderHeight, DbMeter::Labels::right),
+      inputNeedle_(services.meters, services.clock, MeterStore::mainId(/*input=*/true), "Input"),
+      outputNeedle_(services.meters, services.clock, MeterStore::mainId(/*input=*/false), "Output"),
       input_(services.backend, "inputLevel",
              primaryKnob("Input", scales::gainDb(), 0.5f, help::Key::inputLevel)),
       inputMode_(std::make_unique<InputModeButton>(services)),
@@ -248,13 +281,29 @@ Faceplate::Faceplate(Services& services)
   a11y::makeGroup(*this, "Global controls");
   setOpaque(true);
 
+  fold_.setHelpText(help::text(help::Key::consoleFold));
+  fold_.setTitle("Fold console");
+  fold_.setActive(false);
+  fold_.onClick = [this] {
+    if (onFold) onFold();
+  };
+  addAndMakeVisible(fold_);
+  for (auto* meter : {&foldedIn_, &foldedOut_}) addChildComponent(meter);
+  foldedIn_.setClipName("Input");
+  foldedOut_.setClipName("Output");
+  scroller_.setViewedComponent(board_.get(), false);
+  scroller_.setFocusMargin(kModulePad);
+  addAndMakeVisible(scroller_);
+
+  inputSection_.addChildComponent(inputNeedle_);
+  inputSection_.addAndMakeVisible(inputMeter_);
   inputSection_.addAndMakeVisible(input_);
   inputSection_.addChildComponent(*inputMode_);
-  addAndMakeVisible(inputSection_);
+  board_->addAndMakeVisible(inputSection_);
   // The effects start hidden; syncFlags shows what the view settings and
   // the power switches ask for.
-  addChildComponent(gate_);
-  addChildComponent(pitch_);
+  board_->addChildComponent(gate_);
+  board_->addChildComponent(pitch_);
 
   // Powered-off section: knobs + labels dim and go inert; the power button
   // stays outside the dimmed wrapper, bright and clickable.
@@ -263,25 +312,30 @@ Faceplate::Faceplate(Services& services)
   tonePower_.onValueChange = [this](bool on) { toneDim_.setOff(!on); };
   toneSection_.addAndMakeVisible(toneDim_);
   toneSection_.addAndMakeVisible(tonePower_);
-  addAndMakeVisible(toneSection_);
+  board_->addAndMakeVisible(toneSection_);
 
   // Its hint (the reason it's dimmed) is set by syncFlags.
   imageDim_.addChildComponent(spread_);
   imageDim_.addChildComponent(align_);
-  addAndMakeVisible(imageDim_);
+  chains_.onToggle = [this](bool stereo) { services_.chain.setStereoMode(stereo); };
+  imageSection_.addAndMakeVisible(chains_);
+  imageSection_.addAndMakeVisible(imageDim_);
+  board_->addAndMakeVisible(imageSection_);
 
   autoBalance_.onClick = [this] { services_.autoBalance.toggle(); };
   outputSection_.addChildComponent(autoBalance_);
   outputSection_.addChildComponent(balance_);
   outputSection_.addAndMakeVisible(output_);
-  addAndMakeVisible(outputSection_);
+  outputSection_.addAndMakeVisible(outputMeter_);
+  outputSection_.addChildComponent(outputNeedle_);
+  board_->addAndMakeVisible(outputSection_);
 
-  // Tab and the group keys run left to right as the plate reads. (JUCE's
+  // Tab and the group keys run left to right as the console reads. (JUCE's
   // default order is top-to-bottom first, which would put the taller
   // primary knobs ahead of everything else.)
   int order = 1;
   for (juce::Component* peer : std::initializer_list<juce::Component*>{
-           &inputSection_, &gate_, &pitch_, &toneSection_, &imageDim_, &outputSection_})
+           &inputSection_, &gate_, &pitch_, &toneSection_, &imageSection_, &outputSection_})
     peer->setExplicitFocusOrder(order++);
   input_.setExplicitFocusOrder(1);
   inputMode_->setExplicitFocusOrder(2);
@@ -314,7 +368,7 @@ void Faceplate::showEffect(juce::Component& group, bool show) {
   show = show || group.hasKeyboardFocus(true);
   if (group.isVisible() == show) return;
   group.setVisible(show);
-  resized();
+  layOutBoard();
 }
 
 void Faceplate::focusOfChildComponentChanged(FocusChangeType) {
@@ -351,12 +405,13 @@ void Faceplate::syncFlags() {
   const bool balanceActive = outputImage(chain, spreadEnabled_.boolValue()) != OutputImage::mono;
 
   if (inputMode_->isVisible() != chain.stereoInput) {
-    // The input group grows by the button, so the plate spreads again.
+    // The module grows by the button, so the console spreads again.
     inputMode_->setVisible(chain.stereoInput);
-    resized();
+    layOutBoard();
   }
   inputMode_->setState(chain.inputMode, stereoChains && chain.branch.has_value(), stereoChains);
 
+  chains_.setStereoEnabled(stereoChains);
   spread_.setVisible(!stereoChains);
   align_.setVisible(stereoChains);
   align_.setMerged(stereoChains && chain.merge.has_value());
@@ -367,78 +422,159 @@ void Faceplate::syncFlags() {
   autoBalance_.setVisible(stereoChains || dualMono);
   autoBalance_.setOn(services_.autoBalance.listening());
   balance_.setVisible(balanceActive);
+  syncMeters();
+}
+
+void Faceplate::syncMeters() {
+  const auto& chain = services_.chain.state();
+  // Two input columns whenever both source channels reach the chain (Stereo
+  // or Dual Mono); the L/R picks fold onto one.
+  inputMeter_.setStereo(chain.stereoInput && (chain.inputMode == InputMode::stereo || chain.inputMode == InputMode::dualMono));
+  // The output has two sides only while a stereo-image feature is on (stereo
+  // mode, spread, dual mono's two voices, or an IR running in stereo) and the
+  // rig can reproduce it. Merged chains stay two-sided unless the merge sums
+  // them (an amp after it), and then a stereo IR in the tail images the sum
+  // again (stereoIrActive).
+  const auto image = outputImage(chain, spreadEnabled_.boolValue());
+  const bool stereoChains = image == OutputImage::twoChains && chain.stereoOutput && !(chain.merge && chain.merge->mono);
+  outputMeter_.setStereo(stereoChains || image == OutputImage::spread || image == OutputImage::spreadPre ||
+                         image == OutputImage::twoVoices || chain.stereoIrActive);
+}
+
+void Faceplate::setFolded(bool folded) {
+  if (std::exchange(folded_, folded) == folded) return;
+  fold_.setIcon(folded ? Icon::ChevronUp : Icon::ChevronDown);
+  fold_.setTitle(folded ? "Unfold console" : "Fold console");
+  scroller_.setVisible(!folded);
+  foldedIn_.setVisible(folded);
+  foldedOut_.setVisible(folded);
+  resized();
+  repaint();
 }
 
 void Faceplate::paint(juce::Graphics& g) {
-  g.fillAll(theme::kSurfaceRaised);
-  paint::hairlineH(g, 0, static_cast<float>(getWidth()), 0, theme::kBorder);
+  // A machined top edge over dark metal.
+  const auto box = getLocalBounds().toFloat();
+  g.setGradientFill(juce::ColourGradient::vertical(theme::kSurfaceRaised.brighter(0.05f), 0, theme::kSurface, box.getBottom()));
+  g.fillRect(box);
+  paint::hairlineH(g, 0, box.getRight(), 0, theme::kBlack);
+  paint::hairlineH(g, 0, box.getRight(), 1, theme::kWhite.withAlpha(0.13f));
+  if (!folded_) return;
+  const auto label = [&](const DotMeter& meter, const char* name) {
+    paint::panelHeading(g, {meter.getX() - 70, 0, 60, getHeight()}, name, juce::Justification::centredRight);
+  };
+  label(foldedIn_, "Input");
+  label(foldedOut_, "Output");
 }
 
 void Faceplate::resized() {
-  // The sections take plate coordinates while their children are placed.
-  for (auto* section : {&inputSection_, &toneSection_, &outputSection_}) section->setBounds(getLocalBounds());
-  const auto content = getLocalBounds().reduced(kPadX, kPadY);
-  const int baseline = content.getBottom();  // every label slot ends here
+  fold_.setTopLeftPosition(getWidth() - fold_.getWidth() - 8, folded_ ? (getHeight() - fold_.getHeight()) / 2 : 6);
+  if (folded_) {
+    const int y = (getHeight() - foldedIn_.getHeight()) / 2 + 1;
+    foldedIn_.setTopLeftPosition(getWidth() / 2 - 40 - foldedIn_.getWidth(), y);
+    foldedOut_.setTopLeftPosition(getWidth() / 2 + 110, y);
+    return;
+  }
+  scroller_.setBounds(getLocalBounds().withTrimmedTop(2));
+  layOutBoard();
+}
+
+void Faceplate::layOutBoard() {
+  if (folded_ || scroller_.getWidth() <= 0) return;
+  const int primary = theme::kKnobSizePrimary, secondary = theme::kKnobSizeSecondary, box = theme::kIconBoxSize;
+  const bool gate = gate_.isVisible(), pitch = pitch_.isVisible();
+
+  // What each module holds, the needles last: they come only once everything
+  // else has its room.
+  struct Part {
+    const char* name;
+    int width;
+  };
+  std::vector<Part> parts;
+  const int inputWidth = DbMeter::kWidth + kLadderGap + primary + (inputMode_->isVisible() ? kGroupGap + inputMode_->getWidth() : 0);
+  const int outputWidth = box + kGroupGap + secondary + kGroupGap + primary + kLadderGap + DbMeter::kWidth;
+  parts.push_back({"Input", inputWidth});
+  if (gate) parts.push_back({"Gate", GateGroup::kWidth});
+  if (pitch) parts.push_back({"Pitch", PitchGroup::kWidth});
+  parts.push_back({"Tone", 3 * primary + 2 * kToneGap + kGroupGap + box});
+  parts.push_back({"Image", StereoModeToggle::kWidth + kLadderGap + StereoImageGroup::kWidth});
+  parts.push_back({"Output", outputWidth});
+  const int count = static_cast<int>(parts.size());
+  const auto total = [&] {
+    int sum = 0;
+    for (const auto& part : parts) sum += part.width;
+    return sum;
+  };
+  const int room = scroller_.getWidth();
+  const bool needles = total() + 2 * (kNeedleWidth + kNeedleGap) + count * 2 * kModulePad <= room;
+  if (needles) {
+    parts.front().width += kNeedleWidth + kNeedleGap;
+    parts.back().width += kNeedleWidth + kNeedleGap;
+  }
+  inputNeedle_.setVisible(needles);
+  outputNeedle_.setVisible(needles);
+  const int pad = juce::jlimit(kModulePad, kMostPad, (room - total()) / (2 * count));
+  const int width = total() + 2 * pad * count;
+  board_->setSize(std::max(room, width), scroller_.getHeight());
+
+  // Section children are placed in board coordinates, then the sections
+  // shrink around them.
+  const std::array<a11y::AccessibleGroup*, 4> sections{&inputSection_, &toneSection_, &imageSection_, &outputSection_};
+  for (auto* section : sections) section->setBounds(board_->getLocalBounds());
+  const int baseline = board_->getHeight() - kFootPad;  // every label slot ends here
   const int knobBottom = baseline + Knob::kEditorOverflow;
   const auto knobY = [&](int size) { return knobBottom - Knob::heightFor(size); };
-  const int chromeY = baseline - theme::kIconBoxSize + kChromeLift;
-  const int primary = theme::kKnobSizePrimary, secondary = theme::kKnobSizeSecondary, box = theme::kIconBoxSize;
+  const int chromeY = baseline - box + kChromeLift;
+  const int ladderY = baseline - outputMeter_.getHeight();
+  const int needleY = baseline - kNeedleHeight;
 
-  // The peers share the plate width (space-between). Their footprints are
-  // fixed; the input group grows when the input-mode button shows, and the
-  // effects cluster holds whichever of gate / pitch is showing (none: the
-  // cluster leaves the row and four peers spread).
-  const int inputW = primary + (inputMode_->isVisible() ? kGroupGap + inputMode_->getWidth() : 0);
-  const bool gate = gate_.isVisible(), pitch = pitch_.isVisible();
-  const int effectsW =
-      (gate ? GateGroup::kWidth : 0) + (gate && pitch ? kEffectsGap : 0) + (pitch ? PitchGroup::kWidth : 0);
-  const int toneW = 3 * primary + 2 * kToneGap + kGroupGap + box;
-  const int imageW = StereoImageGroup::kWidth;
-  const int outputW = box + kGroupGap + secondary + kGroupGap + primary;
-  const int peers = 4 + (effectsW > 0 ? 1 : 0);
-  const float gap =
-      (content.getWidth() - (inputW + effectsW + toneW + imageW + outputW)) / static_cast<float>(peers - 1);
+  modules_.clear();
+  int edge = (board_->getWidth() - width) / 2;
+  const auto next = [&](size_t i) {
+    const int x = edge + pad;
+    modules_.push_back({parts[i].name, edge, x + parts[i].width + pad});
+    edge = modules_.back().right;
+    return x;
+  };
+  size_t i = 0;
 
-  float x = static_cast<float>(content.getX());
-  const auto at = design::snap;
-
-  // Input [+ mode]
-  input_.setTopLeftPosition(at(x), knobY(primary));
-  inputMode_->setTopLeftPosition(at(x) + primary + kGroupGap, chromeY);
-  x += inputW + gap;
-
-  // Effects: Gate + power (+ deck), Pitch + power (+ deck)
-  if (gate) {
-    gate_.setTopLeftPosition(at(x), knobY(secondary));
-    x += GateGroup::kWidth + (pitch ? kEffectsGap : 0);
+  int x = next(i++);
+  if (needles) {
+    inputNeedle_.setBounds(x, needleY, kNeedleWidth, kNeedleHeight);
+    x += kNeedleWidth + kNeedleGap;
   }
-  if (pitch) {
-    pitch_.setTopLeftPosition(at(x), knobY(secondary));
-    x += PitchGroup::kWidth;
-  }
-  if (effectsW > 0) x += gap;
+  inputMeter_.setTopLeftPosition(x, ladderY);
+  x += DbMeter::kWidth + kLadderGap;
+  input_.setTopLeftPosition(x, knobY(primary));
+  inputMode_->setTopLeftPosition(x + primary + kGroupGap, chromeY);
 
-  // Bass / Middle / Treble + power
-  toneDim_.setBounds(at(x), knobY(primary), 3 * primary + 2 * kToneGap, Knob::heightFor(primary));
+  if (gate) gate_.setTopLeftPosition(next(i++), knobY(secondary));
+  if (pitch) pitch_.setTopLeftPosition(next(i++), knobY(secondary));
+
+  x = next(i++);
+  toneDim_.setBounds(x, knobY(primary), 3 * primary + 2 * kToneGap, Knob::heightFor(primary));
   bass_.setTopLeftPosition(0, 0);
   middle_.setTopLeftPosition(primary + kToneGap, 0);
   treble_.setTopLeftPosition(2 * (primary + kToneGap), 0);
-  tonePower_.setTopLeftPosition(at(x) + 3 * primary + 2 * kToneGap + kGroupGap, chromeY);
-  x += toneW + gap;
+  tonePower_.setTopLeftPosition(toneDim_.getRight() + kGroupGap, chromeY);
 
-  // Spread / Align slot
-  imageDim_.setBounds(at(x), knobBottom - StereoImageGroup::height(), imageW, StereoImageGroup::height());
+  x = next(i++);
+  const int imageY = knobBottom - StereoImageGroup::height();
+  chains_.setTopLeftPosition(x, imageY + (StereoImageGroup::height() - StereoModeToggle::kHeight) / 2);
+  imageDim_.setBounds(x + StereoModeToggle::kWidth + kLadderGap, imageY, StereoImageGroup::kWidth, StereoImageGroup::height());
   spread_.setTopLeftPosition(0, 0);
   align_.setTopLeftPosition(0, 0);
-  x += imageW + gap;
 
-  // [=][Bal][Output]: the (=) sits on the outer edge, keeping Bal next to the
-  // main knob.
-  autoBalance_.setTopLeftPosition(at(x), chromeY);
-  balance_.setTopLeftPosition(at(x) + box + kGroupGap, knobY(secondary));
-  output_.setTopLeftPosition(at(x) + box + kGroupGap + secondary + kGroupGap, knobY(primary));
+  // [=][Bal][Output]: inactive companions keep their place.
+  x = next(i++);
+  autoBalance_.setTopLeftPosition(x, chromeY);
+  balance_.setTopLeftPosition(x + box + kGroupGap, knobY(secondary));
+  output_.setTopLeftPosition(balance_.getX() + secondary + kGroupGap, knobY(primary));
+  outputMeter_.setTopLeftPosition(output_.getX() + primary + kLadderGap, ladderY);
+  if (needles) outputNeedle_.setBounds(outputMeter_.getRight() + kNeedleGap, needleY, kNeedleWidth, kNeedleHeight);
 
-  for (auto* section : {&inputSection_, &toneSection_, &outputSection_}) section->fitToChildren();
+  for (auto* section : sections) section->fitToChildren();
+  board_->repaint();
 }
 
 }  // namespace t3k::ui

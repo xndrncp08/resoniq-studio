@@ -2,7 +2,6 @@
 
 #include "core/Brand.h"
 #include "core/CustomIcons.h"
-#include "core/Design.h"
 #include "core/Help.h"
 #include "core/Paint.h"
 #include "core/Theme.h"
@@ -10,18 +9,40 @@
 namespace t3k::ui {
 
 namespace {
-constexpr int kPadX = 24;
-constexpr int kGroupGap = 24;  // between header items
-constexpr int kPairGap = 8;    // tight pairs (undo/redo)
-constexpr int kMarkSize = 28;
+constexpr int kPadX = 12;
+constexpr int kGroupGap = 14;   // between header items
+constexpr int kTight = 840;     // a rail narrower than this closes its gaps
+constexpr int kPairGap = 2;     // tight pairs (undo/redo)
+constexpr int kMarkSize = 24;
+constexpr int kWindowPad = 6, kWindowGap = 10;  // inside the program window
+constexpr int kWindowMargin = 16;               // and around it
 }  // namespace
 
 PluginHeader::PluginHeader(Services& services)
     : services_(services),
+      library_(custom_icons::kPanelLeft, 28, 18),
+      inspector_(custom_icons::kPanelRight, 28, 18),
       presetBar_(services),
+      snapshots_(services),
       tuner_(custom_icons::kTuningFork, 28, 18) {
+  library_.setHelpText(help::text(help::Key::libraryToggle));
+  library_.setTitle("Library");
+  library_.onClick = [this] {
+    if (onToggleLibrary) onToggleLibrary();
+  };
+  inspector_.setHelpText(help::text(help::Key::inspectorToggle));
+  inspector_.setTitle("Inspector");
+  inspector_.onClick = [this] {
+    if (onToggleInspector) onToggleInspector();
+  };
+  for (auto* button : {&library_, &inspector_}) {
+    button->setToggleable(true);
+    button->setFillWhenActive(true);
+  }
+  addAndMakeVisible(library_);
   addAndMakeVisible(views_);
   addAndMakeVisible(presetBar_);
+  addAndMakeVisible(snapshots_);
 
   tuner_.setHelpText(help::text(help::Key::tuner));
   tuner_.setFillWhenActive(true);
@@ -51,14 +72,15 @@ PluginHeader::PluginHeader(Services& services)
     if (onLogout) onLogout();
   };
   tools_.addAndMakeVisible(account_);
+  tools_.addAndMakeVisible(inspector_);
   addAndMakeVisible(tools_);
 
   // Left to right, as the bar reads (JUCE would sort by top edge first).
-  views_.setExplicitFocusOrder(1);
-  presetBar_.setExplicitFocusOrder(2);
-  tools_.setExplicitFocusOrder(3);
   int order = 1;
-  for (juce::Component* c : std::initializer_list<juce::Component*>{&tuner_, &undo_, &redo_, &account_})
+  for (juce::Component* c : std::initializer_list<juce::Component*>{&library_, &views_, &presetBar_, &snapshots_, &tools_})
+    c->setExplicitFocusOrder(order++);
+  order = 1;
+  for (juce::Component* c : std::initializer_list<juce::Component*>{&undo_, &redo_, &tuner_, &account_, &inspector_})
     c->setExplicitFocusOrder(order++);
 
   services_.chain.addListener(this);
@@ -66,7 +88,6 @@ PluginHeader::PluginHeader(Services& services)
   sessionChanged();
   chainChanged(services_.chain.state());
   setTunerShown(false);
-  setSize(design::kWidth, kHeight);
 }
 
 PluginHeader::~PluginHeader() {
@@ -92,42 +113,91 @@ void PluginHeader::setTunerShown(bool shown) {
   tuner_.setFillWhenActive(shown);
 }
 
+void PluginHeader::setPanels(bool library, bool inspector) {
+  library_.setActive(library);
+  library_.setToggleState(library, juce::dontSendNotification);
+  inspector_.setActive(inspector);
+  inspector_.setToggleState(inspector, juce::dontSendNotification);
+}
+
 void PluginHeader::chainChanged(const ChainState& state) {
   undo_.setEnabled(state.canUndo);
   redo_.setEnabled(state.canRedo);
 }
 
 void PluginHeader::paint(juce::Graphics& g) {
-  g.fillAll(theme::kBlack);
-  paint::hairlineH(g, 0, static_cast<float>(getWidth()), static_cast<float>(getHeight() - 1),
-                   theme::kBorder);
-  Brand::drawStudioMark(g, juce::Rectangle<float>(kMarkSize, kMarkSize).withPosition(kPadX, (getHeight() - 1 - kMarkSize) / 2.0f),
-                        theme::kWhite);
+  const auto box = getLocalBounds().toFloat();
+  g.setGradientFill(juce::ColourGradient::vertical(theme::kSurfaceRaised, 0, theme::kSurface, box.getBottom()));
+  g.fillRect(box);
+  paint::hairlineH(g, 0, box.getRight(), box.getBottom() - 1, theme::kBlack);
+  if (!mark_.isEmpty()) Brand::drawStudioMark(g, mark_.toFloat(), theme::kWhite);
+
+  // The program window: glass let into the metal.
+  const auto window = window_.toFloat();
+  paint::fill(g, window, 6.0f, juce::Colour(0xff070605));
+  juce::Graphics::ScopedSaveState state(g);
+  juce::Path glass;
+  glass.addRoundedRectangle(window, 6.0f);
+  g.reduceClipRegion(glass);
+  g.setGradientFill(juce::ColourGradient::vertical(theme::kBlack, window.getY(), theme::kBlack.withAlpha(0.0f), window.getY() + 9.0f));
+  g.fillRect(window);
+  paint::border(g, window, 6.0f, theme::kWhite.withAlpha(0.10f));
+  const auto seam = static_cast<float>(snapshots_.getX() - kWindowGap / 2);
+  g.setColour(theme::kWhite.withAlpha(0.10f));
+  g.drawLine(seam + 3.0f, window.getY() + 8.0f, seam - 3.0f, window.getBottom() - 8.0f, 1.0f);
+}
+
+void PluginHeader::childBoundsChanged(juce::Component* child) {
+  if (child == &snapshots_ && !layingOut_) resized();
 }
 
 void PluginHeader::resized() {
-  // The 1px bottom border is inside the 64px box; items centre in the 63px
-  // content row like the flex container did.
-  auto area = getLocalBounds().withTrimmedBottom(1).reduced(kPadX, 0);
-  // 31.5 in the browser; rounding up puts even-height boxes where the
-  // browser's anti-aliased edges land.
-  const int cy = (area.getHeight() + 1) / 2;
-  auto place = [&](juce::Component& c, int right) {
-    c.setBounds(right - c.getWidth(), cy - c.getHeight() / 2, c.getWidth(), c.getHeight());
+  if (getWidth() <= 0) return;
+  const juce::ScopedValueSetter<bool> busy(layingOut_, true);
+  const auto area = getLocalBounds().withTrimmedBottom(1).reduced(kPadX, 0);
+  const int cy = area.getCentreY();
+  const auto place = [&](juce::Component& c, int right) {
+    c.setTopLeftPosition(right - c.getWidth(), cy - c.getHeight() / 2);
     return c.getX();
   };
 
-  views_.setTopLeftPosition(area.getX() + kMarkSize + 12, cy - views_.getHeight() / 2);
-  tools_.setBounds(getLocalBounds());  // placed in header coordinates, then fitted
+  const int gap = getWidth() < kTight ? kGroupGap / 2 : kGroupGap, margin = getWidth() < kTight ? kWindowMargin / 2 : kWindowMargin;
 
-  // Right group, laid out from the right edge: account, undo/redo, tuner,
-  // presets.
-  int x = place(account_, area.getRight()) - kGroupGap;
-  x = place(redo_, x) - kPairGap;
-  x = place(undo_, x) - kGroupGap;
-  x = place(tuner_, x) - kGroupGap;
+  // Right group, laid out from the right edge.
+  tools_.setBounds(getLocalBounds());  // placed in rail coordinates, then fitted
+  int right = place(inspector_, area.getRight()) - gap;
+  right = place(account_, right) - gap;
+  right = place(tuner_, right) - gap;
+  right = place(redo_, right) - kPairGap;
+  right = place(undo_, right);
   tools_.fitToChildren();
-  place(presetBar_, x);
+
+  library_.setTopLeftPosition(area.getX(), cy - library_.getHeight() / 2);
+  const int left = library_.getRight() + gap;
+
+  // The program window takes what is between, giving things up in turn.
+  bool mark = true, names = true;
+  int pill = PresetBar::kPillWidth;
+  const auto start = [&] { return left + (mark ? kMarkSize + 6 : 0) + views_.getWidth(); };
+  const auto wanted = [&] {
+    return 2 * kWindowPad + PresetBar::widthFor(pill) + kWindowGap + snapshots_.widthFor(!names);
+  };
+  const auto over = [&] { return wanted() - (right - start() - 2 * margin); };
+  if (over() > 0) names = false;
+  if (over() > 0) pill = juce::jmax(PresetBar::kPillLeast, pill - over());
+  if (over() > 0) mark = false;
+  if (over() < 0) pill = juce::jmin(PresetBar::kPillWidth, pill - over());
+
+  mark_ = mark ? juce::Rectangle<int>(left, cy - kMarkSize / 2, kMarkSize, kMarkSize) : juce::Rectangle<int>();
+  views_.setTopLeftPosition(start() - views_.getWidth(), cy - views_.getHeight() / 2);
+  snapshots_.setCompact(!names);
+  const int width = wanted();
+  const int x = juce::jlimit(start() + margin, juce::jmax(start() + margin, right - margin - width),
+                             (getWidth() - width) / 2);
+  window_ = {x, cy - PresetBar::kHeight / 2, width, PresetBar::kHeight};
+  presetBar_.setBounds(x + kWindowPad, window_.getY(), PresetBar::widthFor(pill), PresetBar::kHeight);
+  snapshots_.setTopLeftPosition(presetBar_.getRight() + kWindowGap, window_.getY());
+  repaint();
 }
 
 }  // namespace t3k::ui

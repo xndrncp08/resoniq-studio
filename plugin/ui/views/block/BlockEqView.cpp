@@ -21,10 +21,7 @@ namespace t3k::ui {
 
 namespace {
 
-using eq::kGraphH;
-using eq::kGraphW;
-
-constexpr int kBodyPadding = 16;
+constexpr int kBodyPadding = 12;
 constexpr int kDimMs = 200;
 // Controls stay black/white/gray (like the knobs); the only colour in the EQ
 // is the brand-gradient spectrum behind everything.
@@ -36,22 +33,22 @@ constexpr float kAxisFontPx = 9;
 // ramp, blue at the floor → yellow → red at the top, 30% opaque. Display
 // window -80..0 dB across the graph height. Filled only: at idle every bin
 // sits on the floor, so a stroked curve would draw a hairline there.
-juce::Path spectrumArea(const std::vector<float>& bins) {
+juce::Path spectrumArea(const std::vector<float>& bins, float width, float height) {
   constexpr float topDb = 0, bottomDb = -80;
   juce::Path area;
-  area.startNewSubPath(0, kGraphH);
+  area.startNewSubPath(0, height);
   for (size_t i = 0; i < bins.size(); ++i) {
-    const float x = static_cast<float>(i) / static_cast<float>(bins.size() - 1) * kGraphW;
+    const float x = static_cast<float>(i) / static_cast<float>(bins.size() - 1) * width;
     const float t = juce::jlimit(0.0f, 1.0f, (bins[i] - bottomDb) / (topDb - bottomDb));
-    area.lineTo(x, kGraphH * (1 - t));
+    area.lineTo(x, height * (1 - t));
   }
-  area.lineTo(kGraphW, kGraphH);
+  area.lineTo(width, height);
   area.closeSubPath();
   return area;
 }
 
-juce::ColourGradient spectrumRamp() {
-  juce::ColourGradient ramp(theme::kInTune, 0, kGraphH, theme::kAlert, 0, 0, false);
+juce::ColourGradient spectrumRamp(float height) {
+  juce::ColourGradient ramp(theme::kInTune, 0, height, theme::kAlert, 0, 0, false);
   ramp.addColour(0.4, theme::kAmber);
   ramp.addColour(0.7, theme::kAlert);
   return ramp;
@@ -59,26 +56,26 @@ juce::ColourGradient spectrumRamp() {
 constexpr double kGridFreqs[] = {50, 100, 200, 500, 1000, 2000, 5000, 10000};
 const char* const kGridLabels[] = {"50", "100", "200", "500", "1k", "2k", "5k", "10k"};
 
-// Fixed grid of the graph view: log-spaced Hz rules with labels, ±7.5 dB
-// rules and the 0 dB line.
-void paintGrid(juce::Graphics& g) {
+// The graph view's grid: log-spaced Hz rules with labels, ±7.5 dB rules and
+// the 0 dB line.
+void paintGrid(juce::Graphics& g, float width, float height) {
+  g.setFont(Fonts::sans(kAxisFontPx));
+  const float each = static_cast<float>(eq::freqToNorm(100) - eq::freqToNorm(50)) * width;
   for (size_t i = 0; i < std::size(kGridFreqs); ++i) {
-    const float x = static_cast<float>(eq::freqToNorm(kGridFreqs[i]) * kGraphW);
+    const float x = static_cast<float>(eq::freqToNorm(kGridFreqs[i])) * width;
     g.setColour(juce::Colour(240, 230, 212).withAlpha(0.07f));
-    g.fillRect(juce::Rectangle<float>(x - 0.5f, 0, 1, kGraphH));
-    // SVG <text y> is the baseline.
+    g.fillRect(juce::Rectangle<float>(x - 0.5f, 0, 1, height));
+    if (each < 26 && i % 2 != 0) continue;  // every other label where they would touch
     g.setColour(kAxisLabel);
-    g.setFont(Fonts::sans(kAxisFontPx));
-    g.drawSingleLineText(kGridLabels[i], juce::roundToInt(x + 4), kGraphH - kBodyPadding);
+    g.drawSingleLineText(kGridLabels[i], juce::roundToInt(x + 4), juce::roundToInt(height) - 6);
   }
-  for (double db : {-7.5, 7.5}) {
-    const float y = static_cast<float>(eq::gainToY(db));
-    g.setColour(juce::Colour(240, 230, 212).withAlpha(0.05f));
-    g.fillRect(juce::Rectangle<float>(0, y - 0.5f, kGraphW, 1));
-  }
-  const float zero = static_cast<float>(eq::gainToY(0));
-  g.setColour(juce::Colour(240, 230, 212).withAlpha(0.18f));
-  g.fillRect(juce::Rectangle<float>(0, zero - 0.5f, kGraphW, 1));
+  const auto rule = [&](double db, float alpha) {
+    g.setColour(juce::Colour(240, 230, 212).withAlpha(alpha));
+    g.fillRect(juce::Rectangle<float>(0, static_cast<float>(eq::gainToY(db, height)) - 0.5f, width, 1));
+  };
+  rule(-7.5, 0.05f);
+  rule(7.5, 0.05f);
+  rule(0, 0.18f);
 }
 
 // Web WheelEvent / pointer deltas: Shift = 8x finer.
@@ -111,15 +108,14 @@ public:
     setBufferedToImage(true);  // measured: the blit beats redrawing the labels
   }
   void paint(juce::Graphics& g) override {
-    g.addTransform(juce::AffineTransform::scale(1.0f, eq::kSvgStretch));
-    paintGrid(g);
+    paintGrid(g, static_cast<float>(getWidth()), static_cast<float>(getHeight()));
   }
 };
 
 // A gradient fill costs CoreGraphics a per-pixel axial shade on every tick
 // (a third of the EQ view's paint time, profiled). The ramp never changes,
-// so it is rasterised once at device resolution, 30% opacity baked in, and
-// each tick clips to the spectrum's area and blits it 1:1.
+// so it is rasterised once per height, 30% opacity baked in, and each tick
+// clips to the spectrum's area and blits it.
 class SpectrumLayer : public juce::Component {
 public:
   explicit SpectrumLayer(const SpectrumFeed& feed) : feed_(feed) {
@@ -132,26 +128,24 @@ public:
     if (bins.size() < 2) return;
     const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
     ensureRamp(scale);
-    g.reduceClipRegion(spectrumArea(bins), juce::AffineTransform::scale(1.0f, eq::kSvgStretch));
-    g.drawImageTransformed(ramp_, juce::AffineTransform::scale(1.0f / scale));
+    g.reduceClipRegion(spectrumArea(bins, static_cast<float>(getWidth()), static_cast<float>(getHeight())));
+    g.drawImage(ramp_, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
   }
 
 private:
+  // One column of pixels, stretched sideways: the ramp only runs downwards.
   void ensureRamp(float scale) {
-    if (ramp_.isValid() && juce::exactlyEqual(rampScale_, scale)) return;
-    rampScale_ = scale;
-    ramp_ = juce::Image(juce::Image::ARGB, juce::roundToInt(kGraphW * scale),
-                        juce::roundToInt(eq::kBodyH * scale), true);
+    const int rows = juce::jmax(1, juce::roundToInt(getHeight() * scale));
+    if (ramp_.isValid() && ramp_.getHeight() == rows) return;
+    ramp_ = juce::Image(juce::Image::ARGB, 1, rows, true);
     juce::Graphics g(ramp_);
-    g.addTransform(juce::AffineTransform::scale(scale, scale * eq::kSvgStretch));
-    g.setGradientFill(spectrumRamp());
+    g.setGradientFill(spectrumRamp(static_cast<float>(rows)));
     g.setOpacity(0.3f);
-    g.fillRect(juce::Rectangle<float>(0, 0, kGraphW, kGraphH));
+    g.fillAll();
   }
 
   const SpectrumFeed& feed_;
   juce::Image ramp_;
-  float rampScale_ = 0;
 };
 
 }  // namespace
@@ -173,7 +167,6 @@ public:
     // never takes focus.
     setWantsKeyboardFocus(true);
     setMouseClickGrabsKeyboardFocus(false);
-    setSize(kGraphW, eq::kBodyH);
   }
 
   // Keyboard / screen reader: "Band 2, Bell", valued "220 Hz, 3.0 dB, Q 0.71".
@@ -276,7 +269,7 @@ public:
       const juce::String band = "Band " + juce::String(selected_ + 1);
       const juce::String rest = juce::String::fromUTF8(" \xC2\xB7 ") + eq::typeLabel(bands[static_cast<size_t>(selected_)].type);
       const int bandW = juce::roundToInt(Fonts::width(font, band));
-      const juce::Rectangle<int> row(kBodyPadding, kBodyPadding, 300, juce::roundToInt(11 * 1.2f));
+      const juce::Rectangle<int> row(kBodyPadding, kBodyPadding, getWidth() - 2 * kBodyPadding, juce::roundToInt(11 * 1.2f));
       g.setFont(font);
       g.setColour(juce::Colours::black.withAlpha(0.9f));
       g.drawText(band + rest, row.translated(0, 1), juce::Justification::centredLeft, false);
@@ -292,30 +285,29 @@ public:
     }
   }
 
-  // The SVG layer: curve and dots in graph space, stretched over the body.
+  // Curve and dots.
   void paintSvg(juce::Graphics& g, const std::vector<EqBand>& bands) {
-    const juce::Graphics::ScopedSaveState state(g);
-    g.addTransform(juce::AffineTransform::scale(1.0f, eq::kSvgStretch));
-    // Curve: one sample per horizontal pixel so even a Q=10 spike is drawn
-    // cleanly (coarse sampling clips the notch into a flat-bottomed wedge).
-    static const std::vector<double> freqs = [] {
-      std::vector<double> f;
-      for (int i = 0; i < kGraphW; ++i) f.push_back(eq::normToFreq(i / static_cast<double>(kGraphW - 1)));
-      return f;
-    }();
-    const auto response = eq::responseDb(bands, owner_.sampleRate(), freqs);
+    // One sample per pixel, so that even a Q=10 spike is drawn cleanly
+    // (coarse sampling clips the notch into a flat-bottomed wedge).
+    const int w = juce::jmax(2, getWidth());
+    const double h = getHeight();
+    if (static_cast<int>(freqs_.size()) != w) {
+      freqs_.resize(static_cast<size_t>(w));
+      for (int i = 0; i < w; ++i) freqs_[static_cast<size_t>(i)] = eq::normToFreq(i / static_cast<double>(w - 1));
+    }
+    const auto response = eq::responseDb(bands, owner_.sampleRate(), freqs_);
     juce::Path line;
-    for (int i = 0; i < kGraphW; ++i) {
-      const float x = static_cast<float>(i) / static_cast<float>(kGraphW - 1) * kGraphW;
-      const float y = static_cast<float>(juce::jlimit(-8.0, kGraphH + 8.0, eq::gainToY(response[static_cast<size_t>(i)])));
+    for (int i = 0; i < w; ++i) {
+      const float x = static_cast<float>(i) / static_cast<float>(w - 1) * static_cast<float>(w);
+      const float y = static_cast<float>(juce::jlimit(-8.0, h + 8.0, eq::gainToY(response[static_cast<size_t>(i)], h)));
       if (i == 0)
         line.startNewSubPath(x, y);
       else
         line.lineTo(x, y);
     }
     auto area = line;
-    const float zeroY = static_cast<float>(eq::gainToY(0));
-    area.lineTo(kGraphW, zeroY);
+    const float zeroY = static_cast<float>(eq::gainToY(0, h));
+    area.lineTo(static_cast<float>(w), zeroY);
     area.lineTo(0, zeroY);
     area.closeSubPath();
     g.setColour(kCurveColour.withAlpha(0.1f));
@@ -339,17 +331,20 @@ public:
   }
 
   void resized() override {
-    // Bottom-left floating row, 12px above the BODY_PADDING floor (of the
-    // 275px body) so the chips clear the Hz axis labels.
+    // Along the foot, clear of the Hz labels; the curve type goes on a row
+    // of its own where the graph is too narrow for all of it.
+    const int h = theme::kTextBoxHeight, room = getWidth() - 2 * kBodyPadding;
     int x = 0;
-    const int h = theme::kTextBoxHeight;
-    typeSel_->setTopLeftPosition(x, 0);
-    x += typeSel_->getWidth() + kChromeGap;
+    for (auto* chip : {&freq_, &gain_, &q_}) x += chip->getWidth() + kChromeGap;
+    const bool twoRows = typeSel_->getWidth() + x > room;
+    const int height = twoRows ? 2 * h + kChromeGap : h;
+    typeSel_->setTopLeftPosition(0, 0);
+    x = twoRows ? 0 : typeSel_->getWidth() + kChromeGap;
     for (auto* chip : {&freq_, &gain_, &q_}) {
-      chip->setTopLeftPosition(x, 0);
+      chip->setTopLeftPosition(x, height - h);
       x += chip->getWidth() + kChromeGap;
     }
-    chrome_.setBounds(kBodyPadding, eq::kBodyH - (kBodyPadding + 12) - h, x - kChromeGap, h);
+    chrome_.setBounds(kBodyPadding, getHeight() - kBodyPadding - 10 - height, juce::jmax(x - kChromeGap, typeSel_->getWidth()), height);
   }
 
   // Dots
@@ -421,13 +416,13 @@ public:
     const auto p = graphPoint(e).toDouble();
     const double fine = fineFactor(e.mods);
     const double dX = (p.x - drag_->last.x) * fine;
-    const double dGain = (eq::yToGain(p.y) - eq::yToGain(drag_->last.y)) * fine;
+    const double dGain = (eq::yToGain(p.y, getHeight()) - eq::yToGain(drag_->last.y, getHeight())) * fine;
     const double dY = (p.y - drag_->last.y) * fine;
     drag_->last = p;
 
     auto band = bands[static_cast<size_t>(index)];
     const auto [lo, hi] = owner_.freqRange(index);
-    const double norm = juce::jlimit(0.0, 1.0, eq::freqToNorm(band.freqHz) + dX / kGraphW);
+    const double norm = juce::jlimit(0.0, 1.0, eq::freqToNorm(band.freqHz) + dX / getWidth());
     band.freqHz = juce::jlimit(lo, hi, eq::normToFreq(norm));
     if (eq::hasGain(band.type)) {
       band.gainDb = juce::jlimit(-kEqMaxAbsGainDb, kEqMaxAbsGainDb, band.gainDb + dGain);
@@ -519,20 +514,16 @@ private:
     setViewportIgnoreDragFlag(false);
   }
 
-  // Pointer position in graph (SVG viewBox) space.
-  static juce::Point<float> graphPoint(const juce::MouseEvent& e) {
-    return {e.position.x, e.position.y / eq::kSvgStretch};
-  }
+  static juce::Point<float> graphPoint(const juce::MouseEvent& e) { return e.position; }
 
   juce::Point<float> dotCentre(int index) const {
     const auto& band = owner_.bands()[static_cast<size_t>(index)];
-    const double cy = eq::hasGain(band.type) ? eq::gainToY(band.gainDb) : eq::gainToY(0);
-    return {static_cast<float>(eq::freqToNorm(band.freqHz) * kGraphW), static_cast<float>(cy)};
+    const double cy = eq::gainToY(eq::hasGain(band.type) ? band.gainDb : 0, getHeight());
+    return {static_cast<float>(eq::freqToNorm(band.freqHz) * getWidth()), static_cast<float>(cy)};
   }
 
   // Choose the nearest dot when finger-sized targets overlap. Measure touch
-  // distance in screen points: the root zoom and SVG stretch must not shrink
-  // the grab area. Mouse input keeps the precise hit radius.
+  // distance in screen points: the zoom must not shrink the grab area. Mouse input keeps the precise hit radius.
   std::optional<int> dotAt(const juce::MouseEvent& e) const {
     const bool touch = e.source.isTouch() || design::kCoarsePointer;
     const auto p = touch ? localPointToGlobal(e.position) : graphPoint(e);
@@ -541,7 +532,7 @@ private:
     const int n = static_cast<int>(owner_.bands().size());
     for (int i = n - 1; i >= 0; --i) {
       auto centre = dotCentre(i);
-      if (touch) centre = localPointToGlobal(juce::Point<float>{centre.x, centre.y * eq::kSvgStretch});
+      if (touch) centre = localPointToGlobal(centre);
       const float distance = centre.getDistanceFrom(p);
       // Equal distances keep the topmost (last drawn) dot.
       if (distance <= nearest && (!hit || distance < nearest)) {
@@ -700,6 +691,7 @@ private:
   }
 
   BlockEqView& owner_;
+  std::vector<double> freqs_;  // by pixel
   int selected_ = 1;
   EqPinchGesture pinch_;
   std::optional<Drag> drag_;
@@ -776,7 +768,7 @@ class BlockEqView::Sliders : public juce::Component, private juce::Timer {
   };
   std::vector<std::unique_ptr<KeyboardFader>> faders_;
 public:
-  explicit Sliders(BlockEqView& owner) : owner_(owner) { setSize(kGraphW, eq::kBodyH); }
+  explicit Sliders(BlockEqView& owner) : owner_(owner) {}
 
   void bandsChanged() {
     const auto& bands = owner_.bands();
@@ -829,15 +821,16 @@ public:
     // dB grid + numerals, spanning the travel edge to edge. Numerals sit
     // just under the lines in the left gutter.
     for (int db : {15, 10, 5, 0, -5, -10, -15}) {
+      if (travel.getHeight() < 180 && db % 10 != 5 && db % 10 != -5 && db != 0) continue;  // room for every other rule
       const float y = std::round(yForGain(db));
       g.setColour(juce::Colour(240, 230, 212).withAlpha(db == 0 ? 0.18f : 0.06f));
-      g.fillRect(juce::Rectangle<float>(0, y, kGraphW, 1));
+      g.fillRect(juce::Rectangle<float>(0, y, static_cast<float>(getWidth()), 1));
       g.setColour(kAxisLabel);
       g.setFont(Fonts::sans(kAxisFontPx));
       const juce::String label = db > 0 ? "+" + juce::String(db) : juce::String(db);
       // translateY(2rem) under the rule; JUCE's ascent sits a pixel lower
       // than the browser's line box, hence +1.
-      g.drawText(label, juce::Rectangle<int>(kBodyPadding, juce::roundToInt(y) + 1, 40, juce::roundToInt(kAxisFontPx)),
+      g.drawText(label, juce::Rectangle<int>(4, juce::roundToInt(y) + 1, 40, juce::roundToInt(kAxisFontPx)),
                  juce::Justification::topLeft, false);
     }
 
@@ -970,8 +963,7 @@ public:
   }
 
 private:
-  static constexpr int kSize = 30;  // fader scale (the card knobs' size prop)
-  static constexpr int kCapW = kSize;
+  static constexpr int kCapW = 28;
   static constexpr int kCapH = 14;  // round(size * 0.47)
   static constexpr float kTrackW = 8;  // max(4, round(size * 0.27))
   static constexpr int kThumbPad = 7;  // ceil(capH / 2): keeps the cap inside the travel
@@ -983,14 +975,14 @@ private:
   // The fader travel (cap-centre range): the region under the top pad and
   // above the label row, less the thumb pad each end.
   juce::Rectangle<int> travelBounds() const {
-    return {0, kBodyPadding + kThumbPad, kGraphW, eq::kBodyH - kBodyPadding - kAxisInset - kFreqRowH - 2 * kThumbPad};
+    return {0, kBodyPadding + kThumbPad, getWidth(), getHeight() - kBodyPadding - kAxisInset - kFreqRowH - 2 * kThumbPad};
   }
-  juce::Rectangle<int> labelRow() const { return {0, eq::kBodyH - kAxisInset - kFreqRowH, kGraphW, kFreqRowH}; }
-  float columnWidth() const { return static_cast<float>(kGraphW - 2 * kBodyPadding) / kEqNumBands; }
+  juce::Rectangle<int> labelRow() const { return {0, getHeight() - kAxisInset - kFreqRowH, getWidth(), kFreqRowH}; }
+  float columnWidth() const { return static_cast<float>(getWidth() - 2 * kBodyPadding) / kEqNumBands; }
   float columnCentre(int i) const { return kBodyPadding + (static_cast<float>(i) + 0.5f) * columnWidth(); }
   int columnAt(juce::Point<float> p) const {
-    const auto region = juce::Rectangle<int>(kBodyPadding, kBodyPadding, kGraphW - 2 * kBodyPadding,
-                                             eq::kBodyH - kBodyPadding - kAxisInset - kFreqRowH);
+    const auto region = juce::Rectangle<int>(kBodyPadding, kBodyPadding, getWidth() - 2 * kBodyPadding,
+                                             getHeight() - kBodyPadding - kAxisInset - kFreqRowH);
     if (!region.toFloat().contains(p)) return -1;
     const int col = static_cast<int>((p.x - kBodyPadding) / columnWidth());
     return juce::jlimit(0, static_cast<int>(owner_.bands().size()) - 1, col);
@@ -1045,7 +1037,6 @@ BlockEqView::BlockEqView(Services& services, std::string blockId)
   addAndMakeVisible(*spectrum_);
   addChildComponent(*graph_);
   addAndMakeVisible(*sliders_);
-  setSize(kGraphW, eq::kBodyH);
 }
 
 BlockEqView::~BlockEqView() = default;
@@ -1093,7 +1084,7 @@ std::pair<double, double> BlockEqView::freqRange(int index) const {
   return {lo, hi};
 }
 
-void BlockEqView::paint(juce::Graphics& g) { g.fillAll(theme::kBlack); }
+void BlockEqView::paint(juce::Graphics& g) { g.fillAll(juce::Colour(0xff0a0908)); }
 
 void BlockEqView::resized() {
   for (auto* layer : {grid_.get(), spectrum_.get(), static_cast<juce::Component*>(graph_.get()),

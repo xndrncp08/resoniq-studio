@@ -24,8 +24,10 @@ class PresetBar : public juce::Component,
 public:
   std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override { return a11y::groupHandler(*this); }
   static constexpr int kHeight = 36;
-  static constexpr int kPillWidth = 202;
-  static constexpr int kWidth = kPillWidth + 8 + 28 + 8 + 28;
+  // The name's box with its two arrows: from usual down to least as the rail
+  // runs out of room.
+  static constexpr int kPillWidth = 202, kPillLeast = 112;
+  static constexpr int widthFor(int pill) { return pill + 4 + 28 + 4 + 28; }
 
   explicit PresetBar(Services& services);
   ~PresetBar() override;

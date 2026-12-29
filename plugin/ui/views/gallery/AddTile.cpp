@@ -1,5 +1,6 @@
 #include "AddTile.h"
 
+#include "Cable.h"
 #include "GalleryGeometry.h"
 #include "core/Help.h"
 #include "core/Icons.h"
@@ -40,23 +41,23 @@ void AddTile::paint(juce::Graphics& g) {
     return;
   }
 
-  // The tape marks, one at each corner of the spot.
-  const bool lit = isMouseOver(true) || travelling();
-  constexpr float kArm = 16.0f, kTape = 3.0f;
-  const auto spot = box.reduced(box.getWidth() * 0.14f);
-  g.setColour(lit ? theme::kAmber : theme::kGray.withAlpha(0.55f));
-  juce::RectangleList<float> tape;
-  for (const float x : {spot.getX(), spot.getRight() - kTape})
-    for (const float y : {spot.getY(), spot.getBottom() - kTape}) {
-      const bool left = x == spot.getX(), top = y == spot.getY();
-      tape.add(left ? x : spot.getRight() - kArm, y, kArm, kTape);
-      tape.add(x, top ? y : spot.getBottom() - kArm, kTape, kArm);
-    }
-  g.fillRectList(tape);
-
-  const int icon = gallery::plusIconSize(tileSize());
-  const auto ring = box.withSizeKeepingCentre(static_cast<float>(icon), static_cast<float>(icon));
-  Icons::draw(g, Icon::PlusCircle, ring, lit ? theme::kAmber : theme::kWhite, /*strokeWidth=*/1.0f);
+  const bool lit = isMouseOver(true) || travelling() || hasKeyboardFocus(false);
+  if (lit) {
+    // Where the gear would stand, marked with tape at its corners.
+    constexpr float kArm = 14.0f, kTape = 3.0f;
+    const auto spot = box.withTrimmedBottom(static_cast<float>(gallery::kFoot)).reduced(6.0f, box.getHeight() * 0.12f);
+    g.setColour(theme::kAmber.withAlpha(0.8f));
+    juce::RectangleList<float> tape;
+    for (const bool left : {true, false})
+      for (const bool top : {true, false}) {
+        const float x = left ? spot.getX() : spot.getRight(), y = top ? spot.getY() : spot.getBottom();
+        tape.add(left ? x : x - kArm, top ? y : y - kTape, kArm, kTape);
+        tape.add(left ? x : x - kTape, top ? y : y - kArm, kTape, kArm);
+      }
+    g.fillRectList(tape);
+  }
+  const float socket = gallery::socketSize(tileSize());
+  gallery::drawSocket(g, box.withSizeKeepingCentre(socket, socket), lit);
 }
 
 }  // namespace t3k::ui

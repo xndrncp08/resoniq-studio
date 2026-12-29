@@ -1,8 +1,9 @@
 #include "HintBar.h"
 
 #include "widgets/Accessible.h"
+#include "widgets/Clickable.h"
 
-#include "core/Design.h"
+#include "core/CustomIcons.h"
 #include "core/Fonts.h"
 #include "core/Help.h"
 #include "core/Paint.h"
@@ -11,8 +12,9 @@
 namespace t3k::ui {
 
 namespace {
-constexpr int kPadX = 24;
-constexpr int kGap = 16;
+constexpr int kPadX = 12;
+constexpr int kGap = 14;
+constexpr int kLevelWidth = 44;
 // Fixed footprint sized for the widest value ("100.0%") so digit count
 // changes never shift the row.
 constexpr int kCpuMinWidth = 72;
@@ -28,7 +30,7 @@ HintBar::CpuReadout::CpuReadout(MeterStore& meters) : meters_(meters) {
 HintBar::CpuReadout::~CpuReadout() { meters_.removeListener(this); }
 
 void HintBar::CpuReadout::paint(juce::Graphics& g) {
-  const auto font = Fonts::sans(12);
+  const auto font = Fonts::sans(11);
   const auto value = juce::String(meters_.cpuPercent(), 1) + "%";
   const float wLabel = Fonts::width(font, "CPU");
   const float wValue = Fonts::width(font, value);
@@ -50,29 +52,94 @@ std::unique_ptr<juce::AccessibilityHandler> HintBar::CpuReadout::createAccessibi
   return a11y::handler(*this, std::move(spec));
 }
 
-// Bar
-HintBar::HintBar(Services& services) : services_(services), cpu_(services.meters) {
+class HintBar::ZoomLevel : public Clickable {
+public:
+  explicit ZoomLevel(const Zoom& zoom) : Clickable("Zoom"), zoom_(zoom) {
+    setHelpText(help::text(help::Key::zoomMenu));
+    setMouseCursor(juce::MouseCursor::PointingHandCursor);
+  }
+  void sync() {
+    setDescription(zoom_.label() + (zoom_.fitsWindow() ? ", fitted to the window" : ""));
+    repaint();
+  }
+  void paintButton(juce::Graphics& g, bool over, bool) override {
+    paint::text(g, zoom_.label(), getLocalBounds(), Fonts::sans(11),
+                zoom_.fitsWindow() ? theme::kAmber : over ? theme::kWhite : theme::kMuted, juce::Justification::centred);
+  }
+
+private:
+  const Zoom& zoom_;
+};
+
+HintBar::HintBar(Services& services)
+    : services_(services),
+      cpu_(services.meters),
+      out_(custom_icons::kMinus, 18, 12),
+      in_(Icon::Plus, 18, 12),
+      level_(std::make_unique<ZoomLevel>(services.zoom)) {
   addAndMakeVisible(cpu_);
-  hide_.setHelpText(help::text(help::Key::hideHints));
-  hide_.onClick = [this] { services_.hints.setEnabled(false); };
-  addAndMakeVisible(hide_);
+  out_.setHelpText(help::text(help::Key::zoomOut));
+  out_.setTitle("Zoom out");
+  out_.onClick = [this] { services_.zoom.step(-1); };
+  in_.setHelpText(help::text(help::Key::zoomIn));
+  in_.setTitle("Zoom in");
+  in_.onClick = [this] { services_.zoom.step(1); };
+  for (auto* button : {&out_, &in_}) {
+    button->setColour(theme::kMuted);
+    addAndMakeVisible(button);
+  }
+  level_->onClick = [this] { openZoomMenu(); };
+  addAndMakeVisible(*level_);
+  out_.setExplicitFocusOrder(1);
+  level_->setExplicitFocusOrder(2);
+  in_.setExplicitFocusOrder(3);
   services_.hints.addListener(this);
-  setSize(design::kWidth, design::kHintHeight);
+  services_.zoom.addListener(this);
+  zoomChanged();
 }
 
-HintBar::~HintBar() { services_.hints.removeListener(this); }
+HintBar::~HintBar() {
+  services_.zoom.removeListener(this);
+  services_.hints.removeListener(this);
+}
+
+void HintBar::zoomChanged() {
+  level_->sync();
+  const double factor = services_.zoom.factor();
+  out_.setEnabled(factor > Zoom::kLeast + 0.001);
+  in_.setEnabled(factor < Zoom::kMost - 0.001);
+}
+
+void HintBar::openZoomMenu() {
+  auto& zoom = services_.zoom;
+  std::vector<ContextMenu::Item> items{
+      {"Actual Size", zoom.factor() == 1.0 && !zoom.fitsWindow() ? std::optional(Icon::Check) : std::nullopt, help::Key::zoomActual,
+       [&zoom] { zoom.actualSize(); }},
+      {"Fit to Window", zoom.fitsWindow() ? std::optional(Icon::Check) : std::nullopt, help::Key::zoomFit, [&zoom] { zoom.fitWindow(); }},
+  };
+  for (const double step : {0.75, 1.25, 1.5, 2.0})
+    items.push_back({juce::String(juce::roundToInt(step * 100)) + "%",
+                     !zoom.fitsWindow() && zoom.factor() == step ? std::optional(Icon::Check) : std::nullopt, help::Key::zoomMenu,
+                     [&zoom, step] { zoom.set(step); }});
+  menu_ = std::make_unique<ContextMenu>(std::move(items));
+  menu_->setTitle("Zoom");
+  menu_->open(*level_, Popover::Align::right, 6, 0, Popover::Placement::above);
+}
 
 void HintBar::paint(juce::Graphics& g) {
   g.fillAll(theme::kBlack);
   paint::hairlineH(g, 0, static_cast<float>(getWidth()), 0, theme::kBorder);
+  if (!services_.hints.enabled()) return;
   auto area = getLocalBounds().reduced(kPadX, 0);
   area.setRight(cpu_.getX() - kGap);
-  paint::text(g, services_.hints.current(), area, Fonts::sans(13), theme::kMuted);
+  paint::text(g, services_.hints.current(), area, Fonts::sans(12), theme::kMuted);
 }
 
 void HintBar::resized() {
-  auto area = getLocalBounds().reduced(kPadX, 0);
-  hide_.setBounds(area.removeFromRight(hide_.getWidth()).withSizeKeepingCentre(hide_.getWidth(), hide_.getHeight()));
+  auto area = getLocalBounds().withTrimmedTop(1).reduced(kPadX, 0);
+  in_.setBounds(area.removeFromRight(18).withSizeKeepingCentre(18, 18));
+  level_->setBounds(area.removeFromRight(kLevelWidth));
+  out_.setBounds(area.removeFromRight(18).withSizeKeepingCentre(18, 18));
   area.removeFromRight(kGap);
   cpu_.setBounds(area.removeFromRight(kCpuMinWidth));
 }

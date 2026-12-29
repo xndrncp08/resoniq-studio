@@ -33,6 +33,9 @@ struct Cache {
   std::vector<Entry> entries;
   std::map<juce::String, Shot> shots;
   juce::uint32 uses = 0;
+  // The window is being resized: draw from the nearest size there is rather
+  // than resample for every step on the way. The owner redraws once it rests.
+  bool moving = false;
 };
 using Hold = juce::SharedResourcePointer<Cache>;
 
@@ -46,5 +49,9 @@ juce::Rectangle<float> fit(const juce::String& name, juce::Rectangle<float> area
 
 // Draws the render to fill `box`. Unknown names draw nothing.
 void draw(juce::Graphics& g, const juce::String& name, juce::Rectangle<float> box, float opacity = 1.0f);
+
+// Fills `area` with a render that repeats, each `height` tall, from its top
+// left corner.
+void tile(juce::Graphics& g, const juce::String& name, juce::Rectangle<float> area, float height);
 
 }  // namespace t3k::ui::equipment

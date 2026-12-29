@@ -340,13 +340,12 @@ void TONE3000Processor::getStateInformation(juce::MemoryBlock& destData) {
   state.appendChild(parameters.copyState(), nullptr);
 
   // Session-only settings. Presets deliberately don't carry these: input
-  // mode is I/O routing, editor scale is a workstation preference, and the
+  // mode is I/O routing, the window size is a workstation preference, and the
   // MIDI map describes the user's rig, not the tone. (Per-block NAM A2
   // sizes ride the chain snapshot below, with presets and undo.)
   state.setProperty("inputMode", inputModeToString(getInputMode()), nullptr);
-  state.setProperty("editorScale", editorScale.load(), nullptr);
-  state.setProperty("editorStretch", editorStretch.load(), nullptr);
-  state.setProperty("editorExtraHeight", editorExtraHeight.load(), nullptr);
+  state.setProperty("editorWidth", editorWidth.load(), nullptr);
+  state.setProperty("editorHeight", editorHeight.load(), nullptr);
   state.appendChild(midiMapper.toValueTree(), nullptr);
 
   {
@@ -414,13 +413,9 @@ void TONE3000Processor::setStateInformation(const void* data, int sizeInBytes) {
   inputMode.store(static_cast<int>(
       inputModeFromString(state.getProperty("inputMode").toString())));
 
-  // Older projects have no editorScale; keep the 1x default. The editor
-  // clamps to its supported range when it reads this.
-  editorScale.store(static_cast<double>(state.getProperty("editorScale", 1.0)));
-  // Older projects were aspect-locked: no stretch.
-  editorStretch.store(static_cast<int>(state.getProperty("editorStretch", 0)));
-  // Default matches the UI's default-visible hint bar (see Processor.h).
-  editorExtraHeight.store(static_cast<int>(state.getProperty("editorExtraHeight", 36)));
+  // Absent in older sessions: the editor opens at its own default size.
+  editorWidth.store(static_cast<int>(state.getProperty("editorWidth", 0)));
+  editorHeight.store(static_cast<int>(state.getProperty("editorHeight", 0)));
 
   // A missing child clears the map; a project without mappings must not
   // inherit the previous session's.

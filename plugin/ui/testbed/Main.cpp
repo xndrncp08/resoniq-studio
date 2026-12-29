@@ -19,7 +19,6 @@
 #include "MockSession.h"
 #include "Scenarios.h"
 #include "SelfTests.h"
-#include "core/Design.h"
 #include "views/PluginRoot.h"
 
 namespace t3k::ui::testbed {
@@ -37,9 +36,7 @@ public:
     setUsingWindowsMultiTouch(true);  // touch arrives live, as in the plugin (see NativeEditor.h)
     setContentNonOwned(&host, true);
     setResizable(true, false);
-    // The plugin's own resize policy: the width scales, extra height
-    // stretches the column (see core/WindowFit.h).
-    setConstrainer(&host.constrainer());
+    setResizeLimits(640, 420, 16384, 16384);
     centreWithSize(host.getWidth(), host.getHeight());
     setVisible(true);
   }
@@ -68,7 +65,7 @@ juce::Image captureScenario(const Scenario& scenario, const juce::var& fixtures,
   }
   mm->runDispatchLoopUntil(scenario.settleMs());
   unnamed = drive::unnamedFocusables(root);
-  return root.createComponentSnapshot(root.getLocalBounds(), true, 2.0f);
+  return host.createComponentSnapshot(host.getLocalBounds(), true, 2.0f);
 }
 
 int runCapture(const juce::StringArray& args) {

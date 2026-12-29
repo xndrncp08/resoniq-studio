@@ -5,7 +5,6 @@
 #include "Cable.h"
 #include "GalleryGeometry.h"
 #include "core/CustomIcons.h"
-#include "core/Design.h"
 #include "core/Help.h"
 #include "core/Icons.h"
 #include "core/Theme.h"
@@ -32,7 +31,7 @@ public:
   struct Spec {
     std::string afterBlockId;
     juce::String title;
-    int index = 0, tile = 0;
+    int x = 0, tile = 0;
     bool canBranch = false, canMerge = false;
     bool operator==(const Spec&) const = default;
   };
@@ -113,7 +112,8 @@ void GalleryLane::setItems(const std::vector<ChainItem>& items, int tileSize) {
   items_ = items;
   tile_ = tileSize;
 
-  // Reuse tiles of the same kind; anything else is rebuilt.
+  // Reuse tiles of the same kind (at whatever size the bench has come to);
+  // anything else is rebuilt.
   std::map<std::string, std::unique_ptr<GalleryTile>> next;
   for (size_t i = 0; i < items_.size(); ++i) {
     const auto& item = items_[i];
@@ -122,7 +122,7 @@ void GalleryLane::setItems(const std::vector<ChainItem>& items, int tileSize) {
     if (existing != tiles_.end()) {
       const bool sameKind = item.isInsert ? dynamic_cast<AddTile*>(existing->second.get()) != nullptr
                                           : dynamic_cast<ToneTile*>(existing->second.get()) != nullptr;
-      if (sameKind && existing->second->tileSize() == tile_) tile = std::move(existing->second);
+      if (sameKind) tile = std::move(existing->second);
       tiles_.erase(existing);
     }
     if (tile == nullptr) {
@@ -133,6 +133,7 @@ void GalleryLane::setItems(const std::vector<ChainItem>& items, int tileSize) {
       wire(*tile);
       addAndMakeVisible(*tile);
     }
+    tile->setTileSize(tile_);
     if (auto* add = dynamic_cast<AddTile*>(tile.get())) {
       add->setCanPaste(canPaste_);
     } else if (auto* tone = dynamic_cast<ToneTile*>(tile.get())) {
@@ -143,7 +144,7 @@ void GalleryLane::setItems(const std::vector<ChainItem>& items, int tileSize) {
   }
   tiles_ = std::move(next);  // dropped tiles (and their menus) go here
 
-  setSize(gallery::laneWidth(slots(), tile_), tile_);
+  setSize(slotSpan(slots() - 1).getEnd(), tile_);
   syncSignals();
   syncRoutingGaps();
   resized();
@@ -197,13 +198,13 @@ void GalleryLane::syncSignals() {
 // A slot's ports in lane coordinates: a block's own, or the plus ring's.
 hardware::Place GalleryLane::placeOf(int slot) const {
   const float cy = tile_ / 2.0f;
-  const juce::Rectangle<float> tile(static_cast<float>(gallery::tileX(slot, tile_)), 0, static_cast<float>(tile_),
+  const auto span = slotSpan(slot);
+  const juce::Rectangle<float> tile(static_cast<float>(span.getStart()), 0, static_cast<float>(span.getLength()),
                                     static_cast<float>(tile_));
   if (static_cast<size_t>(slot) < items_.size())
     if (const auto& item = items_[static_cast<size_t>(slot)]; item.isTone() && item.blockId != placeholder_)
       return hardware::placeIn(services_.identity.shown(item), tile.withTrimmedBottom(ToneTile::kCaptionHeight), cy);
-  const int icon = gallery::plusIconSize(tile_);
-  const float ring = icon / 2.0f - gallery::plusCircleInset(icon);
+  const float ring = gallery::socketSize(tile_) / 2;
   return {tile, {tile.getCentreX() - ring, cy}, {tile.getCentreX() + ring, cy}, false};
 }
 
@@ -287,7 +288,7 @@ void GalleryLane::syncRoutingGaps() {
   if (canBranch_ || canMerge_)
     for (int i = 0; i + 1 < static_cast<int>(items_.size()); ++i)
       if (const auto& item = items_[static_cast<size_t>(i)]; item.isTone())
-        wanted.push_back({item.blockId, "Routing after " + item.tone.title, i, tile_, canBranch_, canMerge_});
+        wanted.push_back({item.blockId, "Routing after " + item.tone.title, slotSpan(i).getEnd(), tile_, canBranch_, canMerge_});
   if (std::equal(wanted.begin(), wanted.end(), gaps_.begin(), gaps_.end(),
                  [](const RoutingGap::Spec& spec, const auto& gap) { return spec == gap->spec(); }))
     return;
@@ -321,8 +322,7 @@ void GalleryLane::syncRoutingGaps() {
       if (g->pressClosedMenu()) return;
       openRoutingMenu(*g);
     };
-    gap->setBounds(design::snap(gallery::gapCentreX(spec.index + 1, tile_) - gallery::kTileGap / 2.0f), 0,
-                   gallery::kTileGap, tile_);
+    gap->setBounds(spec.x, 0, gallery::kTileGap, tile_);
     addAndMakeVisible(*gap);
     gaps_.push_back(std::move(gap));
   }
@@ -366,13 +366,31 @@ void GalleryLane::closeRoutingMenu() {
   for (auto& gap : gaps_) gap->setMenuOpen(false);
 }
 
-void GalleryLane::resized() {
-  for (size_t i = 0; i < items_.size(); ++i)
-    if (auto* tile = tileFor(items_[i].blockId))
-      tile->setBounds(gallery::tileX(static_cast<int>(i), tile_), 0, tile_, tile_);
+juce::Range<int> GalleryLane::slotSpan(int slot) const {
+  int x = 0;
+  for (int i = 0;; ++i) {
+    const auto index = static_cast<size_t>(i);
+    const int width = gallery::slotWidth(index < items_.size() && items_[index].isInsert, tile_);
+    if (i >= slot) return juce::Range<int>::withStartAndLength(x, width);
+    x += width + gallery::kTileGap;
+  }
 }
 
-// The cables, behind the equipment, and a plus where the travelling tile
+int GalleryLane::slotAt(int x) const {
+  int slot = 0;
+  while (slot + 1 < slots() && x >= slotSpan(slot).getEnd() + gallery::kTileGap) ++slot;
+  return slot;
+}
+
+void GalleryLane::resized() {
+  for (size_t i = 0; i < items_.size(); ++i)
+    if (auto* tile = tileFor(items_[i].blockId)) {
+      const auto span = slotSpan(static_cast<int>(i));
+      tile->setBounds(span.getStart(), 0, span.getLength(), tile_);
+    }
+}
+
+// The cables, behind the equipment, and a socket where the travelling tile
 // stood (or in the bare slot of an emptied lane).
 void GalleryLane::paint(juce::Graphics& g) {
   const auto clip = g.getClipBounds().toFloat();
@@ -387,13 +405,12 @@ void GalleryLane::paint(juce::Graphics& g) {
       if (const auto to = placeOf(slot); to.jacks) gallery::drawPlug(g, to.in, -1);
   }
 
-  const int icon = gallery::plusIconSize(tile_);
+  const float socket = gallery::socketSize(tile_);
   for (int i = 0; i < slots(); ++i) {
     const bool bare = static_cast<size_t>(i) >= items_.size() || items_[static_cast<size_t>(i)].blockId == placeholder_;
-    const auto ring = juce::Rectangle<float>(static_cast<float>(icon), static_cast<float>(icon))
-                          .withCentre({static_cast<float>(gallery::tileX(i, tile_)) + tile_ / 2.0f, tile_ / 2.0f});
-    if (!bare || !ring.intersects(clip)) continue;
-    Icons::draw(g, Icon::PlusCircle, ring, theme::kWhite, /*strokeWidth=*/1.0f);
+    const auto span = slotSpan(i);
+    const auto ring = juce::Rectangle<float>(socket, socket).withCentre({span.getStart() + span.getLength() / 2.0f, tile_ / 2.0f});
+    if (bare && ring.expanded(6.0f).intersects(clip)) gallery::drawSocket(g, ring, /*lit=*/false);
   }
 }
 

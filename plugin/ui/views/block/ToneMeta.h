@@ -43,6 +43,10 @@ public:
   // The info panel grew or shrank: the card re-measures via heightFor().
   std::function<void()> onHeightChanged;
 
+  // Room kept free at the top left for the artwork: the header reads beside
+  // it, the info panel runs the full width below both.
+  void setArtwork(int size);
+
   int heightFor(int width);
 
   void paint(juce::Graphics& g) override;
@@ -50,19 +54,20 @@ public:
 
 private:
   class BookmarkButton;
-  static constexpr int kGroupGap = 16;
-  static constexpr int kTitleGap = 8;
-  static constexpr int kInfoGap = 24;
-  static constexpr float kTitlePx = 18;
-  static constexpr float kTitleLine = kTitlePx * 1.4f;
+  static constexpr int kGroupGap = 10;
+  static constexpr int kTitleGap = 5;
+  static constexpr int kInfoGap = 16;
+  static constexpr int kArtworkGap = 14;
+  static constexpr float kTitlePx = 16;
+  static constexpr float kTitleLine = kTitlePx * 1.25f;
   static constexpr int kTitleLines = 2;
   static constexpr int kGearRowGap = 16;
   static constexpr int kStatIcon = 16;
   static constexpr int kStatGap = 8;
-  static constexpr int kStatsGap = 24;
-  static constexpr int kAvatar = 32;
-  static constexpr int kCreatorGap = 12;
-  static constexpr float kBodyPx = 14;
+  static constexpr int kStatsGap = 16;
+  static constexpr int kAvatar = 22;
+  static constexpr int kCreatorGap = 8;
+  static constexpr float kBodyPx = 13;
 
   void rebuild(int width);
   void loadAvatar();
@@ -72,6 +77,7 @@ private:
   Counts counts_;
   bool infoVisible_ = false;
   int builtWidth_ = -1;
+  int artwork_ = 0;
 
   // Laid-out rows (local coordinates).
   std::unique_ptr<TextFlow> title_;

@@ -15,18 +15,15 @@
 namespace t3k::ui {
 
 namespace {
-constexpr int kHeaderGap = 24;
-constexpr int kBodyGap = 24;
-constexpr int kImageSize = 192;
-constexpr int kImageSizeInfo = 160;
-constexpr int kImageRadius = 8;
-constexpr int kRailMeterLength = 160;
-constexpr int kRailGap = 12;
+constexpr int kTools = 46, kToolGap = 16;
+constexpr int kGap = 14;
+constexpr int kImageSize = 92;
+constexpr int kImageRadius = 5;
+constexpr int kMeterLength = 74;
+constexpr int kTrims = 80;
 constexpr int kStereoMeterPitch = 8;  // a stereo IR's two Out columns, centre to centre
-constexpr int kNormalizeGap = 10;
-constexpr int kInfoBottomPad = 24;
-constexpr int kEqPillPadX = 12, kEqPillPadY = 4, kEqPillGap = 16;
-constexpr int kSelectHeight = 36;
+constexpr int kEqBar = 40, kEqGap = 14;
+constexpr const char* kEqOpen = "studio.eqOpen";
 constexpr float kImageBusyOpacity = 0.35f;
 const juce::Colour kNestedTrack(118, 118, 128);
 
@@ -42,10 +39,6 @@ Knob::Options trimKnob(const char* label, const KnobScale& scale, float defaultV
   return o;
 }
 
-// Centre `child` horizontally in a column and pin its bottom to `bottom`.
-void pinBottom(juce::Component& child, int columnX, int columnW, int bottom) {
-  child.setTopLeftPosition(columnX + (columnW - child.getWidth()) / 2, bottom - child.getHeight());
-}
 }  // namespace
 
 // Calibration gauge: an indicator, not a button. White when the loaded
@@ -117,9 +110,9 @@ BlockCard::BlockCard(Services& services, const ChainItem& block, bool namDownstr
       namDownstream_(namDownstream),
       calibrateInput_(services.backend, "calibrateInput"),
       spreadEnabled_(services.backend, "spreadEnabled"),
-      inMeter_(services.meters, MeterStore::blockInId(block.blockId), kRailMeterLength, /*vertical=*/true),
-      outMeter_(services.meters, MeterStore::blockOutId(block.blockId), kRailMeterLength, /*vertical=*/true),
-      outMeterR_(services.meters, MeterStore::blockOutId(block.blockId, MeterStore::Channel::right), kRailMeterLength,
+      inMeter_(services.meters, MeterStore::blockInId(block.blockId), kMeterLength, /*vertical=*/true),
+      outMeter_(services.meters, MeterStore::blockOutId(block.blockId), kMeterLength, /*vertical=*/true),
+      outMeterR_(services.meters, MeterStore::blockOutId(block.blockId, MeterStore::Channel::right), kMeterLength,
                  /*vertical=*/true),
       in_(trimKnob("In", scales::gainDb(), 0.5f, help::Key::blockIn)),
       out_(trimKnob("Out", scales::gainDb(), 0.5f, help::Key::blockOut)),
@@ -148,8 +141,7 @@ BlockCard::BlockCard(Services& services, const ChainItem& block, bool namDownstr
   // (metadata re-sync + info pre-warm).
   if (inCatalog() && authenticated()) fetchInfo(/*background=*/true);
   fetchModels();
-
-  setSize(kWidth, kHeight);
+  setShowEq(services_.prefs.getBool(kEqOpen, true));
 }
 
 BlockCard::~BlockCard() {
@@ -200,7 +192,10 @@ void BlockCard::buildHeader() {
   eqView_->select(0);
   eqPill_.addChildComponent(*eqView_);
 
-  eq_.onClick = [this] { setShowEq(!showEq_); };
+  eq_.onClick = [this] {
+    setShowEq(!showEq_);
+    services_.prefs.setBool(kEqOpen, showEq_);
+  };
   eqPill_.addAndMakeVisible(eq_);
 
   info_.onClick = [this] { setShowInfo(!showInfo_); };
@@ -225,6 +220,7 @@ void BlockCard::toggleEnabled() {
 
 void BlockCard::buildBody() {
   addAndMakeVisible(body_);
+  eqPill_.toFront(false);
 
   if (block_.fx) {
     pedal_ = std::make_unique<PedalPanel>(*block_.fx->spec);
@@ -268,7 +264,8 @@ void BlockCard::buildBody() {
   body_.addChildComponent(imageFrame_);
 
   meta_.onToggleFavorite = [this] { toggleFavorite(); };
-  meta_.onHeightChanged = [this] { setSize(kWidth, preferredHeight()); };
+  meta_.setArtwork(kImageSize);
+  meta_.onHeightChanged = [this] { heightChanged(); };
   meta_.info().onLogin = [this] {
     services_.connection.requireConnection([this] { services_.session.login(); });
   };
@@ -366,7 +363,7 @@ void BlockCard::syncFromBlock() {
   const bool stereoOut = irRunsStereo();
   outMeter_.setId(MeterStore::blockOutId(block_.blockId,
                                          stereoOut ? MeterStore::Channel::left : MeterStore::Channel::both));
-  outMeterR_.setVisible(stereoOut && body() == Body::tone);
+  outMeterR_.setVisible(stereoOut);
 
   image_.setTone(block_.tone.artwork(), block_.tone.gear, block_.tone.local);
   const bool busy = modelBusy() || block_.loadFailed;
@@ -440,7 +437,7 @@ void BlockCard::syncHeader() {
   info_.setVisible(inCatalog());
   info_.setOpen(showInfo_);
   share_.setVisible(inCatalog());
-  layoutHeader(getLocalBounds().reduced(1).removeFromTop(kHeaderHeight));
+  layOutTools(getWidth());
 }
 
 void BlockCard::syncMeta() {
@@ -504,7 +501,7 @@ void BlockCard::prefChanged(const juce::String& key) {
 
 // Derived state
 bool BlockCard::showsNormalize() const {
-  return body() == Body::tone && isNam() && services_.prefs.getBool(UiPrefs::kShowBlockNormalizeControl, false);
+  return isNam() && services_.prefs.getBool(UiPrefs::kShowBlockNormalizeControl, false);
 }
 
 bool BlockCard::normalizeOverridden() const {
@@ -514,7 +511,7 @@ bool BlockCard::normalizeOverridden() const {
   return isNam() && calibrateInput_.boolValue() && namDownstream_ && handOffSane;
 }
 
-bool BlockCard::showsIrImage() const { return body() == Body::tone && block_.irImage != IrImage::none; }
+bool BlockCard::showsIrImage() const { return block_.irImage != IrImage::none; }
 
 // Spread after the chain builds its image from the left channel, so the IR's
 // stereo is not heard under it. Before the chain it leaves the IR alone.
@@ -546,10 +543,14 @@ juce::String BlockCard::tonePageUrl() const {
   return juce::String(config::kApiOrigin) + "/tones/" + juce::String(block_.tone.id);
 }
 
-// Views
+// Sections
+void BlockCard::heightChanged() {
+  resized();
+  if (onHeightChanged) onHeightChanged();
+}
+
 void BlockCard::setShowEq(bool show) {
   showEq_ = show;
-  if (show) showInfo_ = false;
   if (show && !eqEditor_) {
     eqEditor_ = std::make_unique<BlockEqView>(services_, block_.blockId);
     eqEditor_->setBands(block_.params.eq.bands);
@@ -557,200 +558,122 @@ void BlockCard::setShowEq(bool show) {
     eqEditor_->setView(eqViewMode_);
     eqEditor_->setSampleRate(services_.chain.state().sampleRate);
     body_.addAndMakeVisible(*eqEditor_);
+  } else if (!show) {
+    eqEditor_.reset();  // and the analyser behind it
   }
-  setBodyView();
-  if (showEq_ && eq_.hasKeyboardFocus(false)) {
-    if (a11y::focusFirst(*eqEditor_) == nullptr) eqPower_.grabKeyboardFocus();
-  }
+  syncHeader();
+  heightChanged();
 }
 
 void BlockCard::setShowInfo(bool show) {
   if (show == showInfo_) return;
-  if (show) {
-    showEq_ = false;
-    showInfo_ = true;
-    if (authenticated() && (!infoTone_ || infoTone_->id != block_.tone.id)) fetchInfo(/*background=*/false);
-  } else {
-    showInfo_ = false;
-  }
-  setBodyView();
-  if (onInfoVisible) onInfoVisible(showInfo_);
+  showInfo_ = show;
+  if (show && authenticated() && (!infoTone_ || infoTone_->id != block_.tone.id)) fetchInfo(/*background=*/false);
+  syncHeader();
+  syncMeta();
+  heightChanged();
   if (showInfo_ && !infoLoading_ && info_.hasKeyboardFocus(false)) meta_.info().focusContent();
 }
 
-void BlockCard::setBodyView() {
-  const auto view = body();
-  if (eqEditor_) eqEditor_->setVisible(view == Body::eq);
-  for (auto* c : std::initializer_list<juce::Component*>{&inMeter_, &outMeter_, &in_, &out_, &mix_})
-    c->setVisible(view == Body::tone);
-  selectWrap_.setVisible(view == Body::tone && !isPedal());
-  if (isPedal()) pedal_->setVisible(view == Body::tone);
-  normalizeWrap_.setVisible(showsNormalize());
-  irImage_->setVisible(showsIrImage());
-  outMeterR_.setVisible(view == Body::tone && irRunsStereo());
-  imageFrame_.setVisible(view != Body::eq && !isPedal());
-  meta_.setVisible(view != Body::eq && !isPedal());
-  syncHeader();
-  syncMeta();
-  setSize(kWidth, preferredHeight());
-  resized();
-}
-
-int BlockCard::preferredHeight() {
-  if (body() != Body::info) return kHeight;
-  const int metaW = kWidth - 2 - 2 * kBodyPadding - kImageSizeInfo - kBodyGap;
-  const int bodyH = kBodyPadding + std::max(kImageSizeInfo, meta_.heightFor(metaW)) + kInfoBottomPad;
-  return std::max(kHeight, 1 + kHeaderHeight + bodyH + 1);
-}
-
 // Layout
+int BlockCard::heightFor(int width) { return layOut(width, /*place=*/false); }
+
 void BlockCard::resized() {
-  auto inner = getLocalBounds().reduced(1);
-  layoutHeader(inner.removeFromTop(kHeaderHeight));
-
-  // The 275px body's last 2px hide under the card's bottom border.
-  const auto bodyArea = body() == Body::info ? inner : inner.withHeight(kBodyHeight);
-  body_.setBounds(bodyArea);
-  const auto local = body_.getLocalBounds();
-  if (eqEditor_) eqEditor_->setBounds(local);
-  infoBusy_.setBounds(local);
-  if (body() == Body::info)
-    layoutInfoBody(local);
-  else
-    layoutToneBody(local);
+  if (getWidth() > 0) layOut(getWidth(), /*place=*/true);
 }
 
-void BlockCard::layoutHeader(juce::Rectangle<int> header) {
-  const auto row = header.reduced(kBodyPadding, 0).withTrimmedBottom(1);  // the hairline is inside the 45
-  const int cy = row.getCentreY();
-  auto centreAt = [cy](juce::Component& c, int x) { c.setTopLeftPosition(x, cy - c.getHeight() / 2); };
-
-  // Left cluster.
-  int x = row.getX();
-  centreAt(power_, x);
-  x += power_.getWidth() + kHeaderGap;
-  if (size_ && size_->isVisible()) {
-    centreAt(*size_, x);
-    x += size_->getWidth() + kHeaderGap;
+int BlockCard::layOut(int width, bool place) {
+  const int inner = juce::jmax(1, width - 2 * kPad);
+  int y = 0;  // under the tools, in the body
+  const auto row = [&](juce::Component& c, int height) {
+    if (place) c.setBounds(kPad, y, inner, height);
+    y += height + kGap;
+  };
+  if (place) {
+    layOutTools(width);
+    body_.setBounds(0, kTools, width, juce::jmax(0, getHeight() - kTools));
   }
-  if (calibration_->isVisible()) centreAt(*calibration_, x);
 
-  // Right cluster, laid right to left; EQ stays rightmost in its pill so
-  // opening grows left only.
-  int right = row.getRight();
-  for (auto* b : std::initializer_list<juce::Component*>{&remove_, &swap_, &share_, &info_}) {
-    if (!b->isVisible()) continue;
-    centreAt(*b, right - b->getWidth());
-    right -= b->getWidth() + kHeaderGap;
-  }
-  if (showEq_) {
-    // Pill: [power][PRE][view] EQ, padded 4/12, pulled back by its right
-    // pad so EQ doesn't shift relative to info.
-    const int contentW = eqPower_.getWidth() + kEqPillGap + preGroup_.getWidth() + kEqPillGap + eqView_->getWidth() +
-                         kEqPillGap + eq_.getWidth();
-    const int pillW = contentW + 2 * kEqPillPadX;
-    const int pillH = std::max({eqPower_.getHeight(), eqView_->getHeight(), eq_.getHeight()}) + 2 * kEqPillPadY;
-    eqPill_.setBounds(right + kEqPillPadX - pillW, cy - pillH / 2, pillW, pillH);
-    int px = kEqPillPadX;
-    const int pcy = pillH / 2;
-    for (auto* c : std::initializer_list<juce::Component*>{&eqPower_, &preGroup_, eqView_.get(), &eq_}) {
-      c->setTopLeftPosition(px, pcy - c->getHeight() / 2);
-      px += c->getWidth() + kEqPillGap;
-    }
+  if (isPedal()) {
+    row(*pedal_, pedal_->heightFor(inner));
   } else {
-    eqPill_.setBounds(right - eq_.getWidth(), cy - eq_.getHeight() / 2, eq_.getWidth(), eq_.getHeight());
-    eq_.setTopLeftPosition(0, 0);
+    if (place) {
+      imageFrame_.setBounds(kPad, y, kImageSize, kImageSize);
+      image_.setBounds(imageFrame_.getLocalBounds());
+      loading_.setCentrePosition(imageFrame_.getLocalBounds().getCentre());
+      retry_.setCentrePosition(imageFrame_.getLocalBounds().getCentre());
+    }
+    row(meta_, meta_.heightFor(inner));
+    if (infoBusy_.isVisible()) row(infoBusy_, 96);
+    row(selectWrap_, ModelSelect::kHeight);
+    if (place) select_.setBounds(selectWrap_.getLocalBounds());
   }
-  eqPill_.repaint();
-}
 
-void BlockCard::layoutToneBody(juce::Rectangle<int> body) {
-  const auto content = body.reduced(kBodyPadding);
-  const int knobW = theme::kKnobSizeSecondary;
-  const int bottom = content.getBottom();
-
-  // In rail: meter centred in the space above the knob (gap 12).
-  int x = content.getX();
-  pinBottom(in_, x, knobW, bottom);
-  auto meterSlot = juce::Rectangle<int>(x, content.getY(), knobW, in_.getY() - kRailGap - content.getY());
-  inMeter_.setCentrePosition(meterSlot.getCentre());
-
-  // Out rail (right-aligned): the meter stays over the Out knob whether or
-  // not a button (NAM normalize, or an IR's stereo/mono) widens the bottom
-  // row to its left.
-  const bool normalize = normalizeWrap_.isVisible();
-  const bool irImage = irImage_->isVisible();
-  const int outRailW = knobW + (normalize || irImage ? theme::kIconBoxSize + kNormalizeGap : 0);
-  const int outX = content.getRight() - outRailW;
-  pinBottom(out_, content.getRight() - knobW, knobW, bottom);
-  meterSlot = juce::Rectangle<int>(content.getRight() - knobW, content.getY(), knobW, out_.getY() - kRailGap - content.getY());
-  const int half = outMeterR_.isVisible() ? kStereoMeterPitch / 2 : 0;
-  outMeter_.setCentrePosition(meterSlot.getCentre().translated(-half, 0));
-  outMeterR_.setCentrePosition(meterSlot.getCentre().translated(half, 0));
-  // Bottom-aligned with the knob, nudged up to centre on the knob face.
-  const int buttonY = bottom - theme::kIconBoxSize - (knobW - theme::kIconBoxSize) / 2;
-  if (normalize) {
-    normalizeWrap_.setTopLeftPosition(outX, buttonY);
+  if (place) {
+    // The meters stand at the edges, the knobs between them.
+    const auto trims = juce::Rectangle<int>(kPad, y, inner, kTrims);
+    const int cy = trims.getCentreY();
+    const auto knobAt = [&](Knob& knob, float along) {
+      knob.setTopLeftPosition(trims.getX() + juce::roundToInt(trims.getWidth() * along) - knob.getWidth() / 2,
+                              cy - knob.getHeight() / 2);
+    };
+    knobAt(in_, 0.22f);
+    knobAt(mix_, 0.5f);
+    knobAt(out_, 0.78f);
+    inMeter_.setCentrePosition(trims.getX() + 6, cy);
+    const int half = outMeterR_.isVisible() ? kStereoMeterPitch / 2 : 0;
+    outMeter_.setCentrePosition(trims.getRight() - 6 - 2 * half, cy);
+    outMeterR_.setCentrePosition(trims.getRight() - 6, cy);
+    const auto beside = juce::Point<int>(out_.getX() - theme::kIconBoxSize - 6,
+                                         out_.getY() + out_.faceBounds().getCentreY() - theme::kIconBoxSize / 2);
+    normalizeWrap_.setTopLeftPosition(beside);
     normalize_.setTopLeftPosition(0, 0);
+    irImage_->setTopLeftPosition(beside);
   }
-  if (irImage) irImage_->setTopLeftPosition(outX, buttonY);
+  y += kTrims + kGap;
 
-  // Mix column.
-  const int mixX = outX - kBodyGap - knobW;
-  pinBottom(mix_, mixX, knobW, bottom);
-
-  // Centre column: artwork + meta on top, the picker spanning the bottom.
-  const int centreX = x + knobW + kBodyGap;
-  const int centreW = mixX - kBodyGap - centreX;
-  if (isPedal()) pedal_->setBounds(centreX, body.getY() + 4, centreW, body.getHeight() - 10);
-  selectWrap_.setBounds(centreX, bottom - kSelectHeight, centreW, kSelectHeight);
-  select_.setBounds(selectWrap_.getLocalBounds());
-
-  const int metaX = centreX + kImageSize + kBodyGap;
-  const int metaW = centreW - kImageSize - kBodyGap;
-  const int metaH = meta_.heightFor(metaW);
-  const int rowH = std::max(kImageSize, metaH);
-  imageFrame_.setBounds(centreX, content.getY() + (rowH - kImageSize) / 2, kImageSize, kImageSize);
-  meta_.setBounds(metaX, content.getY() + (rowH - metaH) / 2, metaW, metaH);
-  image_.setBounds(imageFrame_.getLocalBounds());
-  loading_.setCentrePosition(imageFrame_.getLocalBounds().getCentre());
-  retry_.setCentrePosition(imageFrame_.getLocalBounds().getCentre());
+  if (place) {
+    eqTop_ = kTools + y;
+    layOutEqBar({kPad, eqTop_, inner, kEqBar});
+  }
+  y += kEqBar;
+  if (showEq_) {
+    if (place && eqEditor_) eqEditor_->setBounds(0, y, width, BlockEqView::kHeight);
+    y += BlockEqView::kHeight;
+  }
+  return kTools + y;
 }
 
-int BlockCard::layoutInfoBody(juce::Rectangle<int> body) {
-  const auto content = body.reduced(kBodyPadding, 0).withTrimmedTop(kBodyPadding);
-  imageFrame_.setBounds(content.getX(), content.getY(), kImageSizeInfo, kImageSizeInfo);
-  image_.setBounds(imageFrame_.getLocalBounds());
-  loading_.setCentrePosition(imageFrame_.getLocalBounds().getCentre());
-  retry_.setCentrePosition(imageFrame_.getLocalBounds().getCentre());
-  const int metaX = content.getX() + kImageSizeInfo + kBodyGap;
-  const int metaW = content.getRight() - metaX;
-  const int metaH = meta_.heightFor(metaW);
-  meta_.setBounds(metaX, content.getY(), metaW, metaH);
-  return kBodyPadding + std::max(kImageSizeInfo, metaH) + kInfoBottomPad;
+void BlockCard::layOutTools(int width) {
+  const auto row = juce::Rectangle<int>(kPad, 0, juce::jmax(0, width - 2 * kPad), kTools);
+  const int cy = row.getCentreY();
+  int x = row.getX();
+  for (juce::Component* c : std::initializer_list<juce::Component*>{&power_, size_.get(), calibration_.get()}) {
+    if (c == nullptr || !c->isVisible()) continue;
+    c->setTopLeftPosition(x, cy - c->getHeight() / 2);
+    x += c->getWidth() + kToolGap;
+  }
+  int right = row.getRight();
+  for (juce::Component* c : std::initializer_list<juce::Component*>{&remove_, &swap_, &share_, &info_}) {
+    if (!c->isVisible()) continue;
+    c->setTopLeftPosition(right - c->getWidth(), cy - c->getHeight() / 2);
+    right -= c->getWidth() + kToolGap;
+  }
+}
+
+void BlockCard::layOutEqBar(juce::Rectangle<int> bar) {
+  eqPill_.setBounds(bar);
+  const int cy = bar.getHeight() / 2;
+  eq_.setTopLeftPosition(0, cy - eq_.getHeight() / 2);
+  int right = bar.getWidth();
+  for (juce::Component* c : std::initializer_list<juce::Component*>{&eqPower_, &preGroup_, eqView_.get()}) {
+    c->setTopLeftPosition(right - c->getWidth(), cy - c->getHeight() / 2);
+    right -= c->getWidth() + kEqGap;
+  }
 }
 
 void BlockCard::paint(juce::Graphics& g) {
-  // Header hairline (inside the 45).
-  g.setColour(theme::kBorder);
-  g.fillRect(1, 1 + kHeaderHeight - 1, getWidth() - 2, 1);
-  if (showEq_) {
-    g.setColour(theme::kSegmentedTrack);
-    g.fillRoundedRectangle(eqPill_.getBounds().toFloat(), eqPill_.getHeight() / 2.0f);
-  }
-}
-
-void BlockCard::paintOverChildren(juce::Graphics& g) {
-  // overflow: hidden on a rounded card: the EQ backdrop bleeds edge to edge,
-  // so mask the corners back to the page and draw the border on top.
-  const auto r = getLocalBounds().toFloat();
-  juce::Path outside;
-  outside.addRectangle(r);
-  outside.addRoundedRectangle(r, kRadius);
-  outside.setUsingNonZeroWinding(false);
-  g.setColour(theme::kBlack);
-  g.fillPath(outside);
-  paint::border(g, r, kRadius, theme::kBorder);
+  paint::hairlineH(g, 0, static_cast<float>(getWidth()), static_cast<float>(eqTop_), theme::kBorder);
 }
 
 // TONE3000
@@ -760,7 +683,7 @@ void BlockCard::fetchInfo(bool background) {
     infoLoading_ = true;
     infoError_.clear();
     syncMeta();
-    setSize(kWidth, preferredHeight());
+    heightChanged();
   }
   const int toneId = block_.tone.id;
   services_.session.getTone(
@@ -782,8 +705,7 @@ void BlockCard::fetchInfo(bool background) {
           infoError_ = "Failed to load tone details.";
         }
         syncMeta();
-        setSize(kWidth, preferredHeight());
-        resized();
+        heightChanged();
         if (showInfo_ && !infoLoading_ && info_.hasKeyboardFocus(false)) meta_.info().focusContent();
       }));
 }

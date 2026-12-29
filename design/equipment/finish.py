@@ -67,6 +67,8 @@ for path in sorted(src.glob("*.png")):
         continue
     if name == "knob-pedal":
         save(crop(feather(im, 0.338, 0.378), 0.378), "knob-secondary", 320)
+    if name == "ledge":  # from the back edge of the board down
+        im = im.crop((0, 39, im.width, im.height))
     if name.startswith("amp-") or name in ("lamp-lit", "rack"):
         im = amber(im)
     save(feather(im, 0.40, 0.5) if name in SHADOWED else im, name, 1200)

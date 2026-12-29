@@ -120,15 +120,23 @@ int ToneMeta::heightFor(int width) {
   return contentHeight_;
 }
 
+void ToneMeta::setArtwork(int size) {
+  if (artwork_ == size) return;
+  artwork_ = size;
+  builtWidth_ = -1;
+}
+
 void ToneMeta::rebuild(int width) {
   builtWidth_ = width;
   if (width <= 0) return;
   int y = 0;
+  const int left = artwork_ > 0 ? artwork_ + kArtworkGap : 0;
+  const int column = std::max(1, width - left);
 
-  // Title: 18px bold, line-height 1.4, two lines max.
-  title_ = std::make_unique<TextFlow>(Fonts::sans(kTitlePx, true), kTitleLine, tone_.title, static_cast<float>(width));
+  // Title: two lines at most.
+  title_ = std::make_unique<TextFlow>(Fonts::sans(kTitlePx, true), kTitleLine, tone_.title, static_cast<float>(column));
   const int titleH = static_cast<int>(std::ceil(title_->clampedHeight(kTitleLines)));
-  titleBox_ = {0, y, width, titleH};
+  titleBox_ = {left, y, column, titleH};
   y += titleH;
 
   // Gear label + badge (centred row, as tall as the badge).
@@ -137,8 +145,8 @@ void ToneMeta::rebuild(int width) {
   if (hasGearRow) {
     y += kTitleGap;
     const int rowH = std::max(Fonts::normalLineHeight(kBodyPx), badge_.isVisible() ? badge_.getHeight() : 0);
-    gearRow_ = {0, y, width, rowH};
-    int x = 0;
+    gearRow_ = {left, y, column, rowH};
+    int x = left;
     if (gearLabel.isNotEmpty()) x += juce::roundToInt(Fonts::width(Fonts::sans(kBodyPx), gearLabel)) + kGearRowGap;
     badge_.setTopLeftPosition(x, gearRow_.getY() + (rowH - badge_.getHeight()) / 2);
     y += rowH;
@@ -149,9 +157,9 @@ void ToneMeta::rebuild(int width) {
   // Counts (TONE3000 tones only).
   if (tone_.inCatalog()) {
     y += kGroupGap;
-    statsRow_ = {0, y, width, kStatIcon};
+    statsRow_ = {left, y, column, kStatIcon};
     const int downloadsW = statWidth(labels::count(counts_.downloads));
-    bookmark_->setTopLeftPosition(downloadsW + kStatsGap, y);
+    bookmark_->setTopLeftPosition(left + downloadsW + kStatsGap, y);
     y += kStatIcon;
   } else {
     statsRow_ = {};
@@ -161,14 +169,15 @@ void ToneMeta::rebuild(int width) {
   // Creator line.
   if (tone_.user) {
     y += kGroupGap;
-    creatorRow_ = {0, y, width, kAvatar};
-    avatar_.setBounds(0, y, kAvatar, kAvatar);
+    creatorRow_ = {left, y, column, kAvatar};
+    avatar_.setBounds(left, y, kAvatar, kAvatar);
     y += kAvatar;
   } else {
     creatorRow_ = {};
   }
   avatar_.setVisible(tone_.user.has_value());
 
+  y = std::max(y, artwork_);
   if (infoVisible_) {
     y += kInfoGap;
     const int h = info_->heightFor(width);
@@ -191,7 +200,7 @@ void ToneMeta::paint(juce::Graphics& g) {
   }
 
   if (!statsRow_.isEmpty()) {
-    int x = 0;
+    int x = statsRow_.getX();
     const auto downloads = labels::count(counts_.downloads);
     paintStat(g, statsRow_, x, Icon::Download, nullptr, theme::kGray, downloads);
     x += statWidth(downloads) + kStatsGap;
@@ -201,7 +210,7 @@ void ToneMeta::paint(juce::Graphics& g) {
 
   if (!creatorRow_.isEmpty() && tone_.user) {
     const auto font = Fonts::sans(kBodyPx);
-    const int x = kAvatar + kCreatorGap;
+    const int x = creatorRow_.getX() + kAvatar + kCreatorGap;
     const int nameW = juce::roundToInt(Fonts::width(font, tone_.user->username));
     paint::text(g, tone_.user->username, {x, creatorRow_.getY(), nameW + 1, creatorRow_.getHeight()}, font, theme::kGray);
     const auto ago = labels::timeAgoShort(tone_.publishedAt);

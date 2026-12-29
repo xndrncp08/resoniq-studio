@@ -7,6 +7,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "GalleryGeometry.h"
 #include "GalleryTile.h"
 #include "core/AlphaTween.h"
 #include "model/ChainState.h"
@@ -25,7 +26,7 @@ public:
   static constexpr int kChromePad = 4;
   static constexpr int kChromeGap = 16;
   static constexpr int kLedInset = 8;
-  static constexpr int kCaptionHeight = 34;
+  static constexpr int kCaptionHeight = gallery::kFoot;
 
   ToneTile(Services& services, const ChainItem& block, int size);
   ~ToneTile() override;
@@ -34,6 +35,8 @@ public:
   void setBlock(const ChainItem& block);
   // The block as shown (ToneIdentity).
   const ChainItem& block() const { return block_; }
+  // The inspector is on this block: a lamp under its name.
+  void setSelected(bool selected);
 
   std::function<void(const std::string& blockId)> onOpen;
   // Swap: launch the Select flow to replace this block's tone in place.
@@ -76,7 +79,7 @@ private:
 
   ChainItem block_;
   bool enabled_ = true;  // optimistic; native converges via the resync
-  bool hovered_ = false;
+  bool hovered_ = false, selected_ = false;
 
   HardwareImage image_;
   AlphaTween imageFade_{image_};

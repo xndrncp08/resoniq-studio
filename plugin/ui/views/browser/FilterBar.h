@@ -47,7 +47,7 @@ class FilterBar : public juce::Component {
 public:
   std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override { return a11y::groupHandler(*this); }
   static constexpr int kHeight = FilterChip::kHeight;
-  static constexpr int kBleed = gallery::kEdgeFadeWidth;
+  static constexpr int kBleed = 16;
   static constexpr int kGap = 10;
 
   FilterBar(Services& services, BrowserState& state);

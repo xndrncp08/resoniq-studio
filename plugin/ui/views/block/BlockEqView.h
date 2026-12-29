@@ -1,6 +1,5 @@
-// 6-band EQ editor shown in the card body while the header EQ toggle is
-// active (port of BlockEqView.tsx + EqSliders.tsx + SpectrumBackdrop.tsx),
-// with two interchangeable views chosen from the header's EQ menu:
+// 6-band EQ editor, drawn at whatever size its owner gives it, with two
+// interchangeable views:
 //
 // - Graph: the full editor. Grid bleeds edge-to-edge, controls float over
 //   it. Drag dots for freq/gain (vertical drag tunes Q on cut bands), scroll
@@ -11,7 +10,7 @@
 //
 // Interaction conventions (mirroring the knobs): Shift = 8x finer, Alt-click
 // (touch: double tap) resets a band's effect without touching its
-// frequency. Both views draw into the same card-body space so the live
+// frequency. Both views draw into the same space so the live
 // spectrum behind them lines up. Bands are held optimistically; native's
 // resyncs are ignored mid-drag so a stale snapshot can't fight the pointer.
 #pragma once
@@ -30,6 +29,8 @@ namespace t3k::ui {
 
 class BlockEqView : public juce::Component {
 public:
+  static constexpr int kHeight = 208;
+
   enum class View { sliders, graph };
 
   BlockEqView(Services& services, std::string blockId);
