@@ -402,5 +402,6 @@ juce::Result ProcessorBackend::recordingSource(resoniq::Workstation::Source& sou
 juce::var ProcessorBackend::captureRig(juce::String& error) { return processor_.captureRig(error); }
 juce::Result ProcessorBackend::applyRig(const juce::var& rig) { return processor_.applyRig(rig); }
 std::unique_ptr<resoniq::RigRenderer> ProcessorBackend::makeRigRenderer() { return std::make_unique<LiveRig>(); }
+juce::var ProcessorBackend::getPerformanceMetrics() { return processor_.getPerformanceMetrics(); }
 
 }  // namespace t3k::ui

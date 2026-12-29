@@ -209,6 +209,26 @@ juce::Result MockBackend::applyRig(const juce::var& rig) {
   return juce::Result::ok();
 }
 
+// The engine's shape (Processor::getPerformanceMetrics), or a scenario's own.
+juce::var MockBackend::getPerformanceMetrics() {
+  if (const auto own = chain_["mockMetrics"]; own.isObject()) return own;
+  const auto object = [](std::initializer_list<juce::NamedValueSet::NamedValue> values) {
+    auto* o = new juce::DynamicObject();
+    for (const auto& v : values) o->setProperty(v.name, v.value);
+    return juce::var(o);
+  };
+  juce::Array<juce::var> blocks;
+  if (const auto* chain = chain_["chain"].getArray())
+    for (const auto& block : *chain)
+      if (block["kind"] != "insert")
+        blocks.add(object({{"blockId", block["blockId"]}, {"lane", block.getProperty("side", "left")}, {"smoothedUs", 180.0}, {"peakUs", 260.0},
+                           {"smoothedPercent", 6.8}, {"peakPercent", 9.8}, {"inputClips", 0}, {"outputClips", 0}, {"faults", 0}}));
+  return object({{"sampleRate", 48000.0}, {"bufferSize", 128}, {"budgetUs", 2666.7},
+                 {"callback", object({{"smoothedUs", 290.0}, {"peakUs", 420.0}, {"smoothedPercent", 10.9}, {"peakPercent", 15.8}, {"callbacks", 1000}, {"overBudget", 0}})},
+                 {"latency", object({{"samples", 0}, {"ms", 0.0}, {"resamplerSamples", 0}, {"pitchShiftSamples", 0}})},
+                 {"output", object({{"runaway", false}, {"runawayEvents", 0}, {"nonFiniteEvents", 0}})}, {"blocks", blocks}});
+}
+
 std::unique_ptr<resoniq::RigRenderer> MockBackend::makeRigRenderer() {
   struct Drive : resoniq::RigRenderer {
     bool prepare(const juce::var& rig, double, int, juce::String&) override {

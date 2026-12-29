@@ -155,6 +155,7 @@ public:
   juce::var captureRig(juce::String& error) override;
   juce::Result applyRig(const juce::var& rig) override;
   std::unique_ptr<resoniq::RigRenderer> makeRigRenderer() override;
+  juce::var getPerformanceMetrics() override;
 
   // The workstation is the real one. This plays it `seconds` of a guitar at
   // once, as an audio device would over that time.

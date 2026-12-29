@@ -179,6 +179,10 @@ public:
   // thread; run and thrown away on any other.
   virtual std::unique_ptr<resoniq::RigRenderer> makeRigRenderer() = 0;
 
+  // What each block costs and clips, and whether the output was cut for running
+  // away (Processor::getPerformanceMetrics has the shape).
+  virtual juce::var getPerformanceMetrics() = 0;
+
   // Misc
   virtual juce::String pluginVersion() = 0;
   virtual juce::String uniqueDeviceId() = 0;
