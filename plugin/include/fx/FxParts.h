@@ -83,6 +83,28 @@ private:
   bool primed = false;
 };
 
+// A reading position on its way to a new delay, at half a sample per sample at
+// most: what is heard bends in pitch, where a jump would tear it apart.
+class Slide {
+public:
+  // `scale` is how many samples one unit of the target stands for.
+  float towards(float target, float scale = 1.0f) noexcept {
+    const float fastest = 0.5f * FxEngine::kControlBlock / scale;
+    if (primed)
+      current += juce::jlimit(-fastest, fastest,
+                              (target - current) * FxEngine::kControlBlock / (0.12f * kRate));
+    else
+      current = target;
+    primed = true;
+    return current;
+  }
+  void reset() noexcept { primed = false; }
+
+private:
+  float current = 0.0f;
+  bool primed = false;
+};
+
 struct LowPass {
   float z = 0.0f;
   float process(float x, float coefficient) noexcept { return z += coefficient * (x - z); }
@@ -97,7 +119,9 @@ struct Split {
     float a1, a2, a3;
   };
   static Coefficients at(float hz, float rate = kRate) noexcept {
-    const float g = std::tan(kPi * hz / rate);
+    return warped(std::tan(kPi * hz / rate));
+  }
+  static Coefficients warped(float g) noexcept {
     const float a1 = 1.0f / (1.0f + g * (g + kDamping));
     return {a1, g * a1, g * g * a1};
   }
@@ -273,7 +297,7 @@ protected:
 
   void update(const FxValues& v, int, bool) noexcept override {
     gain = Oversampled::stretched(drive.towards(driveGain(v[0])));
-    cutoff = onePole(tone.block(toneHz(v[1])));
+    cutoff = tone.towards(onePole(toneHz(v[1])));
     out = level.towards(dbToGain(v[levelIndex]));
   }
 
@@ -286,18 +310,20 @@ protected:
     });
     gain = nextGain;
     const float dcCut = onePole(12.0f);
-    Ramp next = out;
+    Ramp ramp, dull;
     for (int c = 0; c < numCh; ++c) {
       const auto k = static_cast<size_t>(c);
-      Ramp ramp = out;
+      ramp = out;
+      dull = cutoff;
       for (int i = 0; i < n; ++i) {
         float x = ch[c][i];
         x -= dc[k].process(x, dcCut);
-        ch[c][i] = toneB[k].process(toneA[k].process(x, cutoff), cutoff) * ramp.next();
+        const float f = dull.next();
+        ch[c][i] = toneB[k].process(toneA[k].process(x, f), f) * ramp.next();
       }
-      next = ramp;
     }
-    out = next;
+    out = ramp;
+    cutoff = dull;
   }
 
   virtual float driveGain(float knob) const noexcept = 0;
@@ -309,8 +335,7 @@ private:
   Oversampled oversampled;
   std::array<LowPass, 2> toneA, toneB, dc;
   Glide drive, tone, level;
-  Ramp gain, nextGain, out;
-  float cutoff = 0.0f;
+  Ramp gain, nextGain, out, cutoff;
 };
 
 // Eight-line feedback delay network with a Householder matrix, fed through
@@ -332,32 +357,39 @@ public:
     for (auto& line : diffusers)
       line.reset();
     damp = {};
-    length = {};
+    length = strength = {};
+    damper.reset();
+    feed.reset();
+    spread.reset();
     lfo.reset();
   }
 
   // Once per control block. `decay` in seconds, `size` 0..1. No damping leaves
   // it to the caller's inLoop.
   void update(float decay, float size, float dampingHz = 0.0f) noexcept {
-    const float scale = kMinSize + (kMaxSize - kMinSize) * size;
-    damping = dampingHz > 0.0f ? onePole(dampingHz) : 1.0f;
+    const float scale =
+        spread.towards(kMinSize + (kMaxSize - kMinSize) * size, kLengths[kLines - 1]);
+    damping = damper.towards(dampingHz > 0.0f ? onePole(dampingHz) : 1.0f);
     lfo.advance(0.6f);
     float energy = 0.0f;
     for (size_t l = 0; l < kLines; ++l) {
       const float samples = kLengths[l] * scale;
-      gain[l] = std::pow(10.0f, -3.0f * samples / (kRate * decay));
-      energy += gain[l] * gain[l];
+      const float kept = std::pow(10.0f, -3.0f * samples / (kRate * decay));
+      energy += kept * kept;
+      gain[l] = strength[l].towards(kept);
       const float drift = 5.0f * lfo.sine(static_cast<float>(l) / static_cast<float>(kLines));
       tap[l] = length[l].towards(samples + drift);
     }
     // Longer decays pile up more energy: scale the input so turning Decay
     // changes the length of the tail, not its loudness.
-    input = std::sqrt(1.0f - energy / static_cast<float>(kLines));
+    input = feed.towards(std::sqrt(1.0f - energy / static_cast<float>(kLines)));
   }
 
   // The most a caller may turn up what goes round again: any more and some
   // frequency would come back louder than it left.
-  float headroom() const noexcept { return 1.0f / gain[0]; }
+  float headroom() const noexcept {
+    return 1.0f / (gain[0].value + std::max(0.0f, gain[0].step * FxEngine::kControlBlock));
+  }
 
   // inLoop(out) may rework what the lines hand back before it recirculates; it
   // must not add energy, or the decay time stops meaning anything.
@@ -369,8 +401,9 @@ public:
         in[side] = diffuse(side * kDiffusers + k, in[side]);
 
     std::array<float, kLines> out;
+    const float dull = damping.next(), level = input.next();
     for (size_t l = 0; l < kLines; ++l)
-      out[l] = damp[l].process(lines[l].read(tap[l].next()), damping) * gain[l];
+      out[l] = damp[l].process(lines[l].read(tap[l].next()), dull) * gain[l].next();
     inLoop(out);
     float sum = 0.0f;
     for (const float x : out)
@@ -379,7 +412,7 @@ public:
     wet[0] = wet[1] = 0.0f;
     for (size_t l = 0; l < kLines; ++l) {
       const size_t side = l & 1;
-      lines[l].push(input * in[side] + out[l] - spread);
+      lines[l].push(level * in[side] + out[l] - spread);
       wet[side] += (l & 2) != 0 ? -out[l] : out[l];
     }
   }
@@ -410,10 +443,11 @@ private:
 
   std::vector<DelayLine> lines, diffusers;
   std::array<LowPass, kLines> damp;
-  std::array<Glide, kLines> length;
-  std::array<Ramp, kLines> tap;
-  std::array<float, kLines> gain{};
-  float damping = 0.0f, input = 0.0f;
+  std::array<Glide, kLines> length, strength;
+  std::array<Ramp, kLines> tap, gain;
+  Glide damper, feed;
+  Slide spread;
+  Ramp damping, input;
   Lfo lfo;
 };
 

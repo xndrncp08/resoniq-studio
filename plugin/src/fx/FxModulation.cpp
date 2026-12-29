@@ -154,15 +154,15 @@ class Rotary final : public FxEngine {
   struct Path {
     DelayLine line{512};
     LowPass shade;
-    Line delay, level;
-    Ramp tap, gain;
-    float dull = 1.0f;
+    Line delay, level, shadow;
+    Ramp tap, gain, dull;
 
     void reset() noexcept {
       line.reset();
       shade = {};
       delay.reset();
       level.reset();
+      shadow.reset();
     }
     void aim(const Rotor& r, float beam, float mic, float distance, float amount) noexcept {
       const float facing = std::cos(kTwoPi * (r.phase + mic));
@@ -172,7 +172,8 @@ class Rotary final : public FxEngine {
       tap = Oversampled::stretched(
           delay.to(2.0f + (path - (distance - r.radius)) * kRateUp / kSound));
       gain = Oversampled::stretched(level.to(amount * (1.0f - beam * away) * distance / path));
-      dull = onePole(11000.0f - 15000.0f * beam * away, kRateUp);
+      dull = Oversampled::stretched(
+          shadow.to(onePole(11000.0f - 15000.0f * beam * away, kRateUp)));
     }
     float hear(float x) noexcept {
       line.push(x);
@@ -190,6 +191,7 @@ class Rotary final : public FxEngine {
     horn.hz = drum.hz = -1.0f;
     horn.phase = drum.phase = 0.0f;
     drive.reset();
+    loudness.reset();
     balance.reset();
     distance.reset();
   }
@@ -200,7 +202,7 @@ class Rotary final : public FxEngine {
     drum.turn(fast);
     const float db = 3.0f * v[1];
     gain = Oversampled::stretched(drive.towards(dbToGain(db) / kCeiling));
-    makeup = kCeiling * dbToGain(-0.55f * db);
+    makeup = Oversampled::stretched(loudness.towards(kCeiling * dbToGain(-0.55f * db)));
     const float far = 0.01f * distance.block(v[3]);
     const float metres = 0.35f + 1.25f * far;
     // Further back the room fills in the side that faces away.
@@ -215,17 +217,20 @@ class Rotary final : public FxEngine {
 
   void render(float* const* ch, int numCh, int n) noexcept override {
     static const Split::Coefficients split = Split::at(800.0f, kRateUp);
-    Ramp next;
+    Ramp next, nextMakeup;
     oversampled.process(ch, numCh, n, [&](size_t c, float* x, int count) {
       next = gain;
+      nextMakeup = makeup;
       auto& [top, bottom] = paths[c];
       for (int i = 0; i < count; ++i) {
-        const float y = makeup * antialiased(x[i] * next.next(), shapers[c], softCurve, softIntegral);
+        const float y = nextMakeup.next() *
+                        antialiased(x[i] * next.next(), shapers[c], softCurve, softIntegral);
         const auto [low, high] = crossovers[c].process(y, split);
-        x[i] = top.shade.process(top.hear(high), top.dull) + bottom.hear(low);
+        x[i] = top.shade.process(top.hear(high), top.dull.next()) + bottom.hear(low);
       }
     });
     gain = next;
+    makeup = nextMakeup;
   }
 
   static constexpr float kLevel = 1.0f;  // what beaming and distance take away on average
@@ -236,9 +241,8 @@ class Rotary final : public FxEngine {
   std::array<double, 2> shapers{};
   std::array<Crossover, 2> crossovers;
   std::array<std::array<Path, 2>, 2> paths;
-  Glide drive, balance, distance;
-  Ramp gain;
-  float makeup = 0.0f;
+  Glide drive, loudness, balance, distance;
+  Ramp gain, makeup;
 };
 
 }  // namespace

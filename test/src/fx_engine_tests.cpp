@@ -391,9 +391,72 @@ TEST_P(EveryFx, TailIsOverWhenItSays) {
   EXPECT_LT(db(rms(audio.left, after + 4800, after + 9600) / rms(audio.left, 0, 24000)), -50.0);
 }
 
+// How much a moving knob steps instead of gliding. Values are worked out once
+// per control block, so steps all fall on the same place of that grid: fold
+// the curvature of the output onto it, and they stand out from whatever the
+// pedal itself does to the note. 1 is perfectly smooth.
+double stepping(FxKind kind, int param, bool jumping) {
+  const auto& range = fxSpec(kind).params[static_cast<size_t>(param)];
+  auto fx = FxEngine::create(kind);
+  Stereo audio = sine(110.3, 0.3f, 48000 * 3);
+  for (size_t i = 0; i < 4800; ++i)  // an echo would keep repeating a hard start
+    audio.right[i] = audio.left[i] *=
+        0.5f - 0.5f * std::cos(juce::MathConstants<float>::pi * static_cast<float>(i) / 4800.0f);
+  FxValues v = fxSpec(kind).defaults();
+  for (int start = 0; start < audio.size(); start += 64) {
+    const float phase = static_cast<float>(start % 24000) / 24000.0f;  // there and back, twice a second
+    const float place = jumping ? (phase < 0.5f ? 0.0f : 1.0f) : std::abs(2.0f * phase - 1.0f);
+    v[static_cast<size_t>(param)] = range.min + place * (range.max - range.min);
+    float* channels[2]{audio.left.data() + start, audio.right.data() + start};
+    fx->process(channels, 2, 64, v);
+  }
+  std::array<double, FxEngine::kControlBlock> grid{};
+  for (size_t i = 24000; i < audio.left.size(); ++i)
+    grid[i % grid.size()] +=
+        juce::square(static_cast<double>(audio.left[i]) - 2.0 * audio.left[i - 1] + audio.left[i - 2]);
+  std::sort(grid.begin(), grid.end());
+  return grid.back() / grid[grid.size() / 2];
+}
+
+// Macros and morphing move any knob at any time.
+TEST_P(EveryFx, KnobsGlideWithoutZipperNoise) {
+  const FxSpec& spec = fxSpec(kind());
+  for (int p = 0; p < spec.numParams; ++p)
+    EXPECT_LT(stepping(kind(), p, false), 1.5) << spec.id << "." << spec.params[static_cast<size_t>(p)].id;
+}
+
 INSTANTIATE_TEST_SUITE_P(FxEngine, EveryFx, ::testing::Range(0, kNumFxKinds), [](const auto& info) {
   return std::string(fxSpec(static_cast<FxKind>(info.param)).id);
 });
+
+// The harder case, from one end to the other at once, for everything that sits
+// in a feedback loop or a filter.
+TEST(FxKnobTest, JumpsAreSmoothedToo) {
+  for (const auto& [kind, id] : std::initializer_list<std::pair<FxKind, const char*>>{
+           {FxKind::Compressor, "threshold"},
+           {FxKind::Boost, "tight"},
+           {FxKind::Boost, "bright"},
+           {FxKind::Overdrive, "tone"},
+           {FxKind::Distortion, "tone"},
+           {FxKind::Wah, "resonance"},
+           {FxKind::Phaser, "feedback"},
+           {FxKind::Flanger, "feedback"},
+           {FxKind::Delay, "time"},
+           {FxKind::Delay, "feedback"},
+           {FxKind::Reverb, "decay"},
+           {FxKind::Reverb, "size"},
+           {FxKind::Reverb, "damping"},
+           {FxKind::Reverb, "lowcut"},
+           {FxKind::BassDrive, "drive"},
+           {FxKind::Rotary, "drive"},
+           {FxKind::TapeEcho, "wear"},
+           {FxKind::TapeEcho, "tone"},
+           {FxKind::Spring, "decay"},
+           {FxKind::Spring, "tone"},
+           {FxKind::Shimmer, "decay"},
+           {FxKind::Shimmer, "damping"}})
+    EXPECT_LT(stepping(kind, fxSpec(kind).indexOf(id), true), 1.5) << fxSpec(kind).id << "." << id;
+}
 
 TEST(FxCompressorTest, FollowsItsRatio) {
   auto fx = FxEngine::create(FxKind::Compressor);

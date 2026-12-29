@@ -26,7 +26,8 @@ private:
   void clear() noexcept override {
     Clipper::clear();
     states = {};
-    bias.reset();
+    for (Glide* g : {&bias, &charging, &loudness})
+      g->reset();
   }
 
   void update(const FxValues& v, int numCh, bool independent) noexcept override {
@@ -34,9 +35,9 @@ private:
     // 0.15 keeps some even harmonics at the bottom of the knob; from about 80%
     // the resting point sits past the rail and the gate closes.
     offset = Oversampled::stretched(bias.towards(0.15f + 0.0118f * v[2]));
-    starve = 0.004f * v[2];
+    starve = Oversampled::stretched(charging.towards(0.004f * v[2]));
     // Turning Fuzz up should thicken the note, not just raise it.
-    volume = 0.085f * dbToGain(3.0f - 0.5f * v[0]);
+    volume = Oversampled::stretched(loudness.towards(0.085f * dbToGain(3.0f - 0.5f * v[0])));
   }
 
   float driveGain(float knob) const noexcept override { return dbToGain(14.0f + 3.6f * knob); }
@@ -56,7 +57,7 @@ private:
     const float attack = onePole(120.0f, kShapeRate), release = onePole(2.0f, kShapeRate);
     const float recharge = onePole(5.0f, kShapeRate);
     State& s = states[c];
-    Ramp rest = offset;
+    Ramp rest = offset, drag = starve, out = volume;
     if (!s.primed) {  // start settled, or the bias itself would thump
       s.last = rest.value;
       s.primed = true;
@@ -69,25 +70,27 @@ private:
       // up faster than the gain alone would.
       const float loading = s.envelope / (s.envelope + 0.025f);
       // Loud notes charge the coupling capacitor and drag the bias with them.
-      const float b = rest.next() + starve * s.charge;
+      const float b = rest.next() + drag.next() * s.charge;
       const float y = antialiased(in * gain.next() * loading + b, s.last, curve, integral) -
                       static_cast<float>(curve(b));
       s.charge += recharge * (std::min(1.0f, std::abs(y)) - s.charge);
-      x[i] = volume * y;
+      x[i] = out.next() * y;
     }
     if (c == 0)
-      nextOffset = rest;
+      after = {rest, drag, out};
   }
 
   void render(float* const* ch, int numCh, int n) noexcept override {
     Clipper::render(ch, numCh, n);
-    offset = nextOffset;
+    offset = after[0];
+    starve = after[1];
+    volume = after[2];
   }
 
   std::array<State, 2> states;
-  Glide bias;
-  Ramp offset, nextOffset;
-  float starve = 0.0f, volume = 0.0f;
+  Glide bias, charging, loudness;
+  Ramp offset, starve, volume;
+  std::array<Ramp, 3> after;  // where channel 0 left them, for the next stretch
 };
 
 // Everything below the crossover stays clean; only what is above it is driven.
@@ -106,19 +109,20 @@ class BassDrive final : public FxEngine {
   void clear() noexcept override {
     oversampled.reset();
     states = {};
-    for (Glide* g : {&drive, &tone, &crossover, &blend, &level})
+    for (Glide* g : {&drive, &tone, &crossover, &blend, &loudness, &level})
       g->reset();
   }
 
   void update(const FxValues& v, int, bool) noexcept override {
     const float db = 4.0f * v[0];
     gain = Oversampled::stretched(drive.towards(dbToGain(db) / kCeiling));
-    cutoff = onePole(tone.block(900.0f * std::pow(10.0f, 0.1f * v[1])), kRateUp);
-    split = Split::at(crossover.block(v[2]), kRateUp);
+    cutoff = Oversampled::stretched(
+        tone.towards(onePole(900.0f * std::pow(10.0f, 0.1f * v[1]), kRateUp)));
+    split = Oversampled::stretched(crossover.towards(std::tan(kPi * v[2] / kRateUp)));
     // The first notch of Drive brings the driven path in; at the bottom only
     // the clean halves are left, and they add up flat.
     wet = Oversampled::stretched(blend.towards(0.01f * v[3] * std::min(1.0f, v[0])));
-    makeup = kCeiling * dbToGain(-0.22f * db);
+    makeup = Oversampled::stretched(loudness.towards(kCeiling * dbToGain(-0.22f * db)));
     out = level.towards(dbToGain(v[4]));
   }
 
@@ -127,21 +131,33 @@ class BassDrive final : public FxEngine {
     const float dcCut = onePole(20.0f, kRateUp);
     const auto curve = [](double v) { return softCurve(v + kBias); };
     const auto integral = [](double v) { return softIntegral(v + kBias); };
-    Ramp nextGain, nextWet;
+    Ramp nextGain, nextWet, nextCutoff, nextSplit, nextMakeup;
     oversampled.process(ch, numCh, n, [&](size_t c, float* x, int count) {
       State& s = states[c];
       nextGain = gain;
       nextWet = wet;
+      nextCutoff = cutoff;
+      nextSplit = split;
+      nextMakeup = makeup;
+      Split::Coefficients k{};
       for (int i = 0; i < count; ++i) {
-        const auto [low, high] = s.crossover.process(x[i], split);
+        // Once per base-rate sample is smooth enough for a crossover.
+        const float g = nextSplit.next();
+        if (i % Oversampled::kFactor == 0)
+          k = Split::warped(g);
+        const auto [low, high] = s.crossover.process(x[i], k);
         float y = antialiased(high * nextGain.next(), s.last, curve, integral) - rest;
         y -= s.dc.process(y, dcCut);
-        y = makeup * s.toneB.process(s.toneA.process(y, cutoff), cutoff);
+        const float f = nextCutoff.next();
+        y = nextMakeup.next() * s.toneB.process(s.toneA.process(y, f), f);
         x[i] = low + high + nextWet.next() * (y - high);
       }
     });
     gain = nextGain;
     wet = nextWet;
+    cutoff = nextCutoff;
+    split = nextSplit;
+    makeup = nextMakeup;
     Ramp ramp;
     for (int c = 0; c < numCh; ++c) {
       ramp = out;
@@ -153,10 +169,8 @@ class BassDrive final : public FxEngine {
 
   Oversampled oversampled;
   std::array<State, 2> states;
-  Glide drive, tone, crossover, blend, level;
-  Ramp gain, wet, out;
-  Split::Coefficients split{};
-  float cutoff = 0.0f, makeup = 0.0f;
+  Glide drive, tone, crossover, blend, loudness, level;
+  Ramp gain, wet, cutoff, split, makeup, out;
 };
 
 // The envelope never sits below the sample it is about to divide by, so the

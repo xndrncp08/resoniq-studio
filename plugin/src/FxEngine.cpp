@@ -112,13 +112,15 @@ class Compressor final : public FxEngine {
 
   void clear() noexcept override {
     reduction = {};
+    knee.reset();
+    ratio.reset();
     makeup.reset();
     gainReduction.store(0.0f, std::memory_order_relaxed);
   }
 
   void update(const FxValues& v, int numCh, bool independent) noexcept override {
-    threshold = v[0];
-    slope = 1.0f - 1.0f / v[1];
+    threshold = knee.towards(v[0]);
+    slope = ratio.towards(1.0f - 1.0f / v[1]);
     attack = smoothingForMs(v[2]);
     release = smoothingForMs(v[3]);
     gain = makeup.towards(dbToGain(v[4]));
@@ -127,37 +129,37 @@ class Compressor final : public FxEngine {
 
   void render(float* const* ch, int numCh, int n) noexcept override {
     for (int i = 0; i < n; ++i) {
-      const float g = gain.next();
+      const float g = gain.next(), t = threshold.next(), s = slope.next();
       if (linked) {
-        const float r = follow(0, std::max(std::abs(ch[0][i]), std::abs(ch[1][i])));
+        const float r = follow(0, std::max(std::abs(ch[0][i]), std::abs(ch[1][i])), t, s);
         ch[0][i] *= r * g;
         ch[1][i] *= r * g;
       } else {
         for (int c = 0; c < numCh; ++c)
-          ch[c][i] *= follow(c, std::abs(ch[c][i])) * g;
+          ch[c][i] *= follow(c, std::abs(ch[c][i]), t, s) * g;
       }
     }
     gainReduction.store(linked || numCh < 2 ? reduction[0] : std::max(reduction[0], reduction[1]),
                         std::memory_order_relaxed);
   }
 
-  float follow(int c, float level) noexcept {
-    const float over = 20.0f * std::log10(level + 1.0e-6f) - threshold;
+  float follow(int c, float level, float from, float steepness) noexcept {
+    const float over = 20.0f * std::log10(level + 1.0e-6f) - from;
     float wanted = 0.0f;
     if (over >= 0.5f * kKneeDb)
-      wanted = slope * over;
+      wanted = steepness * over;
     else if (over > -0.5f * kKneeDb)
-      wanted = slope * juce::square(over + 0.5f * kKneeDb) / (2.0f * kKneeDb);
+      wanted = steepness * juce::square(over + 0.5f * kKneeDb) / (2.0f * kKneeDb);
     float& r = reduction[static_cast<size_t>(c)];
     r += (wanted > r ? attack : release) * (wanted - r);
     return dbToGain(-r);
   }
 
   std::array<float, 2> reduction{};  // dB
-  float threshold = 0.0f, slope = 0.0f, attack = 0.0f, release = 0.0f;
+  float attack = 0.0f, release = 0.0f;
   bool linked = false;
-  Glide makeup;
-  Ramp gain;
+  Glide knee, ratio, makeup;
+  Ramp threshold, slope, gain;
 };
 
 class Boost final : public FxEngine {
@@ -166,37 +168,43 @@ class Boost final : public FxEngine {
     high = {};
     gain.reset();
     tight.reset();
+    engaged.reset();
     bright.reset();
   }
 
   void update(const FxValues& v, int, bool) noexcept override {
     out = gain.towards(dbToGain(v[0]));
+    cut = tight.towards(onePole(v[1]));
     // At the bottom of its travel the low cut is out of the circuit.
-    cut = onePole(tight.block(v[1]));
-    cutAmount = juce::jlimit(0.0f, 1.0f, (v[1] - 20.0f) / 10.0f);
-    shelf = dbToGain(bright.block(v[2]));
+    cutAmount = engaged.towards(juce::jlimit(0.0f, 1.0f, (v[1] - 20.0f) / 10.0f));
+    shelf = bright.towards(dbToGain(v[2]));
   }
 
   void render(float* const* ch, int numCh, int n) noexcept override {
     const float split = onePole(2500.0f);
-    Ramp ramp;
+    Ramp ramp, cutNow, amountNow, shelfNow;
     for (int c = 0; c < numCh; ++c) {
       ramp = out;
+      cutNow = cut;
+      amountNow = cutAmount;
+      shelfNow = shelf;
       auto& lowFilter = low[static_cast<size_t>(c)];
       auto& highFilter = high[static_cast<size_t>(c)];
       for (int i = 0; i < n; ++i) {
-        const float x = ch[c][i] - cutAmount * lowFilter.process(ch[c][i], cut);
+        const float x = ch[c][i] - amountNow.next() * lowFilter.process(ch[c][i], cutNow.next());
         const float body = highFilter.process(x, split);
-        ch[c][i] = (body + (x - body) * shelf) * ramp.next();
+        ch[c][i] = (body + (x - body) * shelfNow.next()) * ramp.next();
       }
     }
     out = ramp;
+    cut = cutNow;
+    cutAmount = amountNow;
+    shelf = shelfNow;
   }
 
   std::array<LowPass, 2> low, high;
-  Glide gain, tight, bright;
-  Ramp out;
-  float cut = 0.0f, cutAmount = 0.0f, shelf = 1.0f;
+  Glide gain, tight, engaged, bright;
+  Ramp out, cut, cutAmount, shelf;
 };
 
 // ---------------------------------------------------------------- Clipping
@@ -270,7 +278,7 @@ class Wah final : public FxEngine {
   }
 
   void update(const FxValues& v, int numCh, bool independent) noexcept override {
-    k = 1.0f / resonance.block(v[1]);
+    damping = resonance.towards(1.0f / v[1]);
     std::array<float, 2> level = envelope;
     if (numCh > 1 && !independent)
       level[0] = level[1] = std::max(level[0], level[1]);
@@ -283,14 +291,16 @@ class Wah final : public FxEngine {
 
   void render(float* const* ch, int numCh, int n) noexcept override {
     const float attack = smoothingForMs(6.0f), release = smoothingForMs(140.0f);
+    Ramp next;
     for (int c = 0; c < numCh; ++c) {
+      next = damping;
       const auto s = static_cast<size_t>(c);
       State& z = state[s];
       float& e = envelope[s];
       for (int i = 0; i < n; ++i) {
         const float x = std::abs(ch[c][i]);
         e += (x > e ? attack : release) * (x - e);
-        const float g = cutoff[s].next();
+        const float g = cutoff[s].next(), k = next.next();
         const float a1 = 1.0f / (1.0f + g * (g + k));
         const float a2 = g * a1;
         const float v3 = ch[c][i] - z.ic2;
@@ -301,6 +311,7 @@ class Wah final : public FxEngine {
         ch[c][i] = 2.0f * k * band;  // +6 dB at the peak, whatever the resonance
       }
     }
+    damping = next;
   }
 
   std::array<State, 2> state;
@@ -308,7 +319,7 @@ class Wah final : public FxEngine {
   std::array<Glide, 2> position;
   std::array<Ramp, 2> cutoff;
   Glide resonance;
-  float k = 1.0f;
+  Ramp damping;
 };
 
 // -------------------------------------------------------------- Modulation
@@ -326,7 +337,7 @@ class Phaser final : public FxEngine {
   }
 
   void update(const FxValues& v, int, bool) noexcept override {
-    fb = feedback.block(0.01f * v[2]);
+    fb = feedback.towards(0.01f * v[2]);
     lfo.advance(v[0]);
     for (size_t s = 0; s < 2; ++s) {
       const float octaves = 0.018f * v[1] * lfo.sine(0.25f * static_cast<float>(s));
@@ -337,11 +348,13 @@ class Phaser final : public FxEngine {
   }
 
   void render(float* const* ch, int numCh, int n) noexcept override {
+    Ramp next;
     for (int c = 0; c < numCh; ++c) {
       const auto s = static_cast<size_t>(c);
+      next = fb;
       for (int i = 0; i < n; ++i) {
         const float ai = a[s].next();
-        float x = ch[c][i] + softLimit(fb * last[s]);
+        float x = ch[c][i] + softLimit(next.next() * last[s]);
         for (float& z : stages[s]) {
           const float y = ai * x + z;
           z = x - ai * y;
@@ -351,6 +364,7 @@ class Phaser final : public FxEngine {
         ch[c][i] = x;
       }
     }
+    fb = next;
   }
 
   std::array<std::array<float, kStages>, 2> stages{};
@@ -359,7 +373,7 @@ class Phaser final : public FxEngine {
   std::array<Ramp, 2> a;
   Lfo lfo;
   Glide feedback;
-  float fb = 0.0f;
+  Ramp fb;
 };
 
 class Chorus final : public FxEngine {
@@ -411,7 +425,7 @@ class Flanger final : public FxEngine {
   }
 
   void update(const FxValues& v, int, bool) noexcept override {
-    fb = feedback.block(0.01f * v[3]);
+    fb = feedback.towards(0.01f * v[3]);
     lfo.advance(v[0]);
     for (size_t s = 0; s < 2; ++s) {
       const float sweep = 1.0f + 0.0095f * v[1] * lfo.sine(0.25f * static_cast<float>(s));
@@ -420,16 +434,19 @@ class Flanger final : public FxEngine {
   }
 
   void render(float* const* ch, int numCh, int n) noexcept override {
+    Ramp next;
     for (int c = 0; c < numCh; ++c) {
       const auto s = static_cast<size_t>(c);
+      next = fb;
       for (int i = 0; i < n; ++i) {
         // Read before the push, so the loop's delay is one sample longer
         // than the tap: the shortest one it can close.
         const float wet = lines[s].read(tap[s].next());
-        lines[s].push(ch[c][i] + softLimit(fb * wet));
+        lines[s].push(ch[c][i] + softLimit(next.next() * wet));
         ch[c][i] = wet;
       }
     }
+    fb = next;
   }
 
   std::array<DelayLine, 2> lines{DelayLine(1024), DelayLine(1024)};
@@ -437,7 +454,7 @@ class Flanger final : public FxEngine {
   std::array<Ramp, 2> tap;
   Lfo lfo;
   Glide feedback;
-  float fb = 0.0f;
+  Ramp fb;
 };
 
 // ------------------------------------------------------------------- Space
@@ -464,8 +481,8 @@ private:
   }
 
   void update(const FxValues& v, int numCh, bool independent) noexcept override {
-    fb = feedback.block(0.01f * v[1]);
-    damp = onePole(tone.block(v[2]));
+    fb = feedback.towards(0.01f * v[1]);
+    damp = tone.towards(onePole(v[2]));
     // 0 = straight repeats, 1 = repeats alternating sides.
     bounce = cross.towards(numCh > 1 && !independent && v[3] >= 0.5f ? 1.0f : 0.0f);
 
@@ -483,16 +500,18 @@ private:
   void render(float* const* ch, int numCh, int n) noexcept override {
     const float rumble = onePole(70.0f);
     for (int i = 0; i < n; ++i) {
-      const float mix = fade > 0 ? static_cast<float>(fade) / kFadeSamples : 1.0f;
+      const float gain = fb.next(), dull = damp.next();
+      const float left = fade > 0 ? static_cast<float>(fade) / kFadeSamples : 1.0f;
+      const float mix = left * left * (3.0f - 2.0f * left);  // no corners at either end
       float wet[2]{}, back[2]{};
       for (int c = 0; c < numCh; ++c) {
         const auto s = static_cast<size_t>(c);
         wet[c] = lines[s].at(tap);
         if (fade > 0)
           wet[c] = mix * wet[c] + (1.0f - mix) * lines[s].at(next);
-        float x = low[s].process(wet[c], damp);
+        float x = low[s].process(wet[c], dull);
         x -= high[s].process(x, rumble);
-        back[c] = softLimit(fb * x);
+        back[c] = softLimit(gain * x);
       }
       if (numCh > 1) {
         const float b = bounce.next();
@@ -514,8 +533,7 @@ private:
   std::array<LowPass, 2> low, high;
   int tap = 0, next = 0, fade = 0;
   Glide feedback, tone, cross;
-  float fb = 0.0f, damp = 0.0f;
-  Ramp bounce;
+  Ramp fb, damp, bounce;
 };
 
 class Reverb final : public FxEngine {
@@ -531,7 +549,9 @@ private:
     for (auto& line : pre)
       line.reset();
     cut = {};
+    distance.reset();
     preDelay.reset();
+    bottom.reset();
     apart = false;
   }
 
@@ -543,18 +563,18 @@ private:
     apart = wanted;
     for (size_t t = 0; t < (apart ? 2 : 1); ++t)
       tanks[t].update(v[0], 0.01f * v[1], v[2]);
-    predelay = preDelay.towards(2.0f + v[3] * 0.001f * kRate);
-    lowCut = onePole(v[4]);
+    predelay = preDelay.to(distance.towards(2.0f + v[3] * 0.001f * kRate));
+    lowCut = bottom.towards(onePole(v[4]));
   }
 
   void render(float* const* ch, int numCh, int n) noexcept override {
     const auto untouched = [](auto&) {};
     for (int i = 0; i < n; ++i) {
-      const float d = predelay.next();
+      const float d = predelay.next(), low = lowCut.next();
       float in[2]{};
       for (int c = 0; c < numCh; ++c) {
         const auto s = static_cast<size_t>(c);
-        pre[s].push(ch[c][i] - cut[s].process(ch[c][i], lowCut));
+        pre[s].push(ch[c][i] - cut[s].process(ch[c][i], low));
         in[c] = pre[s].read(d);
       }
       if (numCh > 1 && !apart) {
@@ -574,9 +594,10 @@ private:
   std::array<DelayLine, 2> pre{DelayLine(static_cast<int>(0.16f * kRate)),
                                DelayLine(static_cast<int>(0.16f * kRate))};
   std::array<LowPass, 2> cut;
-  Glide preDelay;
-  Ramp predelay;
-  float lowCut = 0.0f;
+  Slide distance;
+  Line preDelay;
+  Glide bottom;
+  Ramp predelay, lowCut;
 };
 
 }  // namespace
