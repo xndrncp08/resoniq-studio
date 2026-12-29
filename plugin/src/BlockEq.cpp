@@ -236,7 +236,9 @@ juce::ValueTree BlockEq::toValueTree() const {
   return tree;
 }
 
-void BlockEq::restoreFromValueTree(const juce::ValueTree& tree) {
+void BlockEq::restoreFromValueTree(const juce::ValueTree& tree, bool sounding) {
+  const bool wasRunning = isActive();
+  const bool wasPre = pre;
   bands = defaultBands();
   enabled = true;
   pre = false;
@@ -255,9 +257,11 @@ void BlockEq::restoreFromValueTree(const juce::ValueTree& tree) {
       bands[static_cast<size_t>(i)] = clampBand(band);
     }
   }
+  const bool keepHistory = sounding && wasRunning && wasPre == pre;
   for (int i = 0; i < kNumBands; ++i) {
     updateBand(i);
-    filters[static_cast<size_t>(i)].resetState();
+    if (!keepHistory)
+      filters[static_cast<size_t>(i)].resetState();
   }
   updateActivity();
 }

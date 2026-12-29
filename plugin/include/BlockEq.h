@@ -98,7 +98,9 @@ public:
 
   /** ValueTree persistence (plugin state save/restore). */
   juce::ValueTree toValueTree() const;
-  void restoreFromValueTree(const juce::ValueTree& tree);
+  /** `sounding`: the block is mid-note, so filters that keep running keep
+      their history. */
+  void restoreFromValueTree(const juce::ValueTree& tree, bool sounding = false);
 
   static juce::String bandTypeToString(BandType type);
   static BandType bandTypeFromString(const juce::String& s);

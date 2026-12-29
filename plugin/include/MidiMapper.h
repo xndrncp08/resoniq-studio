@@ -16,7 +16,7 @@
  * in hosts (the DAW hands us the buffer). The map serializes with plugin
  * state (getStateInformation), so it travels with DAW sessions.
  *
- * Targets come in five kinds:
+ * Targets come in six kinds:
  *   - APVTS parameters ("gateThreshold").
  *   - Positional block powers ("block1Power" = the first tone block in the
  *     Left lane, "rightBlock1Power" = the first in the Right lane; stereo
@@ -28,6 +28,7 @@
  *   - Preset steps ("presetPrevious" / "presetNext"): fire-per-press
  *     triggers that walk the preset list, for footswitches programmed with
  *     CC / note buttons instead of program changes.
+ *   - Scenes ("scene1" to "scene4"): select that scene of the preset.
  *   - Tuner ("tuner"): opens / closes the tuner screen. The screen is the
  *     editor's, so this does nothing while the editor is closed.
  *
@@ -105,6 +106,8 @@ public:
   std::function<void(int blockIndex, bool rightLane)> onBlockPowerToggle;
   /** A mapped stereo-mode control fired (net of parity coalescing). */
   std::function<void()> onStereoToggle;
+  /** A mapped scene control fired; the last one wins. */
+  std::function<void(int index)> onSceneSelect;
   /** Mapped preset prev/next controls fired; delta is the net step count
       (+1 per next press, -1 per previous, coalesced like the toggles). */
   std::function<void(int delta)> onPresetStep;
@@ -114,7 +117,7 @@ public:
 
 private:
   enum class Source : int { cc = 0, note = 1 };
-  enum class Kind : int { parameter = 0, blockPower = 1, stereoMode = 2, presetStep = 3, tuner = 4 };
+  enum class Kind : int { parameter = 0, blockPower = 1, stereoMode = 2, presetStep = 3, tuner = 4, scene = 5 };
 
   /** Virtual target id for the chain's stereo on/off (chain state, not an
       APVTS parameter; the UI catalog uses the same id). */
@@ -133,6 +136,7 @@ private:
     int blockIndex = -1;                          // Kind::blockPower only
     bool rightBlock = false;                      // Kind::blockPower only: Right lane
     int presetDelta = 0;                          // Kind::presetStep only: +1 / -1
+    int sceneIndex = -1;                          // Kind::scene only
     Source source = Source::cc;
     int number = 0;       // CC number or note number
     bool toggle = false;  // derived: non-parameter kind, boolean param, or note source
@@ -156,8 +160,12 @@ private:
       for anything else. Bounded by the width of the pending-toggle bitmask. */
   static BlockPowerTarget blockPowerTargetFor(const juce::String& targetId);
 
+  /** "scene2" → 1; -1 for anything else. */
+  static int sceneTargetFor(const juce::String& targetId);
+
   bool isValidTarget(const juce::String& targetId) const {
     return blockPowerTargetFor(targetId).index >= 0 || targetId == kStereoTarget ||
+           sceneTargetFor(targetId) >= 0 ||
            targetId == kPresetPrevTarget || targetId == kPresetNextTarget ||
            targetId == kTunerTarget || parameters.getParameter(targetId) != nullptr;
   }
@@ -196,6 +204,7 @@ private:
   std::atomic<int> pendingStereoToggles{0};  // flip count; parity applies
   std::atomic<int> pendingTunerToggles{0};   // flip count; parity applies
   std::atomic<int> pendingPresetSteps{0};    // signed sum of ±1 steps
+  std::atomic<int> pendingScene{-1};         // last one wins
   std::atomic<bool> mapDirty{false};                 // gate for onChanged
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MidiMapper)

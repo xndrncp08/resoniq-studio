@@ -284,6 +284,12 @@ public:
   // deferredRevisionBump) so drag-rate calls never force full chain resyncs.
   bool setBlockParam(const std::string& blockId, const juce::String& param, double value);
 
+  // Scenes: kNumScenes settings of one rig, switched instantly (see
+  // ProcessorScenes.cpp).
+  static constexpr int kNumScenes = 4;
+  bool selectScene(int index);
+  bool renameScene(int index, const juce::String& name);
+
   // Add an effect pedal (`kind`: an FxSpec id) to the slot `targetInsertId`,
   // or the active lane's first free one. Returns the new block's id, "" for
   // an unknown kind. No file, no loading state: it plays at once.
@@ -929,6 +935,19 @@ private:
   // bytes are only included when `includeModelData` is set (project files).
   static juce::ValueTree serializeBlockSettings(const ChainBlock& block);
   void applyBlockSettings(ChainBlock& block, const juce::ValueTree& blockState);
+  // The part of applyBlockSettings that is safe on a sounding block: every
+  // control the audio thread glides to.
+  static void applyBlockControls(ChainBlock& block, const juce::ValueTree& blockState);
+
+  // Scenes (guarded by chainMutex). The active one is the live blocks; its
+  // entry here is stale until the next switch.
+  std::array<juce::ValueTree, kNumScenes> scenes;
+  std::array<juce::String, kNumScenes> sceneNames;
+  int activeScene = 0;
+  juce::ValueTree captureScene() const;
+  void applyScene(const juce::ValueTree& scene);
+  juce::ValueTree serializeScenes() const;
+  void restoreScenes(const juce::ValueTree& tree);
   // Set a block's tone identity in one place: raw JSON, parsed var, and the
   // slim UI summary (see makeToneSummary) always stay in sync.
   static void setToneOnBlock(ChainBlock& block, int toneId, const juce::String& toneJson,

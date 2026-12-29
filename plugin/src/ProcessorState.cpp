@@ -216,13 +216,33 @@ juce::ValueTree TONE3000Processor::serializeBlockSettings(const ChainBlock& bloc
   return blockState;
 }
 
-void TONE3000Processor::applyBlockSettings(ChainBlock& block, const juce::ValueTree& blockState) {
+void TONE3000Processor::applyBlockControls(ChainBlock& block, const juce::ValueTree& blockState) {
   block.enabled = static_cast<bool>(blockState.getProperty("enabled", true));
   block.normalizeEnabled = static_cast<bool>(blockState.getProperty("normalize", true));
-  block.irStereoEnabled = static_cast<bool>(blockState.getProperty("irStereo", true));
   block.inputGainNormalized = static_cast<float>(blockState.getProperty("inputGain", 0.5f));
   block.outputGainNormalized = static_cast<float>(blockState.getProperty("outputGain", 0.5f));
   block.mixNormalized = static_cast<float>(blockState.getProperty("mix", 1.0f));
+
+  if (block.fxEngine != nullptr) {
+    const FxSpec& spec = fxSpec(block.fxKind);
+    const FxValues defaults = spec.defaults();
+    const juce::ValueTree values = blockState.getChildWithName("Fx");
+    for (int i = 0; i < spec.numParams; ++i) {
+      const auto slot = static_cast<size_t>(i);
+      block.fxValues[slot] = spec.sanitize(
+          i, static_cast<float>(values.getProperty(spec.params[slot].id, defaults[slot])));
+    }
+  }
+}
+
+void TONE3000Processor::applyBlockSettings(ChainBlock& block, const juce::ValueTree& blockState) {
+  const bool freshPedal = block.type == ChainBlockType::FX && block.fxEngine == nullptr;
+  if (block.type == ChainBlockType::FX)
+    if (const auto kind = fxKindFromId(blockState.getProperty("fx").toString()))
+      setFxOnBlock(block, *kind);
+
+  applyBlockControls(block, blockState);
+  block.irStereoEnabled = static_cast<bool>(blockState.getProperty("irStereo", true));
 
   // States from before per-block sizes restore as lite (0.0). An engine the
   // restore keeps loaded (see reconcileChainFromTree) retiers in place: the
@@ -242,24 +262,11 @@ void TONE3000Processor::applyBlockSettings(ChainBlock& block, const juce::ValueT
     prepareBlockForChainRate(block);
   }
 
-  if (const auto kind = fxKindFromId(blockState.getProperty("fx").toString());
-      kind && block.type == ChainBlockType::FX) {
-    const bool fresh = block.fxEngine == nullptr;
-    setFxOnBlock(block, *kind);
-    const FxSpec& spec = fxSpec(*kind);
-    const FxValues defaults = spec.defaults();
-    const juce::ValueTree values = blockState.getChildWithName("Fx");
-    for (int i = 0; i < spec.numParams; ++i) {
-      const auto slot = static_cast<size_t>(i);
-      block.fxValues[slot] = spec.sanitize(
-          i, static_cast<float>(values.getProperty(spec.params[slot].id, defaults[slot])));
-    }
-    // Every restore lands under the chain-edit fade, so a new pedal comes in
-    // at its settings instead of gliding to them.
-    if (fresh) {
-      block.mixSmoother.setCurrentAndTargetValue(block.mixNormalized);
-      block.wetFadeGain.setCurrentAndTargetValue(block.enabled ? 1.0f : 0.0f);
-    }
+  // Every restore lands under the chain-edit fade, so a new pedal comes in
+  // at its settings instead of gliding to them.
+  if (freshPedal) {
+    block.mixSmoother.setCurrentAndTargetValue(block.mixNormalized);
+    block.wetFadeGain.setCurrentAndTargetValue(block.enabled ? 1.0f : 0.0f);
   }
 }
 

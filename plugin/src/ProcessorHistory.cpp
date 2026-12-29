@@ -39,6 +39,8 @@ juce::ValueTree TONE3000Processor::captureChainSnapshot(bool includeModelData) c
     serializeChainToTree(lane(side), tree, includeModelData);
     snapshot.appendChild(tree, nullptr);
   }
+  if (const auto stored = serializeScenes(); stored.isValid())
+    snapshot.appendChild(stored, nullptr);
 
   return snapshot;
 }
@@ -264,6 +266,7 @@ TONE3000Processor::Lane TONE3000Processor::restoreChainSnapshot(const juce::Valu
   }
   for (const ChainSide side : kChainSides)
     reconcileChainFromTree(snapshot.getChildWithName(chainSideTreeName(side)), lane(side), live);
+  restoreScenes(snapshot.getChildWithName("Scenes"));
   // Whatever is still parked was removed by this restore; the caller
   // destroys those after releasing chainMutex (engine teardown is heavy).
   for (auto& [id, b] : live)

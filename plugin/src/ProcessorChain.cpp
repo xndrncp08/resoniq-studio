@@ -1274,6 +1274,8 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
   bool stereo = false, canUndo = false, canRedo = false, branched = false, merged = false,
        mergeMono = false;
   bool canPaste = false, atDefault = false, stereoIr = false;
+  int sceneIndex = 0;
+  std::array<juce::String, kNumScenes> sceneTitles;
   std::string auditionBlockId;
   juce::String presetId, presetName, activeSide;
 
@@ -1391,6 +1393,8 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
       auditionBlockId = audition->blockId;
     canPaste = blockClipboardSettings.isValid();
     atDefault = isChainAtDefault();
+    sceneIndex = activeScene;
+    sceneTitles = sceneNames;
     presetId = activePresetId;
     presetName = activePresetName;
     if (merged)
@@ -1504,6 +1508,10 @@ juce::var TONE3000Processor::getChainState(int knownRevision) const {
     preset->setProperty("name", presetName);
     state->setProperty("preset", juce::var(preset.get()));
   }
+  juce::DynamicObject::Ptr sceneState = new juce::DynamicObject();
+  sceneState->setProperty("active", sceneIndex);
+  sceneState->setProperty("names", juce::Array<juce::var>(sceneTitles.begin(), kNumScenes));
+  state->setProperty("scenes", juce::var(sceneState.get()));
   state->setProperty("stereoEnabled", stereo);
   // The block playing an auditioned tone, while one is up (see
   // beginAudition): a tone block of the lanes below that is not part of the
