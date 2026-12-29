@@ -5,21 +5,23 @@
 
 set(T3K_UI_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
-# Embedded fonts (Roboto Mono and Arimo, both Apache-2.0) and brand artwork,
-# in their own namespace/header (UiBinaryData) so they read as UI assets.
+# Embedded fonts (Archivo and Martian Mono, both OFL), the TONE3000 marks shown
+# where the app talks to that service, and the rendered equipment (see
+# design/equipment), in their own namespace so they read as UI assets.
+file(GLOB T3K_EQUIPMENT CONFIGURE_DEPENDS "${T3K_UI_DIR}/assets/equipment/*")
 if (NOT TARGET NativeUiAssets)
     juce_add_binary_data(NativeUiAssets
         NAMESPACE UiBinaryData
         HEADER_NAME UiBinaryData.h
         SOURCES
-            "${T3K_UI_DIR}/assets/RobotoMono-Regular.ttf"
-            "${T3K_UI_DIR}/assets/RobotoMono-Bold.ttf"
-            "${T3K_UI_DIR}/assets/Arimo-Regular.ttf"
-            "${T3K_UI_DIR}/assets/Arimo-Bold.ttf"
-            "${T3K_UI_DIR}/assets/Arimo-Italic.ttf"
-            "${T3K_UI_DIR}/assets/Arimo-BoldItalic.ttf"
-            "${T3K_UI_DIR}/assets/t3k.svg"
+            "${T3K_UI_DIR}/assets/fonts/Archivo-Regular.ttf"
+            "${T3K_UI_DIR}/assets/fonts/Archivo-SemiBold.ttf"
+            "${T3K_UI_DIR}/assets/fonts/Archivo-Italic.ttf"
+            "${T3K_UI_DIR}/assets/fonts/Archivo-Expanded.ttf"
+            "${T3K_UI_DIR}/assets/fonts/MartianMono-Regular.ttf"
+            "${T3K_UI_DIR}/assets/fonts/MartianMono-SemiBold.ttf"
             "${T3K_UI_DIR}/assets/t3k-mark.svg"
+            ${T3K_EQUIPMENT}
     )
     # Plugin formats are shared libraries; the object code needs to be PIC.
     set_target_properties(NativeUiAssets PROPERTIES POSITION_INDEPENDENT_CODE ON)

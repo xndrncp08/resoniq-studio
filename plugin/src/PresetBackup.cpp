@@ -27,7 +27,7 @@ juce::Result fail(const juce::String& message) { return juce::Result::fail(messa
 // The preset filenames of a backup, in its order, once the whole ZIP checks out.
 juce::Result readBackupIndex(juce::ZipFile& zip, juce::StringArray& presets) {
   if (zip.getNumEntries() < 2 || zip.getNumEntries() > kMaxPresets + 1)
-    return fail("This is not a TONE3000 preset or preset backup.");
+    return fail("This is not a Resoniq Studio preset or preset backup.");
   std::set<juce::String> names;
   juce::int64 total = 0;
   for (int i = 0; i < zip.getNumEntries(); ++i) {
@@ -98,6 +98,7 @@ juce::Result PresetManager::exportBackup(const juce::File& archive) const {
     zip.addFile(file, 6, filename);
   }
   juce::DynamicObject::Ptr manifest = new juce::DynamicObject();
+  // Upstream's format name: its backups open here and ours open there.
   manifest->setProperty("format", "TONE3000 user preset backup");
   manifest->setProperty("version", 1);
   manifest->setProperty("presets", files); // array order is the user/MIDI order

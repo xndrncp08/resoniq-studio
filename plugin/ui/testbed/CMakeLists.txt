@@ -22,7 +22,17 @@ juce_add_gui_app(UiTestbed PRODUCT_NAME "UiTestbed" COMPANY_NAME "TONE3000")
 include("${CMAKE_CURRENT_SOURCE_DIR}/../NativeUi.cmake")
 t3k_add_native_ui(UiTestbed)
 
+# The pedals' names, controls and ranges come from the engine itself.
+file(GLOB FX_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../../src/FxEngine.cpp"
+                                       "${CMAKE_CURRENT_SOURCE_DIR}/../../src/fx/*.cpp")
+target_include_directories(UiTestbed PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../AudioDSPTools"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../AudioDSPTools/dsp/ResamplingContainer/Dependencies"
+)
+
 target_sources(UiTestbed PRIVATE
+    ${FX_SOURCES}
     Main.cpp
     Bench.h
     Bench.cpp
@@ -44,11 +54,12 @@ target_sources(UiTestbed PRIVATE
     Scenarios.cpp
     SelfTests.h
     SelfTests.cpp
+    StudioSelfTests.cpp
 )
 
 target_compile_definitions(UiTestbed PRIVATE
     JUCE_WEB_BROWSER=0
-    JUCE_USE_WEBP=0
+    JUCE_USE_WEBP=1
     JUCE_USE_CURL=0
     # Captures pump the message loop synchronously between drive steps.
     JUCE_MODAL_LOOPS_PERMITTED=1
@@ -61,6 +72,7 @@ target_link_libraries(UiTestbed PRIVATE
     juce::juce_gui_extra
     juce::juce_audio_processors
     juce::juce_audio_utils
+    juce::juce_dsp
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
 )

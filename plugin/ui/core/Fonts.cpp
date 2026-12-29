@@ -17,49 +17,32 @@ juce::Typeface::Ptr& lazily(juce::Typeface::Ptr& slot, const char* data, int siz
   return slot;
 }
 
-// Arial is the web UI's body face and is installed on macOS, Windows and
-// iOS. JUCE on Linux matches family names against the font files it scans,
-// not fontconfig's aliases, so asking for Arial there gets a null typeface
-// (height 0, NaN ascent: text laid out at NaN positions, which the software
-// renderer turns into out-of-bounds writes). Where Arial is missing the
-// embedded Arimo stands in: same metrics, so line boxes and wrapping match.
-bool haveArial() {
-  static const bool have =
-      juce::Font(juce::FontOptions("Arial", 14.0f, juce::Font::plain)).getTypefacePtr() != nullptr;
-  return have;
-}
-
-juce::Typeface::Ptr arimo(Fonts::Cache& cache, bool bold, bool italic) {
-  struct Face { const char* data; int size; };
-  static const Face kFaces[] = {
-      {UiBinaryData::ArimoRegular_ttf, UiBinaryData::ArimoRegular_ttfSize},
-      {UiBinaryData::ArimoBold_ttf, UiBinaryData::ArimoBold_ttfSize},
-      {UiBinaryData::ArimoItalic_ttf, UiBinaryData::ArimoItalic_ttfSize},
-      {UiBinaryData::ArimoBoldItalic_ttf, UiBinaryData::ArimoBoldItalic_ttfSize},
-  };
-  const int i = (bold ? 1 : 0) + (italic ? 2 : 0);
-  return lazily(cache.arimo[i], kFaces[i].data, kFaces[i].size);
-}
-
-juce::Typeface::Ptr robotoMono(Fonts::Cache& cache, bool bold) {
-  return bold ? lazily(cache.robotoMono[1], UiBinaryData::RobotoMonoBold_ttf,
-                       UiBinaryData::RobotoMonoBold_ttfSize)
-              : lazily(cache.robotoMono[0], UiBinaryData::RobotoMonoRegular_ttf,
-                       UiBinaryData::RobotoMonoRegular_ttfSize);
-}
-
 }  // namespace
 
 juce::Font Fonts::sans(float px, bool bold, bool italic) {
-  const int style = (bold ? juce::Font::bold : 0) | (italic ? juce::Font::italic : 0);
-  if (haveArial()) return juce::Font(juce::FontOptions("Arial", px, style).withPointHeight(px));
+  struct Face { const char* data; int size; };
+  static const Face kFaces[] = {
+      {UiBinaryData::ArchivoRegular_ttf, UiBinaryData::ArchivoRegular_ttfSize},
+      {UiBinaryData::ArchivoSemiBold_ttf, UiBinaryData::ArchivoSemiBold_ttfSize},
+      {UiBinaryData::ArchivoItalic_ttf, UiBinaryData::ArchivoItalic_ttfSize},
+  };
   Hold cache;
-  return juce::Font(juce::FontOptions(arimo(*cache, bold, italic)).withPointHeight(px));
+  const int i = italic ? 2 : bold ? 1 : 0;
+  return juce::Font(juce::FontOptions(lazily(cache->sans[i], kFaces[i].data, kFaces[i].size)).withPointHeight(px));
 }
 
 juce::Font Fonts::mono(float px, bool bold) {
   Hold cache;
-  return juce::Font(juce::FontOptions(robotoMono(*cache, bold)).withPointHeight(px));
+  auto& face = bold ? lazily(cache->mono[1], UiBinaryData::MartianMonoSemiBold_ttf, UiBinaryData::MartianMonoSemiBold_ttfSize)
+                    : lazily(cache->mono[0], UiBinaryData::MartianMonoRegular_ttf, UiBinaryData::MartianMonoRegular_ttfSize);
+  // Drawn a little smaller: its lower case is much taller than Archivo's.
+  return juce::Font(juce::FontOptions(face).withPointHeight(px * 0.88f));
+}
+
+juce::Font Fonts::panel(float px) {
+  Hold cache;
+  return tracked(juce::Font(juce::FontOptions(lazily(cache->panel, UiBinaryData::ArchivoExpanded_ttf,
+                                                     UiBinaryData::ArchivoExpanded_ttfSize)).withPointHeight(px)), 0.06f);
 }
 
 juce::Font Fonts::tracked(const juce::Font& font, float em) {

@@ -28,8 +28,8 @@ constexpr int kBodyPadding = 16;
 constexpr int kDimMs = 200;
 // Controls stay black/white/gray (like the knobs); the only colour in the EQ
 // is the brand-gradient spectrum behind everything.
-const juce::Colour kCurveColour{0xff8e8e93};
-const juce::Colour kAxisLabel = juce::Colour(235, 235, 245).withAlpha(0.35f);
+const juce::Colour kCurveColour{0xffffb45c};
+const juce::Colour kAxisLabel = juce::Colour(240, 230, 212).withAlpha(0.35f);
 constexpr float kAxisFontPx = 9;
 
 // Live spectrum (SpectrumBackdrop.tsx): a filled area in the brand meter
@@ -51,9 +51,9 @@ juce::Path spectrumArea(const std::vector<float>& bins) {
 }
 
 juce::ColourGradient spectrumRamp() {
-  juce::ColourGradient ramp(theme::kBrandBlue, 0, kGraphH, theme::kBrandRed, 0, 0, false);
-  ramp.addColour(0.4, theme::kBrandYellow);
-  ramp.addColour(0.7, theme::kBrandRed);
+  juce::ColourGradient ramp(theme::kInTune, 0, kGraphH, theme::kAlert, 0, 0, false);
+  ramp.addColour(0.4, theme::kAmber);
+  ramp.addColour(0.7, theme::kAlert);
   return ramp;
 }
 constexpr double kGridFreqs[] = {50, 100, 200, 500, 1000, 2000, 5000, 10000};
@@ -64,7 +64,7 @@ const char* const kGridLabels[] = {"50", "100", "200", "500", "1k", "2k", "5k", 
 void paintGrid(juce::Graphics& g) {
   for (size_t i = 0; i < std::size(kGridFreqs); ++i) {
     const float x = static_cast<float>(eq::freqToNorm(kGridFreqs[i]) * kGraphW);
-    g.setColour(juce::Colour(235, 235, 245).withAlpha(0.07f));
+    g.setColour(juce::Colour(240, 230, 212).withAlpha(0.07f));
     g.fillRect(juce::Rectangle<float>(x - 0.5f, 0, 1, kGraphH));
     // SVG <text y> is the baseline.
     g.setColour(kAxisLabel);
@@ -73,11 +73,11 @@ void paintGrid(juce::Graphics& g) {
   }
   for (double db : {-7.5, 7.5}) {
     const float y = static_cast<float>(eq::gainToY(db));
-    g.setColour(juce::Colour(235, 235, 245).withAlpha(0.05f));
+    g.setColour(juce::Colour(240, 230, 212).withAlpha(0.05f));
     g.fillRect(juce::Rectangle<float>(0, y - 0.5f, kGraphW, 1));
   }
   const float zero = static_cast<float>(eq::gainToY(0));
-  g.setColour(juce::Colour(235, 235, 245).withAlpha(0.18f));
+  g.setColour(juce::Colour(240, 230, 212).withAlpha(0.18f));
   g.fillRect(juce::Rectangle<float>(0, zero - 0.5f, kGraphW, 1));
 }
 
@@ -331,7 +331,7 @@ public:
         g.drawEllipse(juce::Rectangle<float>(18, 18).withCentre(c), 1.5f);
       }
       const auto dot = juce::Rectangle<float>(11, 11).withCentre(c);
-      g.setColour(sel ? theme::kWhite : juce::Colour(0xffb8b8be));
+      g.setColour(sel ? theme::kWhite : juce::Colour(0xffbdb4a6));
       g.fillEllipse(dot);
       g.setColour(theme::kBlack);
       g.drawEllipse(dot, 1.5f);
@@ -830,7 +830,7 @@ public:
     // just under the lines in the left gutter.
     for (int db : {15, 10, 5, 0, -5, -10, -15}) {
       const float y = std::round(yForGain(db));
-      g.setColour(juce::Colour(235, 235, 245).withAlpha(db == 0 ? 0.18f : 0.06f));
+      g.setColour(juce::Colour(240, 230, 212).withAlpha(db == 0 ? 0.18f : 0.06f));
       g.fillRect(juce::Rectangle<float>(0, y, kGraphW, 1));
       g.setColour(kAxisLabel);
       g.setFont(Fonts::sans(kAxisFontPx));
@@ -852,7 +852,7 @@ public:
       // Track spans exactly -15..+15.
       const auto track = juce::Rectangle<float>(kTrackW, static_cast<float>(travel.getHeight()))
                              .withCentre({cx, travel.toFloat().getCentreY()});
-      g.setColour(juce::Colour(50, 50, 50).withAlpha(0.8f));
+      g.setColour(juce::Colour(52, 48, 43).withAlpha(0.8f));
       g.fillRect(track);
 
       // Value fill: bottom of the travel up to the cap, dark → white toward
@@ -860,12 +860,12 @@ public:
       if (t > 0.001f) {
         const float h = travel.getHeight() * t;
         const auto fill = juce::Rectangle<float>(track.getX(), track.getBottom() - h, kTrackW, h);
-        juce::ColourGradient ramp(juce::Colour(30, 30, 30).withAlpha(0.3f), 0, fill.getBottom(), theme::kWhite, 0,
+        juce::ColourGradient ramp(juce::Colour(32, 29, 26).withAlpha(0.3f), 0, fill.getBottom(), theme::kWhite, 0,
                                   fill.getY(), false);
-        ramp.addColour(0.2, juce::Colour(50, 50, 50).withAlpha(0.6f));
-        ramp.addColour(0.4, juce::Colour(100, 100, 100).withAlpha(0.75f));
-        ramp.addColour(0.6, juce::Colour(160, 160, 160).withAlpha(0.85f));
-        ramp.addColour(0.8, juce::Colour(220, 220, 220).withAlpha(0.9f));
+        ramp.addColour(0.2, juce::Colour(52, 48, 43).withAlpha(0.6f));
+        ramp.addColour(0.4, juce::Colour(104, 97, 87).withAlpha(0.75f));
+        ramp.addColour(0.6, juce::Colour(166, 156, 141).withAlpha(0.85f));
+        ramp.addColour(0.8, juce::Colour(224, 213, 195).withAlpha(0.9f));
         g.setGradientFill(ramp);
         g.fillRect(fill);
       }
@@ -874,7 +874,7 @@ public:
       // whole pixels like the browser's div so its edges stay crisp.
       const float cy = static_cast<float>(travel.getY()) + travel.getHeight() * (1 - t);
       const auto cap = juce::Rectangle<int>(kCapW, kCapH).withCentre({design::snap(cx), design::snap(cy)});
-      juce::ColourGradient capRamp(theme::kWhite, 0, static_cast<float>(cap.getY()), juce::Colour(0xffd6d6db), 0,
+      juce::ColourGradient capRamp(theme::kWhite, 0, static_cast<float>(cap.getY()), juce::Colour(0xffd8cfbf), 0,
                                    static_cast<float>(cap.getBottom()), false);
       g.setGradientFill(capRamp);
       g.fillRect(cap);

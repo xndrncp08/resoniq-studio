@@ -1,8 +1,7 @@
-// The insert slot as a dashed add tile (GalleryBlock.tsx AddTile), sortable
-// so the insert point can be repositioned within its lane like any block.
-// Routing lines continue the lane's rail through to the plus circle, on the
-// sides the lane's rail reaches this slot from (GalleryLane::railAt). Also
-// the drop zone for local .nam / IR .wav files.
+// The insert slot: tape marks on the bench where the next piece goes, with a
+// plus on the lane's cable. Sortable so the insert point can be repositioned
+// within its lane like any block. Also the drop zone for local .nam / IR
+// .wav files.
 #pragma once
 
 #include "GalleryTile.h"
@@ -11,12 +10,8 @@ namespace t3k::ui {
 
 class AddTile : public GalleryTile {
 public:
-  // Which tile edges get a routing line into the plus circle.
-  enum class Routing { none, left, right, both };
-
   AddTile(Services& services, std::string blockId, int size);
 
-  void setRouting(Routing routing);
   // Paste the copied block into this slot; unset while there's nothing valid
   // to paste (the action sheet shows Paste disabled).
   void setCanPaste(bool canPaste);
@@ -31,7 +26,6 @@ protected:
   std::vector<ContextMenu::Item> menuItems() override;
 
 private:
-  Routing routing_ = Routing::none;
   bool canPaste_ = false;
 };
 

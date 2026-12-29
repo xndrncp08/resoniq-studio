@@ -10,13 +10,13 @@ namespace t3k::ui {
 namespace {
 // Outline pill border/label colours (rgba(235,235,245,0.6) when the form
 // state mutes it, WHITE otherwise).
-const juce::Colour kMutedOutline = juce::Colour(235, 235, 245).withAlpha(0.6f);
+const juce::Colour kMutedOutline = juce::Colour(240, 230, 212).withAlpha(0.6f);
 // assets/t3k-mark.svg is 36 x 12.
 constexpr float kMarkAspect = 3.0f;
 // Busy (Button.module.css .loading): zinc-800 under zinc-500, the dots 8px
 // after the label.
-const juce::Colour kLoadingFill{0xff27272a};
-const juce::Colour kLoadingText{0xff71717a};
+const juce::Colour kLoadingFill{0xff2a2723};
+const juce::Colour kLoadingText{0xff6f685f};
 constexpr int kDotsGap = 8;
 }  // namespace
 

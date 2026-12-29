@@ -8,7 +8,7 @@ namespace {
 constexpr double kPeriodS = 1.4;
 constexpr double kStaggerS = 0.2;
 constexpr float kDim = 0.2f;
-const juce::Colour kDotColour(0xffe4e4e7);
+const juce::Colour kDotColour(0xffe6dccb);
 constexpr int kFps = 30;
 }  // namespace
 

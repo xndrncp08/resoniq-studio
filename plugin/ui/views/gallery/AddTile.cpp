@@ -12,12 +12,7 @@ AddTile::AddTile(Services& services, std::string blockId, int size)
     : GalleryTile(services, std::move(blockId), size) {
   setHelpText(help::text(help::Key::addTile));
   setTitle("Add Tone");
-}
-
-void AddTile::setRouting(Routing routing) {
-  if (routing_ == routing) return;
-  routing_ = routing;
-  repaint();
+  setRepaintsOnMouseActivity(true);
 }
 
 void AddTile::setCanPaste(bool canPaste) { canPaste_ = canPaste; }
@@ -37,36 +32,31 @@ std::vector<ContextMenu::Item> AddTile::menuItems() {
 
 void AddTile::paint(juce::Graphics& g) {
   const auto box = getLocalBounds().toFloat();
-  const bool armed = dropArmed();
-  paint::fill(g, box, gallery::kTileCorner, theme::kSurfaceRaised);
-  paint::dashedBorder(g, box, gallery::kTileCorner,
-                      armed ? gallery::kFileDropBorder : gallery::kAddTileBorder,
-                      gallery::kAddTileBorderWidth);
-
-  if (armed) {
+  if (dropArmed()) {
+    paint::fill(g, box, gallery::kTileCorner, theme::kSurfaceRaised);
+    paint::dashedBorder(g, box, gallery::kTileCorner, gallery::kFileDropBorder, gallery::kAddTileBorderWidth);
     const float s = gallery::kFileDropGlyphSize;
     Icons::draw(g, Icon::Upload, box.withSizeKeepingCentre(s, s), theme::kGray);
     return;
   }
 
-  const int size = tileSize();
-  const int icon = gallery::plusIconSize(size);
-  // Routing lines are anchored inside the border (absolute children position
-  // against the padding box), so the run to the plus ring is a border-width
-  // shorter than measured from the tile's outer edge.
-  if (!travelling() && routing_ != Routing::none) {
-    const float run = size / 2.0f - icon / 2.0f + gallery::plusCircleInset(icon) -
-                      gallery::kAddTileBorderWidth;
-    const float y = box.getCentreY() - gallery::kLineWidth / 2;
-    g.setColour(theme::kWhite);
-    if (routing_ == Routing::left || routing_ == Routing::both)
-      g.fillRect(juce::Rectangle<float>(gallery::kAddTileBorderWidth, y, run, gallery::kLineWidth));
-    if (routing_ == Routing::right || routing_ == Routing::both)
-      g.fillRect(juce::Rectangle<float>(box.getRight() - gallery::kAddTileBorderWidth - run, y, run,
-                                        gallery::kLineWidth));
-  }
-  Icons::draw(g, Icon::PlusCircle, box.withSizeKeepingCentre(icon, icon), theme::kWhite,
-              /*strokeWidth=*/1.0f);
+  // The tape marks, one at each corner of the spot.
+  const bool lit = isMouseOver(true) || travelling();
+  constexpr float kArm = 16.0f, kTape = 3.0f;
+  const auto spot = box.reduced(box.getWidth() * 0.14f);
+  g.setColour(lit ? theme::kAmber : theme::kGray.withAlpha(0.55f));
+  juce::RectangleList<float> tape;
+  for (const float x : {spot.getX(), spot.getRight() - kTape})
+    for (const float y : {spot.getY(), spot.getBottom() - kTape}) {
+      const bool left = x == spot.getX(), top = y == spot.getY();
+      tape.add(left ? x : spot.getRight() - kArm, y, kArm, kTape);
+      tape.add(x, top ? y : spot.getBottom() - kArm, kTape, kArm);
+    }
+  g.fillRectList(tape);
+
+  const int icon = gallery::plusIconSize(tileSize());
+  const auto ring = box.withSizeKeepingCentre(static_cast<float>(icon), static_cast<float>(icon));
+  Icons::draw(g, Icon::PlusCircle, ring, lit ? theme::kAmber : theme::kWhite, /*strokeWidth=*/1.0f);
 }
 
 }  // namespace t3k::ui

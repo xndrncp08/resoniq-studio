@@ -52,6 +52,11 @@ public:
   // and past the last slot to its right edge: set where a branch or merge
   // point meets that end of the lane.
   void setRailEnds(bool leadIn, bool leadOut);
+  // The meter of the signal arriving at the lane's first slot.
+  void setLead(const juce::String& meterId);
+  // The meter of the signal at the lane's end: its last block's output, else
+  // what arrives.
+  juce::String endMeter() const { return meterBefore(static_cast<int>(items_.size())); }
   void setCanPaste(bool canPaste);
   // Keyboard focus to the routing dot after a block (the lane's first dot
   // for an empty id); false when there is none to take it.
@@ -80,9 +85,13 @@ public:
 private:
   class RoutingGap;
 
-  // The sides the rail reaches slot `index` from.
-  AddTile::Routing railAt(int index) const;
-  void applyRail();
+  juce::String meterBefore(int slot) const;
+  // One lit cable per run between slots (and past the ends), by the slot it
+  // arrives at. Each runs from the middle of the slot before (or the lane's
+  // edge) to its own.
+  void syncSignals();
+  juce::Path cable(int slot) const;
+  hardware::Place placeOf(int slot) const;
   // The slots the lane shows: one bare slot stands in for a lane a drag
   // has emptied, so it keeps its place in the layout.
   int slots() const { return std::max(1, static_cast<int>(items_.size())); }
@@ -101,6 +110,9 @@ private:
   std::string placeholder_;
 
   bool leadIn_ = false, leadOut_ = false;
+  juce::String lead_;
+  std::vector<std::pair<juce::String, std::unique_ptr<EnergyGlow>>> signals_;
+  std::vector<juce::Path> cables_;
   bool canBranch_ = false, canMerge_ = false;
   std::vector<std::unique_ptr<RoutingGap>> gaps_;
   std::unique_ptr<ContextMenu> routingMenu_;

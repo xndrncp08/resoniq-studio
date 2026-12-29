@@ -80,11 +80,11 @@ inline float cssLine(juce::Graphics& g, const juce::String& s, float x, float li
 
 // `.cap-trim` text (text-box: trim-both cap alphabetic): the glyphs' cap
 // height, not the line box, is what centres vertically. `px` is the CSS
-// font size; both faces here have a cap height of ~0.71 em.
+// font size.
 inline void capText(juce::Graphics& g, const juce::String& s, juce::Rectangle<float> area,
                     const juce::Font& font, float px, juce::Colour colour,
                     juce::Justification just = juce::Justification::centred) {
-  const float cap = px * 0.71f;
+  const float cap = px * Fonts::capHeight(font);
   const float baseline = area.getCentreY() + cap / 2.0f;
   const float width = juce::GlyphArrangement::getStringWidth(font, s);
   float x = area.getX();

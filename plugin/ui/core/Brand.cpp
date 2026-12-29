@@ -35,11 +35,6 @@ std::unique_ptr<juce::Drawable> parseString(const char* svg) {
 
 }  // namespace
 
-const juce::Drawable& Brand::logo() {
-  static const auto d = parse(UiBinaryData::t3k_svg, UiBinaryData::t3k_svgSize);
-  return *d;
-}
-
 const juce::Drawable& Brand::mark() {
   static const auto d = parse(UiBinaryData::t3kmark_svg, UiBinaryData::t3kmark_svgSize);
   return *d;
@@ -55,11 +50,17 @@ const juce::Drawable& Brand::verifiedBadge() {
   return *d;
 }
 
-void Brand::drawLogo(juce::Graphics& g, juce::Rectangle<float> box) {
-  // The web laid the logo out by width only (<img style="width: 160rem">),
-  // so the height follows the 210:32 viewBox and may be fractional.
-  const float h = box.getWidth() * 32.0f / 210.0f;
-  paint::svg(g, logo(), box.withSizeKeepingCentre(box.getWidth(), h));
+void Brand::drawStudioMark(juce::Graphics& g, juce::Rectangle<float> box, juce::Colour colour) {
+  // One half; the other is the same shape turned half round.
+  static const auto mark = [] {
+    auto half = juce::Drawable::parseSVGPath(
+        "M40-176C-60-179-190-118-190-21C-190 17-180 38-162 38C-150 38-140 36-130 33L100-36C62-45 40-75 40-125Z");
+    auto whole = half;
+    whole.addPath(half, juce::AffineTransform::rotation(juce::MathConstants<float>::pi));
+    return whole;
+  }();
+  g.setColour(colour);
+  g.fillPath(mark, juce::AffineTransform::scale(box.getWidth() / 380.0f).translated(box.getCentreX(), box.getCentreY()));
 }
 
 void Brand::drawMark(juce::Graphics& g, juce::Rectangle<float> box) {

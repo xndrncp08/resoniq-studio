@@ -34,9 +34,15 @@ public:
 
   void paint(juce::Graphics& g) override {
     g.setFont(Fonts::sans(kLabelSize));
+    if (plate) {  // covers the label printed on the enclosure
+      const float w = juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), text_) + 14.0f;
+      paint::fill(g, getLocalBounds().toFloat().withSizeKeepingCentre(w, static_cast<float>(getHeight())), 4.0f, theme::kBlack);
+    }
     g.setColour(theme::kWhite);
     g.drawText(text_, getLocalBounds(), juce::Justification::centred, false);
   }
+
+  bool plate = false;
 
 private:
   juce::String text_;
@@ -75,7 +81,7 @@ constexpr float kWheelSensitivity = kKeyStep / static_cast<float>(wheel::kNotchP
 // so one burst is one host gesture.
 constexpr int kWheelBurstMs = 250;
 
-const juce::Colour kEditorBorder = juce::Colour(235, 235, 245).withAlpha(0.3f);
+const juce::Colour kEditorBorder = juce::Colour(240, 230, 212).withAlpha(0.3f);
 
 // Indicator angle in degrees from noon (-135..135) for a variant.
 float angleFor(Knob::Variant variant, float v) {
@@ -119,7 +125,15 @@ juce::Rectangle<int> Knob::faceBounds() const {
   return {(getWidth() - options_.size) / 2, y, options_.size, options_.size};
 }
 
+// Knobs on an enclosure stand close enough for their frames to overlap: only
+// the knob itself takes the pointer.
+bool Knob::hitTest(int x, int y) {
+  if (options_.thumb != Thumb::pedal) return true;
+  return juce::Point<int>(x, y).toFloat().getDistanceFrom({getWidth() * 0.5f, options_.size * 0.42f}) < options_.size * 0.34f;
+}
+
 juce::Rectangle<int> Knob::labelBounds() const {
+  if (options_.thumb == Thumb::pedal) return {0, juce::roundToInt(options_.size * 0.905f) - kLabelSlot / 2, getWidth(), kLabelSlot};
   const int y = options_.labelOnTop ? kEditorOverflow : options_.size + theme::kKnobLabelGap;
   return {0, y, getWidth(), kLabelSlot};
 }
@@ -487,6 +501,7 @@ void Knob::syncReadout() {
     return;
   }
   if (readout_ == nullptr) readout_ = std::make_unique<Readout>();
+  readout_->plate = options_.thumb == Thumb::pedal;
   auto& overlay = host->overlayLayer();
   if (readout_->getParentComponent() != &overlay) overlay.addAndMakeVisible(*readout_);
   // Like a Popover: the label slot in overlay px, then the adopted scale
@@ -605,6 +620,10 @@ void Knob::resized() {
 }
 
 void Knob::paint(juce::Graphics& g) {
+  if (options_.thumb == Thumb::pedal) {
+    drawPedalKnob(g, faceBounds().toFloat(), angleFor(options_.variant, value_));
+    return;
+  }
   drawKnobFace(g, faceBounds().toFloat(), angleFor(options_.variant, value_),
                arcFromFor(options_.variant), options_.thumb == Thumb::primary
                                                   ? KnobTone::primary

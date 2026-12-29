@@ -136,6 +136,12 @@ std::map<Key, String> buildTable() {
   t[Key::account] = U("Account: settings and TONE3000 sign-out.");
   t[Key::monoMode] = U("Mono: one chain, both outputs.");
   t[Key::stereoMode] = U("Stereo: Left and Right chains, side by side.");
+  t[Key::viewRig] = U("Rig: the signal chain and its controls.");
+  t[Key::viewStage] = U("Stage: large switches, preset name, tuner and meters for playing live.");
+  t[Key::snapshot] = U("Snapshot: every block's settings, switched without a gap. Edits stay with it.");
+  t[Key::snapshotRename] = U("Name: what this snapshot is for.");
+  t[Key::stageBlock] = U("Block switch: on or bypassed.");
+  t[Key::leaveStage] = U("Leave Stage: back to the rig.");
 
   // Presets
   t[Key::presetPrev] = U("Previous Preset: step back through the list.");

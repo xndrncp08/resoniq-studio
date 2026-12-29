@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "Cable.h"
 #include "GalleryGeometry.h"
 #include "core/CustomIcons.h"
 #include "core/Design.h"
@@ -15,6 +16,8 @@ namespace t3k::ui {
 namespace {
 // Diameter of the routing dots: half the power-button chrome footprint.
 constexpr int kRoutingDot = theme::kIconBoxSize / 2;
+// How far a lit cable or its plug paints outside its path.
+constexpr float kCableReach = 12.0f;
 }  // namespace
 
 // Full-gap hover zone wrapping a routing dot: the whole 24px connector run is
@@ -131,7 +134,6 @@ void GalleryLane::setItems(const std::vector<ChainItem>& items, int tileSize) {
       addAndMakeVisible(*tile);
     }
     if (auto* add = dynamic_cast<AddTile*>(tile.get())) {
-      add->setRouting(railAt(static_cast<int>(i)));
       add->setCanPaste(canPaste_);
     } else if (auto* tone = dynamic_cast<ToneTile*>(tile.get())) {
       tone->setBlock(item);
@@ -142,6 +144,7 @@ void GalleryLane::setItems(const std::vector<ChainItem>& items, int tileSize) {
   tiles_ = std::move(next);  // dropped tiles (and their menus) go here
 
   setSize(gallery::laneWidth(slots(), tile_), tile_);
+  syncSignals();
   syncRoutingGaps();
   resized();
   repaint();
@@ -159,22 +162,64 @@ void GalleryLane::setRailEnds(bool leadIn, bool leadOut) {
   if (leadIn_ == leadIn && leadOut_ == leadOut) return;
   leadIn_ = leadIn;
   leadOut_ = leadOut;
-  applyRail();
-}
-
-AddTile::Routing GalleryLane::railAt(int index) const {
-  const bool left = index > 0 || leadIn_;
-  const bool right = index < slots() - 1 || leadOut_;
-  return left && right ? AddTile::Routing::both
-         : left        ? AddTile::Routing::left
-         : right       ? AddTile::Routing::right
-                       : AddTile::Routing::none;
-}
-
-void GalleryLane::applyRail() {
-  for (size_t i = 0; i < items_.size(); ++i)
-    if (auto* add = dynamic_cast<AddTile*>(tileFor(items_[i].blockId))) add->setRouting(railAt(static_cast<int>(i)));
   repaint();
+}
+
+void GalleryLane::setLead(const juce::String& meterId) {
+  if (lead_ == meterId) return;
+  lead_ = meterId;
+  syncSignals();
+}
+
+juce::String GalleryLane::meterBefore(int slot) const {
+  for (int i = std::min(slot, static_cast<int>(items_.size())) - 1; i >= 0; --i)
+    if (const auto& item = items_[static_cast<size_t>(i)]; item.isTone()) return MeterStore::blockOutId(item.blockId);
+  return lead_;
+}
+
+void GalleryLane::syncSignals() {
+  signals_.resize(static_cast<size_t>(slots() + 1));
+  cables_.resize(signals_.size());
+  for (int slot = 0; slot <= slots(); ++slot) cables_[static_cast<size_t>(slot)] = cable(slot);
+  for (int slot = 0; slot <= slots(); ++slot) {
+    auto& [id, signal] = signals_[static_cast<size_t>(slot)];
+    const auto wanted = meterBefore(slot);
+    if (signal != nullptr && id == wanted) continue;
+    id = wanted;
+    signal = std::make_unique<EnergyGlow>(services_.meters, id);
+    signal->onChange = [this, slot] {
+      if (static_cast<size_t>(slot) < cables_.size())
+        repaint(cables_[static_cast<size_t>(slot)].getBounds().expanded(kCableReach).getSmallestIntegerContainer());
+    };
+  }
+}
+
+// A slot's ports in lane coordinates: a block's own, or the plus ring's.
+hardware::Place GalleryLane::placeOf(int slot) const {
+  const float cy = tile_ / 2.0f;
+  const juce::Rectangle<float> tile(static_cast<float>(gallery::tileX(slot, tile_)), 0, static_cast<float>(tile_),
+                                    static_cast<float>(tile_));
+  if (static_cast<size_t>(slot) < items_.size())
+    if (const auto& item = items_[static_cast<size_t>(slot)]; item.isTone() && item.blockId != placeholder_)
+      return hardware::placeIn(services_.identity.shown(item), tile.withTrimmedBottom(ToneTile::kCaptionHeight), cy);
+  const int icon = gallery::plusIconSize(tile_);
+  const float ring = icon / 2.0f - gallery::plusCircleInset(icon);
+  return {tile, {tile.getCentreX() - ring, cy}, {tile.getCentreX() + ring, cy}, false};
+}
+
+juce::Path GalleryLane::cable(int slot) const {
+  const float cy = tile_ / 2.0f;
+  const bool first = slot == 0, last = slot == slots();
+  juce::Point<float> from(0, cy), to(static_cast<float>(getWidth()), cy);
+  if (!first) {
+    const auto place = placeOf(slot - 1);
+    from = place.out.translated(place.jacks ? gallery::kPlugLength - 2 : 0, 0);
+  }
+  if (!last) {
+    const auto place = placeOf(slot);
+    to = place.in.translated(place.jacks ? 2 - gallery::kPlugLength : 0, 0);
+  }
+  return gallery::cablePath(from, to, cy, first || last);
 }
 
 void GalleryLane::setCanPaste(bool canPaste) {
@@ -186,6 +231,7 @@ void GalleryLane::setCanPaste(bool canPaste) {
 void GalleryLane::setPlaceholder(const std::string& blockId) {
   placeholder_ = blockId;
   for (auto& [id, tile] : tiles_) tile->setVisible(id != placeholder_);
+  syncSignals();
   repaint();
 }
 
@@ -326,33 +372,28 @@ void GalleryLane::resized() {
       tile->setBounds(gallery::tileX(static_cast<int>(i), tile_), 0, tile_, tile_);
 }
 
-// The rail: a plus circle per slot and a line into each side of it that
-// railAt names, from the neighbouring circle or from the lane's edge. A line
-// runs past the icon box by plusCircleInset so it meets the drawn ring.
+// The cables, behind the equipment, and a plus where the travelling tile
+// stood (or in the bare slot of an emptied lane).
 void GalleryLane::paint(juce::Graphics& g) {
-  const int count = slots();
-  const int icon = gallery::plusIconSize(tile_);
-  const float reach = icon / 2.0f - gallery::plusCircleInset(icon);  // centre to the ring
-  const float pitch = static_cast<float>(tile_ + gallery::kTileGap);
-  const float cy = tile_ / 2.0f;
-  // Tiles repaint on every meter tick; only draw the slots that actually
-  // fall in the dirty area rather than re-rendering the SVG for every slot.
   const auto clip = g.getClipBounds().toFloat();
-  const auto line = [&](float x0, float x1) {
-    const juce::Rectangle<float> r(x0, cy - gallery::kLineWidth / 2, x1 - x0, gallery::kLineWidth);
-    if (r.intersects(clip)) g.fillRect(r);
-  };
-  g.setColour(theme::kWhite);
-  for (int i = 0; i < count; ++i) {
-    const float cx = gallery::tileX(i, tile_) + tile_ / 2.0f;
-    const auto rail = railAt(i);
-    if (rail == AddTile::Routing::left || rail == AddTile::Routing::both)
-      line(i > 0 ? cx - pitch + reach : 0.0f, cx - reach);
-    if (i == count - 1 && (rail == AddTile::Routing::right || rail == AddTile::Routing::both))
-      line(cx + reach, static_cast<float>(getWidth()));
-    const auto circle = juce::Rectangle<float>(icon, icon).withCentre({cx, cy});
-    if (circle.intersects(clip))
-      Icons::draw(g, Icon::PlusCircle, circle, theme::kWhite, /*strokeWidth=*/1.0f);
+  for (int slot = 0; slot <= slots(); ++slot) {
+    const auto index = static_cast<size_t>(slot);
+    if ((slot == 0 && !leadIn_) || (slot == slots() && !leadOut_) || index >= cables_.size()) continue;
+    if (cables_[index].getBounds().expanded(kCableReach).intersects(clip))
+      gallery::drawCable(g, cables_[index], signals_[index].second->glow());
+    if (slot > 0)
+      if (const auto from = placeOf(slot - 1); from.jacks) gallery::drawPlug(g, from.out, 1);
+    if (slot < slots())
+      if (const auto to = placeOf(slot); to.jacks) gallery::drawPlug(g, to.in, -1);
+  }
+
+  const int icon = gallery::plusIconSize(tile_);
+  for (int i = 0; i < slots(); ++i) {
+    const bool bare = static_cast<size_t>(i) >= items_.size() || items_[static_cast<size_t>(i)].blockId == placeholder_;
+    const auto ring = juce::Rectangle<float>(static_cast<float>(icon), static_cast<float>(icon))
+                          .withCentre({static_cast<float>(gallery::tileX(i, tile_)) + tile_ / 2.0f, tile_ / 2.0f});
+    if (!bare || !ring.intersects(clip)) continue;
+    Icons::draw(g, Icon::PlusCircle, ring, theme::kWhite, /*strokeWidth=*/1.0f);
   }
 }
 

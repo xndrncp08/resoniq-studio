@@ -53,7 +53,7 @@ public:
   juce::Rectangle<int> pickErrorBox, emptyBox;
 
   void paint(juce::Graphics& g) override {
-    if (pickError.isNotEmpty()) paint::text(g, pickError, pickErrorBox, Fonts::sans(kPickErrorPx), theme::kBrandRed);
+    if (pickError.isNotEmpty()) paint::text(g, pickError, pickErrorBox, Fonts::sans(kPickErrorPx), theme::kAlert);
     if (emptyCopy.isNotEmpty())
       paint::text(g, emptyCopy, emptyBox, Fonts::sans(kEmptyPx), theme::kMuted, juce::Justification::centred);
   }

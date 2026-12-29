@@ -110,7 +110,7 @@ private:
   const bool kiosk_;
   // Keep the UI's rasterised resources alive for as long as any editor
   // exists, and no longer: on Windows they are Direct2D/DirectWrite-backed
-  // and must be gone before the host unloads the module (see KnobFaceCache
+  // and must be gone before the host unloads the module (see equipment::Hold
   // for the DllMain deadlock this prevents). Declared before every member
   // that draws or lays out text.
   Fonts::Hold fontsHold_;

@@ -58,6 +58,10 @@ public:
   void setMultiCore(bool enabled) override;
   void persistParamAsMachineDefault(const juce::String& id) override;
 
+  std::string addFxBlock(const juce::String& kind, const std::string& targetInsertId) override;
+  bool setBlockFxParam(const std::string& blockId, const juce::String& param, double value) override;
+  bool selectSnapshot(int index) override;
+  bool renameSnapshot(int index, const juce::String& name) override;
   bool setBlockParam(const std::string& blockId, const juce::String& param, double value) override;
   bool setBlockSlimSize(const std::string& blockId, double slimSize) override;
   bool setBlockIrStereo(const std::string& blockId, bool stereo) override;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Cable.h"
 #include "GalleryGeometry.h"
 #include "core/Fonts.h"
 #include "core/Help.h"
@@ -13,8 +14,6 @@
 namespace t3k::ui {
 
 namespace {
-constexpr int kTitleSize = 16;
-
 template <typename T>
 void arrayMove(std::vector<T>& v, int from, int to) {
   if (from == to || from < 0 || to < 0 || from >= static_cast<int>(v.size()) ||
@@ -57,29 +56,64 @@ public:
   std::array<const Junction*, 2> points{};
   float topRow = 0, bottomRow = 0;  // the rows' centre y
 
-  void paint(juce::Graphics& g) override {
-    const float w = gallery::kLineWidth;
-    const auto rail = [&](int a, int b, float y) {
-      g.fillRect(juce::Rectangle<float>(static_cast<float>(std::min(a, b)), y - w / 2,
-                                        static_cast<float>(std::abs(b - a)), w));
-    };
-    g.setColour(theme::kWhite);
-    for (const auto* point : points) {
-      if (point == nullptr || !point->x) continue;
-      const int x = *point->x;
-      rail(point->sharedEdge, x, (topRow + bottomRow) / 2);
-      rail(x, point->leftEdge, topRow);
-      rail(x, point->rightEdge, bottomRow);
-      g.fillRect(juce::Rectangle<float>(x - w / 2, topRow - w / 2, w, bottomRow - topRow + w));
+  explicit Column(MeterStore& meters) : meters_(meters) {}
+
+  // The signals of the shared lane and of the two chains at a point.
+  void setSignals(size_t point, const std::array<juce::String, 3>& ids) {
+    for (size_t i = 0; i < ids.size(); ++i) {
+      auto& [id, signal] = signals_[point][i];
+      if (signal != nullptr && id == ids[i]) continue;
+      id = ids[i];
+      signal = std::make_unique<EnergyGlow>(meters_, id);
+      signal->onChange = [this, point] {
+        if (const auto* p = points[point]; p != nullptr && p->x)
+          repaint(juce::Rectangle<int>(*p->x, 0, 0, getHeight()).expanded(gallery::kJunctionGap, 0));
+      };
     }
   }
+
+  // The chains' cables turn from their rows into the shared one.
+  void paint(juce::Graphics& g) override {
+    const float middle = (topRow + bottomRow) / 2;
+    for (size_t p = 0; p < points.size(); ++p) {
+      const auto* point = points[p];
+      if (point == nullptr || !point->x || signals_[p][0].second == nullptr) continue;
+      const auto x = static_cast<float>(*point->x), shared = static_cast<float>(point->sharedEdge);
+      const auto turn = [&](int edge, float row, const EnergyGlow& signal) {
+        const float r = std::min(18.0f, std::abs(row - middle));
+        const float out = static_cast<float>(edge) > x ? 1.0f : -1.0f, down = row > middle ? 1.0f : -1.0f;
+        juce::Path path;
+        path.startNewSubPath(static_cast<float>(edge), row);
+        path.lineTo(x + out * r, row);
+        path.quadraticTo(x, row, x, row - down * r);
+        path.lineTo(x, middle);
+        gallery::drawCable(g, path, signal.glow());
+      };
+      turn(point->leftEdge, topRow, *signals_[p][1].second);
+      turn(point->rightEdge, bottomRow, *signals_[p][2].second);
+      juce::Path path;
+      path.startNewSubPath(shared, middle);
+      path.lineTo(x, middle);
+      gallery::drawCable(g, path, signals_[p][0].second->glow());
+      g.setColour(theme::kTitanium);
+      g.fillEllipse(juce::Rectangle<float>(11, 11).withCentre({x, middle}));
+      g.setColour(theme::kBlack);
+      g.fillEllipse(juce::Rectangle<float>(4, 4).withCentre({x, middle}));
+    }
+  }
+
+private:
+  MeterStore& meters_;
+  std::array<std::array<std::pair<juce::String, std::unique_ptr<EnergyGlow>>, 3>, 2> signals_;
 };
 
 ChainView::ChainView(Services& services)
     : services_(services),
+      strip_(services),
       rail_(services),
       scroller_(std::make_unique<DragScroller>(DragScroller::Axis::horizontal)),
-      column_(std::make_unique<Column>()) {
+      column_(std::make_unique<Column>(services.meters)) {
+  addAndMakeVisible(strip_);
   addChildComponent(rail_);
 
   scroller_->setViewedComponent(column_.get(), false);
@@ -281,9 +315,10 @@ const ChainItem* ChainView::Lanes::find(ChainSide side, const std::string& id) c
 
 // Layout. The scroller fills the column, so a stretched column (see
 // PluginRoot::setStretch) centres the lanes in the extra room (layoutColumn)
-// while the title keeps its place under the header.
+// while the strip keeps its place under the header.
 void ChainView::resized() {
   auto area = getLocalBounds().reduced(kPadX, kPadY);
+  strip_.setBounds(area.removeFromTop(RigStrip::kHeight).reduced(gallery::kEdgeFadeWidth, 0));
   if (stereo()) rail_.setBounds(area.removeFromLeft(StereoPanRail::kWidth).withSizeKeepingCentre(
       StereoPanRail::kWidth, rail_.getHeight()));
   scroller_->setBounds(area);
@@ -325,6 +360,16 @@ void ChainView::layoutColumn() {
   left.setRailEnds(branched, merged);
   right.setRailEnds(branched, merged);
   tail.setRailEnds(merged, false);
+
+  // Each cable is lit by the signal it carries, across the lanes too.
+  const auto input = MeterStore::mainId(/*input=*/true);
+  head.setLead(input);
+  const auto chainsLead = branched ? head.endMeter() : input;
+  left.setLead(chainsLead);
+  right.setLead(chainsLead);
+  tail.setLead(left.endMeter());
+  column_->setSignals(0, {chainsLead, chainsLead, chainsLead});
+  column_->setSignals(1, {left.endMeter(), left.endMeter(), right.endMeter()});
 
   int x = gallery::kEdgeFadeWidth;
   branchPoint_.x.reset();
@@ -369,19 +414,9 @@ void ChainView::returnToGallery() {
   scroller_->setViewPosition(0, 0);
 }
 
-void ChainView::paint(juce::Graphics& g) {
-  if (stereo()) return;
-  // Mono-only section title in the top-left dead space, aligned with the
-  // first tile (the lane's edge-fade inset).
-  const auto font = Fonts::mono(kTitleSize);
-  const int x = scroller_->getX() + gallery::kEdgeFadeWidth;
-  paint::text(g, "SIGNAL CHAIN", {x, kPadY, 300, juce::roundToInt(kTitleSize * 1.2f)}, font,
-              theme::kWhite);
-}
-
 // Fade the lanes out under the gutters as they scroll.
 void ChainView::paintOverChildren(juce::Graphics& g) {
-  paint::edgeFades(g, scroller_->getBounds().toFloat(), gallery::kEdgeFadeWidth, juce::Colours::black);
+  paint::edgeFades(g, scroller_->getBounds().toFloat(), gallery::kEdgeFadeWidth, theme::kBlack);
 }
 
 // Sorting: pointer + keyboard

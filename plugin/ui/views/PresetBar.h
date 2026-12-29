@@ -41,6 +41,8 @@ public:
   static constexpr float kPcLabelPx = 11;
   static int pcLabelWidth(int pc);
 
+  // The next (1) or previous (-1) preset in the list's order.
+  void step(int direction);
   void openSavePanel();
   void openBrowsePanel();
   void closePanels();
@@ -60,7 +62,6 @@ private:
 
   const std::optional<ActivePreset>& active() const { return services_.chain.state().preset; }
   const std::vector<PresetInfo>& presets() const { return services_.presets.presets(); }
-  void step(int direction);
   void loadAndClose(const juce::String& id);
   void refreshChrome();
 

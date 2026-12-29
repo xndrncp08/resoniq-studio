@@ -6,43 +6,22 @@
 #include "core/Help.h"
 #include "core/Paint.h"
 #include "core/Theme.h"
-#include "widgets/Clickable.h"
 
 namespace t3k::ui {
 
 namespace {
 constexpr int kPadX = 24;
-constexpr int kGroupGap = 40;  // between header items
-constexpr int kPairGap = 16;   // tight pairs (undo/redo)
-constexpr int kLogoWidth = 160;
-constexpr int kLogoHeight = 24;  // 160 * 32 / 210, rounded like the browser
+constexpr int kGroupGap = 24;  // between header items
+constexpr int kPairGap = 8;    // tight pairs (undo/redo)
+constexpr int kMarkSize = 28;
 }  // namespace
-
-// The wordmark links to tone3000.com.
-class PluginHeader::LogoLink : public Clickable {
-public:
-  LogoLink() : Clickable({}) {
-    setTitle("TONE3000");  // tone3000.com, to a screen reader
-    setMouseCursor(juce::MouseCursor::PointingHandCursor);
-    onClick = [] { juce::URL("https://www.tone3000.com").launchInDefaultBrowser(); };
-  }
-  void paintButton(juce::Graphics& g, bool, bool) override {
-    Brand::drawLogo(g, getLocalBounds().toFloat());
-  }
-};
 
 PluginHeader::PluginHeader(Services& services)
     : services_(services),
-      logo_(std::make_unique<LogoLink>()),
       presetBar_(services),
       tuner_(custom_icons::kTuningFork, 28, 18) {
-  addAndMakeVisible(*logo_);
+  addAndMakeVisible(views_);
   addAndMakeVisible(presetBar_);
-
-  stereo_.onToggle = [this](bool stereo) {
-    if (onStereoToggle) onStereoToggle(stereo);
-  };
-  tools_.addAndMakeVisible(stereo_);
 
   tuner_.setHelpText(help::text(help::Key::tuner));
   tuner_.setFillWhenActive(true);
@@ -75,11 +54,11 @@ PluginHeader::PluginHeader(Services& services)
   addAndMakeVisible(tools_);
 
   // Left to right, as the bar reads (JUCE would sort by top edge first).
-  logo_->setExplicitFocusOrder(1);
+  views_.setExplicitFocusOrder(1);
   presetBar_.setExplicitFocusOrder(2);
   tools_.setExplicitFocusOrder(3);
   int order = 1;
-  for (juce::Component* c : std::initializer_list<juce::Component*>{&stereo_, &tuner_, &undo_, &redo_, &account_})
+  for (juce::Component* c : std::initializer_list<juce::Component*>{&tuner_, &undo_, &redo_, &account_})
     c->setExplicitFocusOrder(order++);
 
   services_.chain.addListener(this);
@@ -116,13 +95,14 @@ void PluginHeader::setTunerShown(bool shown) {
 void PluginHeader::chainChanged(const ChainState& state) {
   undo_.setEnabled(state.canUndo);
   redo_.setEnabled(state.canRedo);
-  stereo_.setStereoEnabled(state.stereoEnabled);
 }
 
 void PluginHeader::paint(juce::Graphics& g) {
   g.fillAll(theme::kBlack);
   paint::hairlineH(g, 0, static_cast<float>(getWidth()), static_cast<float>(getHeight() - 1),
                    theme::kBorder);
+  Brand::drawStudioMark(g, juce::Rectangle<float>(kMarkSize, kMarkSize).withPosition(kPadX, (getHeight() - 1 - kMarkSize) / 2.0f),
+                        theme::kWhite);
 }
 
 void PluginHeader::resized() {
@@ -137,16 +117,15 @@ void PluginHeader::resized() {
     return c.getX();
   };
 
-  logo_->setBounds(area.getX(), cy - kLogoHeight / 2, kLogoWidth, kLogoHeight);
+  views_.setTopLeftPosition(area.getX() + kMarkSize + 12, cy - views_.getHeight() / 2);
   tools_.setBounds(getLocalBounds());  // placed in header coordinates, then fitted
 
-  // Right group, laid out from the right edge: account · undo/redo · tuner ·
-  // stereo · presets, 40px apart (16px inside the undo/redo pair).
+  // Right group, laid out from the right edge: account, undo/redo, tuner,
+  // presets.
   int x = place(account_, area.getRight()) - kGroupGap;
   x = place(redo_, x) - kPairGap;
   x = place(undo_, x) - kGroupGap;
   x = place(tuner_, x) - kGroupGap;
-  x = place(stereo_, x) - kGroupGap;
   tools_.fitToChildren();
   place(presetBar_, x);
 }

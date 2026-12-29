@@ -32,6 +32,7 @@
 #include "widgets/ChromeTextButton.h"
 #include "widgets/DimGroup.h"
 #include "widgets/DotMeter.h"
+#include "widgets/Hardware.h"
 #include "widgets/Knob.h"
 #include "widgets/LoadingDots.h"
 #include "widgets/ModelSelect.h"
@@ -100,6 +101,8 @@ private:
   void setShowInfo(bool show);
 
   bool isNam() const { return block_.tone.isNam(); }
+  bool isPedal() const { return pedal_ != nullptr; }
+  void toggleEnabled();
   // The models are the user's own files (the picker lists them, nothing
   // downloads); a local tone can still be a TONE3000 tone (inCatalog).
   bool isLocal() const { return block_.tone.local; }
@@ -154,6 +157,7 @@ private:
   juce::Component normalizeWrap_;
   ChromeIconButton normalize_{Icon::Equal, ChromeIconButton::Tone::power, help::Key::blockNormalize};
   std::unique_ptr<IrImageButton> irImage_;
+  std::unique_ptr<PedalPanel> pedal_;  // in place of artwork, meta and picker
   juce::Component imageFrame_;
   ToneImage image_;
   LoadingDots loading_;
