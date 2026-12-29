@@ -22,9 +22,6 @@ double unevenness(const Thirds& db) {
 double outside(double value, const BalanceTarget::Range& r) { return value < r.low ? value - r.low : value > r.high ? value - r.high : 0.0; }
 
 juce::String text(double value) { return juce::String(value, 1); }
-juce::String hz(double value) {
-  return value < 1000.0 ? juce::String(juce::roundToInt(value)) + " Hz" : juce::String(value / 1000.0, 1) + " kHz";
-}
 
 }  // namespace
 
@@ -85,8 +82,8 @@ std::vector<CabMatch> rankCabinets(const CaptureFeatures& amp, const std::vector
     else if (worst == 1) m.reason = side("Mids", m.midsDb, target.midsDb);
     else if (worst == 2) m.reason = side("Presence frequencies", m.presenceDb, target.presenceDb);
     else if (worst == 3) m.reason = side("Highs above 8 kHz", m.fizzDb, target.fizzDb);
-    else if (worst == 4) m.reason = "A harsh peak: " + text(m.harshDb) + " dB above its surroundings at " + hz(m.harshHz);
-    else m.reason = "Low end piles up: " + text(m.buildUpDb) + " dB above the mids at " + hz(m.buildUpHz);
+    else if (worst == 4) m.reason = "A harsh peak: " + text(m.harshDb) + " dB above its surroundings at " + hzText(m.harshHz);
+    else m.reason = "Low end piles up: " + text(m.buildUpDb) + " dB above the mids at " + hzText(m.buildUpHz);
     if (std::abs(m.evennessDb) >= 0.5f)
       m.reason += juce::String("; the cab ") + (m.evennessDb > 0.0f ? "evens out" : "adds to") + " the amp's curve by " +
                   text(std::abs(m.evennessDb)) + " dB";

@@ -39,10 +39,7 @@ void diagonalise(Matrix& m, Matrix& vectors) {
 juce::String shown(std::size_t feature, double value) {
   const auto& info = CaptureFeatures::info()[feature];
   // Frequencies are compared in octaves but read in hertz.
-  if (juce::String(info.unit) == "oct") {
-    const double hz = 1000.0 * std::exp2(value);
-    return hz < 1000.0 ? juce::String(juce::roundToInt(hz)) + " Hz" : juce::String(hz / 1000.0, 1) + " kHz";
-  }
+  if (juce::String(info.unit) == "oct") return hzText(1000.0 * std::exp2(value));
   return juce::String(value, 1) + " " + info.unit;
 }
 

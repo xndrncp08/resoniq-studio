@@ -212,6 +212,33 @@ TEST(ToneMatch, DoubtsAFullMixAShortFileAndAStranger) {
   for (const auto& s : stranger.suggestions) EXPECT_LE(s.confidence, stranger.confidence + 1e-6f);
 }
 
+TEST(ToneMatch, ReadsTheTiltOfNoise) {
+  for (const double rate : kRates) {
+    // The same power in every hertz is 3 dB more in every octave. Twelve
+    // seconds of noise scatter by 0.3 dB in the lowest band here.
+    const auto white = profileTone(buffer(noise(0.1, rate, 12.0)), rate);
+    const auto level = profileTone(buffer(pink(rate, 12.0, 1)), rate);
+    for (int b = thirdAt(100.0); b <= thirdAt(4000.0); ++b) {
+      const auto i = static_cast<std::size_t>(b);
+      EXPECT_NEAR(white.bandDb[i + 3] - white.bandDb[i], 3.01f, 0.8f) << thirdHz(b) << " at " << rate;
+      if (rate < 50000.0) EXPECT_NEAR(level.bandDb[i + 3] - level.bandDb[i], 0.0f, 0.8f) << thirdHz(b) << " at " << rate;
+    }
+  }
+}
+
+TEST(ToneMatch, TakesAReferenceAtAnyRate) {
+  const auto play = buffer(riff(48000.0, 6.0, 1));
+  for (const double rate : {8000.0, 16000.0, 22050.0, 192000.0}) {
+    const auto m = matchTone(buffer(riff(rate, 6.0, 1)), rate, play, 48000.0);
+    ASSERT_TRUE(m.enoughSignal) << rate << m.problem;
+    for (int b = 0; b < kNumThirds; ++b)
+      if (thirdHz(b) > 0.45 * rate) EXPECT_EQ(m.bandConfidence[static_cast<std::size_t>(b)], 0.0f) << thirdHz(b) << " at " << rate;
+    for (const auto& s : m.suggestions)
+      if (s.target == Target::eqBand) EXPECT_LT(std::abs(s.suggested), 3.0f) << s.reason << " at " << rate;
+  }
+  EXPECT_FALSE(matchTone(play, 0.0, play, 48000.0).enoughSignal);
+}
+
 TEST(ToneMatch, SaysWhenThereIsNotEnoughSignal) {
   const auto play = buffer(riff(48000.0, 5.0, 1));
   for (const auto& x : {Samples{}, Samples(10, 0.5f), silence(48000.0, 5.0), Samples(240000, 0.5f), Samples(240000, std::nanf("")),

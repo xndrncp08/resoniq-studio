@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <optional>
 #include <vector>
 
 namespace resoniq {
@@ -18,6 +19,9 @@ inline float powerToDb(double power) noexcept {
   return power > 1e-20 ? static_cast<float>(10.0 * std::log10(power)) : kSilenceDb;
 }
 inline float gainToDb(double gain) noexcept { return powerToDb(gain * gain); }
+inline juce::String hzText(double hz) {
+  return hz < 1000.0 ? juce::String(juce::roundToInt(hz)) + " Hz" : juce::String(hz / 1000.0, 1) + " kHz";
+}
 inline float dbToGain(double db) noexcept { return static_cast<float>(std::pow(10.0, db / 20.0)); }
 
 // Mean square with DC taken out. 0 for no samples.
@@ -80,14 +84,17 @@ struct Harmonics {
   static constexpr int kMax = 16;
   float fundamentalHz{0.0f};      // 0 = no steady pitch
   float clarity{0.0f};            // 0..1, how periodic the signal is
-  int count{0};                   // harmonics that fit under the top of the band
+  // Harmonics that fit under the top of the band. 0 when the pitch is clear
+  // but its fundamental is over 60 dB weaker than the partials above it:
+  // then there is nothing to measure them against.
+  int count{0};
   std::array<float, kMax> hz{};   // measured, so a stiff string's stretch shows
   std::array<float, kMax> db{};   // relative to the fundamental
   float fundamentalDb{kSilenceDb};
   // Root sum of harmonics 2 to 16 against the fundamental. It is distortion
   // only when a pure tone went in; a guitar string has harmonics of its own.
-  float thdPercent{0.0f};
-  float oddEvenDb{0.0f};          // harmonics 3, 5, 7... against 2, 4, 6...
+  std::optional<float> thdPercent;
+  std::optional<float> oddEvenDb;  // harmonics 3, 5, 7... against 2, 4, 6...; empty for a pure tone
 };
 
 // `r` is scratch for size()/4 + 1 values.

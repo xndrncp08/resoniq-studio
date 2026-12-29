@@ -50,6 +50,13 @@ TEST(PhaseAlign, ReportsTheCombBeforeAndAfter) {
   EXPECT_GT(r.lowMidAfterDb, r.lowMidBeforeDb + 1.0f);
 }
 
+TEST(PhaseAlign, AHeldNoteGetsTheSmallestMove) {
+  const auto a = sine(440.0, 0.5, 48000.0, 1.0), b = sine(440.0, 0.5, 48000.0, 1.0, -0.8);  // 13.9 samples late
+  const auto r = align(a, b, 48000.0);
+  EXPECT_NEAR(r.delaySamples, -13.89, 0.1);
+  EXPECT_FALSE(r.invert);
+}
+
 // What is left after aligning must not depend on the polarity it came in.
 TEST(PhaseAlign, CombDepthSurvivesAnInvertedMicrophone) {
   const double rate = 48000.0;

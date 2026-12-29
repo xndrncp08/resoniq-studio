@@ -51,11 +51,12 @@ TEST(Microscope, ReadsASine) {
     EXPECT_NEAR(*r.dynamicRangeDb, 0.0f, 0.1f);
     ASSERT_TRUE(r.harmonics);
     EXPECT_NEAR(r.harmonics->fundamentalHz, 997.0f, 0.1f) << rate;
-    EXPECT_LT(r.harmonics->thdPercent, 0.01f) << rate;
+    EXPECT_LT(*r.harmonics->thdPercent, 0.01f) << rate;
     EXPECT_NEAR(*std::max_element(r.spectrumDb.begin(), r.spectrumDb.end()), -6.02f, 0.15f) << rate;
     EXPECT_NEAR(static_cast<double>(std::max_element(r.spectrumDb.begin(), r.spectrumDb.end()) - r.spectrumDb.begin()),
                 binNear(997.0), 1.0);
     EXPECT_LT(*r.noiseFloorDb, *r.peakDb - 70.0f);  // the window's own skirts set this limit
+    EXPECT_FALSE(r.harmonics->oddEvenDb);  // a pure tone has neither
     EXPECT_FALSE(r.correlation);  // mono
   }
 }
@@ -82,8 +83,8 @@ TEST(Microscope, FindsTheHarmonicsAWaveshaperMakes) {
     EXPECT_NEAR(r.harmonics->db[1], 20.0 * std::log10(h2 / h1), 0.15);
     EXPECT_NEAR(r.harmonics->db[2], 20.0 * std::log10(h3 / h1), 0.15);
     EXPECT_LT(r.harmonics->db[3], -90.0f);
-    EXPECT_NEAR(r.harmonics->thdPercent, 100.0 * std::hypot(h2, h3) / h1, 0.05);
-    EXPECT_NEAR(r.harmonics->oddEvenDb, 20.0 * std::log10(h3 / h2), 0.2);
+    EXPECT_NEAR(*r.harmonics->thdPercent, 100.0 * std::hypot(h2, h3) / h1, 0.05);
+    EXPECT_NEAR(*r.harmonics->oddEvenDb, 20.0 * std::log10(h3 / h2), 0.2);
     EXPECT_EQ(r.harmonics->count, 16);
     EXPECT_NEAR(r.dcOffset, 0.1 * a * a / 2.0, 0.001);
   }
@@ -98,6 +99,25 @@ TEST(Microscope, FindsLowStringsAndAWeakFundamental) {
       ASSERT_TRUE(scope->reading().harmonics) << hz << " at " << rate;
       EXPECT_NEAR(scope->reading().harmonics->fundamentalHz / hz, 1.0, 0.002) << hz << " at " << rate;
     }
+}
+
+// Two tones a fifth apart share a 500 Hz pitch that itself is not there.
+TEST(Microscope, TwoTonesReadTheirOwnLevelsAndNoFalseDistortion) {
+  for (const double rate : kRates) {
+    const auto scope = watch(rate, sine(1000.0, 0.5, rate, 1.0) + sine(1500.0, 0.25, rate, 1.0));
+    const auto& r = scope->reading();
+    EXPECT_NEAR(*r.rmsDb, 10.0 * std::log10(0.125 + 0.03125), 0.02) << rate;
+    const auto level = [&](double hz) {
+      const auto b = r.spectrumDb.begin() + binNear(hz);
+      return *std::max_element(b - 1, b + 2);
+    };
+    EXPECT_NEAR(level(1000.0), -6.02, 0.15);
+    EXPECT_NEAR(level(1500.0), -12.04, 0.15);
+    ASSERT_TRUE(r.harmonics);
+    EXPECT_NEAR(r.harmonics->fundamentalHz, 500.0f, 0.1f);
+    EXPECT_EQ(r.harmonics->count, 0);
+    EXPECT_FALSE(r.harmonics->thdPercent || r.harmonics->oddEvenDb);
+  }
 }
 
 TEST(Microscope, NoiseHasAFloorAndNoPitch) {

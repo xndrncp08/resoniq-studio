@@ -98,13 +98,22 @@ PhaseAlignment alignPhase(const float* first, int firstCount, const float* secon
   // The band ends at 1.2 kHz, so a step of a tenth of its period cannot jump
   // over a peak; each candidate is then closed in on.
   const double stride = std::max(1.0, sampleRate / 12000.0);
-  double best = 0.0, bestDelay = 0.0;
-  for (double d = -reach; d <= reach; d += stride) {
-    const double value = correlation.at(d);
-    // Of two equals, take the smaller move.
-    if (std::abs(value) > std::abs(best) * (std::abs(d) < std::abs(bestDelay) ? 1.0 - 1e-9 : 1.0 + 1e-9)) {
-      best = value;
-      bestDelay = d;
+  const int half = static_cast<int>(reach / stride);
+  std::vector<double> values;
+  for (int i = -half; i <= half; ++i) values.push_back(correlation.at(i * stride));
+  double highest = 0.0;
+  for (const double v : values) highest = std::max(highest, std::abs(v));
+  // A held note lines up again one period later, nearly as well. Of peaks
+  // within 3% of the best, the smallest move is the true one.
+  double best = values[static_cast<std::size_t>(half)], bestDelay = 0.0, shortest = 1e9;
+  for (int i = -half; i <= half; ++i) {
+    const auto k = static_cast<std::size_t>(i + half);
+    const double v = std::abs(values[k]);
+    const bool peak = (k == 0 || v >= std::abs(values[k - 1])) && (k + 1 == values.size() || v >= std::abs(values[k + 1]));
+    if (peak && v >= 0.97 * highest && std::abs(i) < shortest) {
+      shortest = std::abs(i);
+      best = values[k];
+      bestDelay = i * stride;
     }
   }
   const double sign = best < 0.0 ? -1.0 : 1.0;

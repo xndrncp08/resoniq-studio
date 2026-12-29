@@ -27,7 +27,8 @@ struct PhaseAlignment {
 };
 
 // Both at the same sample rate. For live signals pass the same stretch of
-// both, half a second or more, with something playing.
+// both, half a second or more with several notes: one held note repeats
+// itself, so of its equally good answers the smallest move is given.
 PhaseAlignment alignPhase(const float* first, int firstCount, const float* second, int secondCount, double sampleRate,
                           double maxDelayMs = 5.0);
 

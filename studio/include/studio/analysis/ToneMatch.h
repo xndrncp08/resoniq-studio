@@ -1,7 +1,7 @@
 // Compares a reference recording with the player's own signal and suggests
 // what to change, one adjustable step at a time. It measures tone; it does
-// not and cannot say what equipment made it. Runs off the audio thread, a
-// fraction of a second for a few minutes of audio.
+// not and cannot say what equipment made it. Not for the audio thread, and
+// long enough on a whole song to belong on a worker.
 #pragma once
 
 #include "studio/analysis/EqModel.h"

@@ -19,9 +19,6 @@ T median(std::vector<T> v) {
 }
 
 juce::String text(double value, int decimals = 1) { return juce::String(value, decimals); }
-juce::String hz(double value) {
-  return value < 1000.0 ? juce::String(juce::roundToInt(value)) + " Hz" : juce::String(value / 1000.0, 1) + " kHz";
-}
 
 juce::AudioBuffer<float> clean(const juce::AudioBuffer<float>& in) {
   juce::AudioBuffer<float> out(std::clamp(in.getNumChannels(), 1, 2), in.getNumSamples());
@@ -49,12 +46,15 @@ float loudness(const juce::AudioBuffer<float>& audio, double sampleRate) {
 // holds them up as the note fades. Counting bands and not partials keeps
 // the pitch, and whether only odd harmonics appear, out of it.
 float density(const std::vector<float>& power, double binHz) {
-  const auto at = [&](double hz) { return power.begin() + static_cast<std::ptrdiff_t>(hz / binHz); };
+  const auto at = [&](double hz) {  // a recording may end below 8 kHz
+    return power.begin() + std::min(static_cast<std::ptrdiff_t>(hz / binHz), static_cast<std::ptrdiff_t>(power.size()));
+  };
   const float limit = *std::max_element(at(60.0), at(12000.0)) * 1e-4f;
   const double edge = std::exp2(1.0 / 6.0);
   const int first = thirdAt(500.0), last = thirdAt(8000.0);
   int filled = 0;
-  for (int b = first; b <= last; ++b) filled += *std::max_element(at(thirdHz(b) / edge), at(thirdHz(b) * edge)) > limit;
+  for (int b = first; b <= last; ++b)
+    filled += std::any_of(at(thirdHz(b) / edge), at(thirdHz(b) * edge), [limit](float p) { return p > limit; });
   return static_cast<float>(filled) / static_cast<float>(last - first + 1);
 }
 
@@ -432,6 +432,10 @@ ToneMatchResult matchTone(const juce::AudioBuffer<float>& referenceIn, double re
                           const juce::AudioBuffer<float>& playerIn, double playerRate, const EqBands& playerEq) {
   ToneMatchResult m;
   m.currentEq = m.suggestedEq = playerEq;
+  if (!(std::min(referenceRate, playerRate) >= 8000.0)) {
+    m.problem = "The sample rate must be at least 8 kHz";
+    return m;
+  }
   const auto reference = clean(referenceIn);
   auto player = clean(playerIn);
   m.reference = profile(reference, referenceRate);
@@ -519,7 +523,7 @@ ToneMatchResult matchTone(const juce::AudioBuffer<float>& referenceIn, double re
     s.current = 0.0f;
     s.suggested = best.hz;
     s.unit = "Hz";
-    s.reason = "Below " + hz(0.8 * notes) + " the reference is " + text(-rumble / rumbleBands) +
+    s.reason = "Below " + hzText(0.8 * notes) + " the reference is " + text(-rumble / rumbleBands) +
                " dB quieter than you, and neither of you plays notes there";
     s.confidence = clamp01((rumbleLevel + 45.0) / 25.0) * clamp01(-rumble / rumbleBands / 12.0);
     lowCut = s;
@@ -594,7 +598,7 @@ ToneMatchResult matchTone(const juce::AudioBuffer<float>& referenceIn, double re
     s.suggestedBand = next;
     s.current = now.gainDb;
     s.suggested = next.gainDb;
-    s.reason = "Around " + hz(next.hz) + " the reference is " + text(std::abs(near.difference)) + " dB " +
+    s.reason = "Around " + hzText(next.hz) + " the reference is " + text(std::abs(near.difference)) + " dB " +
                (near.difference < 0.0 ? "quieter" : "louder") + " than you at the same loudness";
     s.confidence = static_cast<float>(near.confidence) * m.confidence;
     m.suggestions.push_back(s);

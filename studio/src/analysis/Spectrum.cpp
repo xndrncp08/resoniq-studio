@@ -208,11 +208,11 @@ Harmonics findHarmonics(PowerSpectrum& spectrum, const float* power, double samp
     const int k = loudestBin(power, bins, expected / binHz - reach, expected / binHz + reach);
     const double level = peakPower(power, bins, k);
     if (n == 1) {
-      if (level <= 1e-20) return out;
-      base = level;
-      out.fundamentalDb = powerToDb(base);
       out.fundamentalHz = static_cast<float>(f0);
       out.clarity = clarity;
+      out.fundamentalDb = powerToDb(level);
+      if (level <= 1e-6 * strongest) return out;
+      base = level;
     } else {
       (n % 2 ? odd : even) += level;
     }
@@ -226,8 +226,9 @@ Harmonics findHarmonics(PowerSpectrum& spectrum, const float* power, double samp
     expected = out.hz[i] + step;
     out.count = n;
   }
+  if (out.count < 2) return out;
   out.thdPercent = static_cast<float>(100.0 * std::sqrt((odd + even) / base));
-  out.oddEvenDb = powerToDb(odd) - powerToDb(even);
+  if (out.count > 2 && odd + even > 1e-9 * base) out.oddEvenDb = powerToDb(odd) - powerToDb(even);
   return out;
 }
 
