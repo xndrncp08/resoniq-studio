@@ -89,6 +89,31 @@ juce::ValueTree makeBlock(const char* type, int id, const juce::File& file, doub
 
 juce::File asset(const char* name) { return juce::File(T3K_TEST_FILES_DIR).getChildFile(name); }
 
+#if __has_include("CabBlend.h")
+// A cabinet with four panned microphones, one kernel for all of them.
+juce::ValueTree makeFourMicCab(int id) {
+  juce::ValueTree block = makeBlock("ir", id, asset("cab-ir-test.wav"));
+  juce::MemoryBlock bytes;
+  asset("cab-ir-test-2.wav").loadFileAsData(bytes);
+  juce::ValueTree mics("Mics");
+  for (int i = 0; i < 4; ++i) {
+    juce::ValueTree mic("Mic");
+    mic.setProperty("pan", i / 3.0f, nullptr);
+    if (i > 0) {
+      mic.setProperty("toneJson",
+                      "{\"id\":9,\"title\":\"Mic\",\"format\":\"ir\",\"models\":[{\"id\":9,"
+                      "\"name\":\"m\",\"model_url\":\"https://test.invalid/mic" +
+                          juce::String(i) + "\"}]}",
+                      nullptr);
+      mic.setProperty("data", bytes, nullptr);
+    }
+    mics.appendChild(mic, nullptr);
+  }
+  block.appendChild(mics, nullptr);
+  return block;
+}
+#endif
+
 struct Rig {
   const char* name;
   std::vector<juce::ValueTree> left;
@@ -111,6 +136,9 @@ std::vector<Rig> makeRigs() {
                                  .getChildFile("wavenet_a1_standard.nam"))},
                   {}});
   rigs.push_back({"a2LiteIr", {nam(1), ir(2)}, {}});
+#if __has_include("CabBlend.h")
+  rigs.push_back({"a2LiteFourMicCab", {nam(1), makeFourMicCab(2)}, {}});
+#endif
   rigs.push_back({"stereoTwoA2LiteTwoIr", {nam(1), ir(2)}, {nam(3), ir(4)}});
   rigs.push_back({"a2Lite2x", {nam(1)}, {}, 2});
   rigs.push_back({"a2Lite4x", {nam(1)}, {}, 4});
