@@ -96,9 +96,9 @@ mock image host serves).
 Captures are compared against captures, before a change and after it:
 
 ```sh
-git stash                    # or check out main
+# on the commit before the change
 $UI --capture /tmp/t3k-before
-git stash pop
+# and with it
 $UI --capture /tmp/t3k-after --ref /tmp/t3k-before
 ```
 
@@ -108,16 +108,16 @@ differs. The worst-tile figure is the one that catches a shifted control:
 one line of misplaced text is a rounding error globally but lights up its
 64px tile. Text and JPEG artwork rasterise identically run to run on one
 machine, so anything non-zero is real. New screens with nothing to diff
-against are reviewed by eye against the Figma mockups.
+against are reviewed by eye.
 
 ## Layout
 
 ```
 plugin/ui/
   NativeEditor.*      AudioProcessorEditor: owns UiPrefs, HttpClient, Tone3000Session,
-                      Services, PluginRoot; scales the 1024-wide design space
+                      Services, PluginRoot; the window's size, zoom and title bar
   NativeUi.cmake      t3k_add_native_ui(<target>), T3kConfig.h, embedded assets
-  assets/             typefaces, rendered equipment, the TONE3000 mark (UiBinaryData);
+  assets/             typefaces and rendered equipment (UiBinaryData);
                       sources and licences in assets/ATTRIBUTION.md
   core/               no JUCE components: Theme, Fonts, Icons (+ generated
                       LucideIcons.h, CustomIcons, GearGlyphs), Design, Paint,
@@ -126,7 +126,8 @@ plugin/ui/
                       DelayedCall, AsyncScope, Result, Help (hint strings),
                       Labels, Pitch, EqMath, KnobScale, MeterScale,
                       MidiCatalog, Alerts, Blur, Bitmap (photos resampled
-                      once at device density), Wheel, WindowFit, Brand
+                      once at device density), Wheel, Brand, Equipment (the
+                      renders), Workspace (where everything goes), WindowChrome
   model/              juce::var → structs: ChainState, Tone, AudioDeviceState,
                       MidiMapState (VarReader); ToneQuery (the browser's
                       filters → the API query string), AudioSearch
@@ -141,8 +142,9 @@ plugin/ui/
                       tone a local file is a copy of), ImageLoader,
                       ConnectionGate, UpdateCheck, ToneLoadFlow,
                       ToneAudition, BrowserState (what the tone browser
-                      keeps between visits), Zoom, Pointer (touch or mouse,
-                      read off the input at run time); the TONE3000 stack:
+                      keeps between visits), Zoom, Panels, Studio (the recorder and
+                      practice tools), Pointer (touch or mouse, read off the
+                      input at run time); the TONE3000 stack:
                       HttpClient, OAuth (PKCE), LoopbackServer, WebAuth (the
                       iOS sign-in sheet), Tone3000Client, ToneSession /
                       Tone3000Session; AudioClip (a recording → the WAV a
@@ -155,11 +157,13 @@ plugin/ui/
   vendor/             third-party code carried in-tree, each with its licence:
                       qrcodegen (Nayuki's QR Code generator, MIT)
   views/              screens, wiring widgets to services: PluginRoot,
-                      PluginHeader, Faceplate, MainScreen, TunerView,
-                      SignInScreen, ...
-    gallery/          ChainView, GalleryLane, ToneTile, AddTile, StereoPanRail
-    block/            BlockDetail, BlockCard, BlockInfoPanel, BlockEqView
-    browser/          ToneBrowser (the Select tone takeover: search + FilterBar over
+                      PluginHeader, ViewTabs, Faceplate, TransportBar, StageView,
+                      SetupView (first launch), TunerView, SignInScreen, ...
+    gallery/          the bench: ChainView, GalleryLane, ToneTile, AddTile, RigStrip
+    block/            Inspector, BlockCard, BlockInfoPanel, BlockEqView
+    track/ lab/       the Track and Lab views (Page.h)
+    practice/         the practice tray
+    browser/          Library (the left panel), PedalShelf, ToneBrowser (search + FilterBar over
                       the card grid, Paginator pinned under it), FilterBar /
                       FilterChip / FilterMenu, ToneCard, Paginator, BrowserPrompt,
                       AudioSearchField (the Audio button and the clip chip)
@@ -171,7 +175,8 @@ plugin/ui/
                       MockBackend, MockSession, MockSignal (the bench's moving
                       signal), Scenarios (drives), Drive (find/click/drag
                       helpers + the a11y audit), Compare, Bench, ProcessStats,
-                      SelfTests, fixtures/
+                      SelfTests, LayoutTests, fixtures/; studio/ holds one file
+                      per Studio area, with its own scenarios and tests
 script/gen-lucide-icons.mjs   regenerates core/LucideIcons.h from the Lucide icon set
 ```
 
@@ -183,17 +188,11 @@ from (`port of KnobControl.tsx`); that is lineage, recorded in
 
 ## Conventions
 
-- **Design space.** Everything is laid out in the 1024 × 578 design box;
-  `NativeEditor` applies one `AffineTransform`. Never scale by hand. The one
-  view that holds its size on screen instead (the tone browser's body, so a
-  bigger window shows more results) counter-scales by `Services::zoom`, the
-  factor the shell publishes on every fit; a `Popover` adopts its anchor's
-  scale, so menus opened from it are 1x too. The 578 is a minimum: a taller
-  window stretches the column between header and faceplate
-  (`core/WindowFit.h`, `PluginRoot::setStretch`), and a screen in that
-  column keeps its title under the header and centres the rest in the room,
-  or fills it. Lay out against `getHeight()`, not the constant; a
-  scenario's `stretch` renders the testbed that way (`main-mono-stretched`).
+- **Room, not scale.** Lay out against `getWidth()` and `getHeight()` in
+  interface points. A larger window shows more; only the zoom magnifies, and
+  only `NativeEditor` applies it. Regions come from `core/Workspace.h`. A view
+  must work from the least room (720 x 440) up: the layout sweep in
+  `testbed/LayoutTests.cpp` fails on anything cut off or overlapping.
 - **Ownership.** `NativeEditor` → `Services` → `PluginRoot` → views. Views
   hold references to the services they use and register as listeners in
   their constructor, deregister in their destructor. No singletons, no
@@ -234,7 +233,7 @@ from (`port of KnobControl.tsx`); that is lineage, recorded in
 - **Pixels.** New or changed visuals get a scenario (an entry in
   `testbed/fixtures/scenarios.json`) and a matching drive in `Scenarios.cpp`
   if it needs one. The before/after capture diff is the acceptance test;
-  a new screen is reviewed by eye against the Figma mockups.
+  a new screen is reviewed by eye.
 - **Logic.** Pure logic (parsers, state machines, math) is tested in
   `testbed/SelfTests.cpp`, one `juce::UnitTest` per file it covers.
 - **Icons.** Lucide glyphs come from `script/gen-lucide-icons.mjs` (add the
