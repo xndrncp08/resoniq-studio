@@ -94,9 +94,9 @@ void TrackView::resized() {
   p.session.setBounds(top.withWidth(lanes));
   p.ruler.setBounds(top.withTrimmedLeft(lanes));
   if (auto* below = lower()) {
-    // On a low page the room has all of it.
-    int height = p.exports != nullptr ? std::min(getHeight(), p.exports->heightFor(getWidth())) : Room::kBest;
-    if (p.room != nullptr && getHeight() < height + kLeastAbove) height = getHeight();
+    // On a low page it has all of it, rather than leave a sliver of a track.
+    int height = p.exports != nullptr ? p.exports->heightFor(getWidth()) : Room::kBest;
+    if (getHeight() < height + (p.exports != nullptr ? Ruler::kHeight + 50 : kLeastAbove)) height = getHeight();
     if (height < getHeight()) area.removeFromBottom(std::min(area.getHeight(), height));
     below->setBounds(0, getHeight() - juce::roundToInt(p.rise.value() * static_cast<float>(height)), getWidth(), height);
   }
@@ -177,6 +177,7 @@ void TrackView::openExports() {
   closeLower();
   parts_->exports = std::make_unique<ExportDeck>(services_);
   parts_->exports->onClose = [this] { closeLowerSoon(); };
+  parts_->exports->onResize = [this] { resized(); };
   raise(*parts_->exports, !wasUp);
 }
 

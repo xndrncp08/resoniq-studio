@@ -35,7 +35,7 @@ public:
   bool isRunning() const { return task_.isRunning(); }
   const juce::String& message() const { return message_; }
 
-  std::function<void()> onClose;
+  std::function<void()> onClose, onResize;  // onResize: heightFor() may have changed
 
   void paint(juce::Graphics&) override;
   void resized() override;

@@ -59,9 +59,10 @@ void AutomationView::sync(int lanesX) {
 }
 
 void AutomationView::resized() {
-  level_.setBounds(12, 9, level_.bestWidth(), 20);
+  const int pad = lanesX_ < 160 ? 7 : 12;
+  level_.setBounds(pad, 9, level_.bestWidth(), 20);
   pan_.setBounds(level_.getRight() + 4, 9, pan_.bestWidth(), 20);
-  close_.setBounds(lanesX_ - 34, 9, 22, 20);
+  close_.setBounds(lanesX_ - pad - 22, 9, 22, 20);
 }
 
 juce::Rectangle<float> AutomationView::graph() const { return getLocalBounds().toFloat().withTrimmedLeft(static_cast<float>(lanesX_)).reduced(0.0f, 9.0f); }

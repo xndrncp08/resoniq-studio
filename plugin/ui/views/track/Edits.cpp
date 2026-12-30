@@ -91,8 +91,12 @@ bool compPieces(SessionData& d, const juce::String& clipId, const juce::String& 
   for (const auto& id : idsOf(piecesOf(d, clipId))) {
     const auto* piece = findClip(d, id).second;
     if (piece == nullptr || piece->takeId == takeId) continue;
-    const auto from = std::max(start, piece->position), to = std::min(end, piece->end());
-    if (to - from <= samples(d, kCutFade) * 2) continue;  // only the crossfade of the next one
+    auto from = std::max(start, piece->position), to = std::min(end, piece->end());
+    const auto sliver = samples(d, kCutFade) * 2;
+    if (to - from <= sliver) continue;  // only the crossfade of the next one
+    // Nor is that left standing where a piece is played over to its end.
+    if (from - piece->position <= sliver) from = piece->position;
+    if (piece->end() - to <= sliver) to = piece->end();
     any |= compTake(d, id, takeId, from, to, samples(d, kCutFade)).isNotEmpty();
   }
   if (any) heal(d, clipId);

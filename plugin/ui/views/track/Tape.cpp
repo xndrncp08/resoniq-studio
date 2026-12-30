@@ -121,7 +121,8 @@ float gainAt(const resoniq::Clip& c, std::int64_t position) {
 }
 
 juce::String gainText(double db) {
-  return (db > 0.04 ? "+" : "") + juce::String(std::abs(db) < 0.05 ? 0.0 : db, 1);
+  if (std::abs(db) < 0.05) return "0.0";
+  return juce::String::fromUTF8(db > 0.0 ? "+" : "\xe2\x88\x92") + juce::String(std::abs(db), 1);
 }
 
 }  // namespace t3k::ui::track::tape

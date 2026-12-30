@@ -83,7 +83,8 @@ void ExportDeck::choose(What what) {
     std::vector<resoniq::CapsuleAsset> stays;
     for (const auto& a : parcel.assets)
       if (!a.redistributable) stays.push_back(a);
-    say(stays.empty() ? juce::String("Everything in it may be passed on.") : listOf(stays) + " will be left out: no licence to pass on.");
+    if (!stays.empty()) say(listOf(stays) + " will be left out: no licence to pass on.");
+    else if (!parcel.assets.empty()) say(listOf(parcel.assets) + " will go along.");
   }
 }
 
@@ -103,7 +104,8 @@ void ExportDeck::light() {
     for (auto& k : groups_[g]->keys) k->setVisible(audio);
   groups_[3]->keys[2]->setEnabled(settings_.type == resoniq::ExportSettings::Type::wav);
   for (auto& g : groups_)
-    for (int i = 0; i < static_cast<int>(g->keys.size()); ++i) g->keys[static_cast<std::size_t>(i)]->setLit(g->lit() == i);
+    for (int i = 0; i < static_cast<int>(g->keys.size()); ++i) g->keys[static_cast<std::size_t>(i)]->setLit(g->lit() == i, theme::kWhite);
+  if (onResize) onResize();
   go_.setWord(task_.isRunning() ? "Cancel" : "Export");
   go_.setTitle(task_.isRunning() ? "Cancel" : "Export");
   resized();
@@ -113,7 +115,7 @@ void ExportDeck::light() {
 int ExportDeck::layOut(int width, bool place) {
   int x = kPad, y = kHeading + 10;
   for (auto& g : groups_) {
-    // The rows keep their number whatever is chosen, so nothing jumps.
+    if (what_ == What::session && g != groups_.front()) break;  // nothing else to choose
     const int w = g->width();
     if (x > kPad && x + w > width - kPad) {
       x = kPad;
@@ -175,8 +177,9 @@ void ExportDeck::exportTo(const juce::File& target) {
   if (data == nullptr || session == nullptr) return;
   auto settings = settings_;
   if (loop_) {
-    settings.start = data->loop.start;
-    settings.end = data->loop.end;
+    const auto loop = services_.studio.workstation().loop();
+    settings.start = loop.start;
+    settings.end = loop.end;
   }
   const bool started = task_.start([this, data, settings, target, what = what_, folder = session->audioFolder(), rigs = services_.backend.rigFiles()](const resoniq::Progress& progress) {
     juce::String text;

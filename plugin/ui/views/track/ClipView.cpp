@@ -128,7 +128,8 @@ void ClipView::paint(juce::Graphics& g) {
                 juce::Justification::centredRight);
     right = std::min(right, static_cast<int>(gain.getX()) - 4);
   }
-  auto line = juce::Rectangle<int>::leftTopRightBottom(tape::kOver + 9, 0, right, tape::kTitle);
+  // Clear of the corner a fade is pulled out by.
+  auto line = juce::Rectangle<int>::leftTopRightBottom(tape::kOver + (hot && getWidth() >= kLeastForCorners ? 17 : 9), 0, right, tape::kTitle);
   if (c->fadeIn.length > 0) line = line.withLeft(std::min(right, std::max(line.getX(), juce::roundToInt(fadeX(*c, true)) + 9)));
   if (line.getWidth() > 26) {
     const auto name = Fonts::sans(10.5f, true);
