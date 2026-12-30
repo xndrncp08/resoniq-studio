@@ -53,6 +53,7 @@
 #include "views/block/BlockCard.h"
 #include "views/browser/FilterChip.h"
 #include "views/browser/Paginator.h"
+#include "views/StereoModeToggle.h"
 #include "views/browser/ToneCard.h"
 #include "views/block/BlockInfoPanel.h"
 #include "views/gallery/ChainView.h"
@@ -6027,14 +6028,15 @@ struct ToggleClickTests : juce::UnitTest {
       const bool was = t->getAccessibilityHandler()->getCurrentState().isChecked();
       // The selected option of a one-of-many choice (Mono / Stereo) stays
       // selected when clicked again: nothing to flip.
-      const bool radioLike = was && dynamic_cast<SegmentedText*>(t->getParentComponent()) != nullptr;
+      const bool oneOfMany = dynamic_cast<SegmentedText*>(t->getParentComponent()) != nullptr ||
+                             dynamic_cast<StereoModeToggle*>(t->getParentComponent()) != nullptr;
       // Point first, as a hand does: tile chrome shows on hover.
       mouse.at(live.centre(*t), false);
       LiveScenario::pump(300);
       auto* group = a11y::enclosingGroup(t.getComponent(), &root);
       mouse.click(live.centre(*t));
       LiveScenario::pump(50);
-      if (t == nullptr || radioLike) continue;
+      if (t == nullptr || (oneOfMany && was)) continue;
       expect(t->getAccessibilityHandler()->getCurrentState().isChecked() != was, name + " flips on click");
       // A click never takes keyboard focus (upstream): nothing in the
       // toggle's group is focused by it.
@@ -6044,7 +6046,7 @@ struct ToggleClickTests : juce::UnitTest {
                name + " does not take focus on click");
       }
       ++flipped;
-      if (!t->isShowing()) continue;
+      if (oneOfMany || !t->isShowing()) continue;
       mouse.at(live.centre(*t), false);
       LiveScenario::pump(300);
       mouse.click(live.centre(*t));
