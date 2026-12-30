@@ -505,7 +505,7 @@ public:
       : Bay(services, "Drums"),
         on_("Drums", help::Key::drumsOn, Key::lettering("On")),
         pattern_("Pattern", help::Key::drumsPattern, {}),
-        metre_("Match the metre", help::Key::drumsMetre, {}),
+        metre_("Match the metre", help::Key::drumsMetre, Key::words("Match")),
         song_("Song", help::Key::drumsSong, Key::lettering("Song")),
         undo_("Undo drums", help::Key::drumsUndo, Key::icon(Icon::Undo2)),
         grid_(practice_),
@@ -560,7 +560,7 @@ public:
     if (!isFolded()) return;
     g.setColour(theme::kMuted);
     g.setFont(Fonts::sans(11.5f));
-    g.drawFittedText(practice_.songMode() ? juce::String("Song") : practice_.shownPattern().name, {8, 96, getWidth() - 16, 44}, juce::Justification::centredTop, 3);
+    g.drawFittedText(practice_.songMode() ? juce::String("Song") : practice_.shownPattern().name, {8, 112, getWidth() - 16, 44}, juce::Justification::centredTop, 3);
   }
 
 private:
@@ -606,14 +606,7 @@ private:
   void syncMetre() {
     // A song brings its own metres one after the other.
     const bool shows = !practice_.metreAgrees() && !practice_.songMode();
-    const auto metre = metreOf(practice_.shownPattern());
-    if (shows == shownMetre_.isNotEmpty() && (!shows || metre == shownMetre_)) return;
-    shownMetre_ = shows ? metre : juce::String();
-    metre_.setFace([metre](juce::Graphics& g, juce::Rectangle<float> box, juce::Colour ink) {
-      auto area = box.reduced(6.0f, 0.0f);
-      Icons::draw(g, Icon::ArrowRight, area.removeFromLeft(11.0f).withSizeKeepingCentre(10.0f, 10.0f), ink);
-      paint::capText(g, metre, area, Fonts::mono(10.5f), 10.5f, ink);
-    });
+    if (shows == std::exchange(shownMetre_, shows)) return;
     resized();
   }
 
@@ -672,7 +665,7 @@ private:
     keys.removeFromRight(kGap);
     undo_.setBounds(keys.removeFromRight(28));
     keys.removeFromRight(kGap);
-    metre_.setVisible(shownMetre_.isNotEmpty());
+    metre_.setVisible(shownMetre_);
     if (metre_.isVisible()) {
       metre_.setBounds(keys.removeFromRight(52));
       keys.removeFromRight(kGap);
@@ -696,7 +689,7 @@ private:
 
   void layOutFolded(juce::Rectangle<int> area) override {
     showOnly({&on_});
-    on_.setBounds(area.removeFromTop(48).withSizeKeepingCentre(54, 40));
+    on_.setBounds(area.withTrimmedTop(28).removeFromTop(44).withSizeKeepingCentre(56, 40));
   }
 
   Key on_, pattern_, metre_, song_, undo_;
@@ -706,8 +699,8 @@ private:
   std::unique_ptr<Knob> swing_, level_;
   std::unique_ptr<KeyGrid> menu_;
   std::unique_ptr<PadPanel> kit_;
-  juce::String swingGesture_, shownMetre_;
-  bool shownSong_ = false;
+  juce::String swingGesture_;
+  bool shownSong_ = false, shownMetre_ = false;
   int shownMost_ = 0, heardStep_ = -1, heardPattern_ = -1;
 };
 

@@ -24,7 +24,7 @@ namespace t3k::ui::practice {
 inline constexpr int kHeadingY = 9, kHeadingHeight = 14;
 inline constexpr int kPad = 14;                // each side of a bay's controls
 inline constexpr int kTop = 32, kBottom = 12;  // around them
-inline constexpr int kFolded = 84;             // a folded bay's width
+inline constexpr int kFolded = 96;             // a folded bay's width
 inline constexpr int kKeyHeight = 26, kGap = 4;
 
 // Loudness as every knob of the tray has it: gain 0..2 on a taper that gives

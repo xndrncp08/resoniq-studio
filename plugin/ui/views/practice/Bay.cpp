@@ -94,7 +94,7 @@ Key::Face Key::labelled(Face glyph, const juce::String& word) {
   return [glyph = std::move(glyph), word](juce::Graphics& g, juce::Rectangle<float> box, juce::Colour ink) {
     const auto font = Fonts::sans(12.0f);
     const float text = Fonts::width(font, word), room = box.getWidth() - 26.0f - text;
-    if (room < 12.0f) {
+    if (room < 4.0f) {
       glyph(g, box, ink);
       return;
     }
@@ -187,7 +187,7 @@ void KeyGrid::resized() {
     const int n = static_cast<int>(i), rows = content_->getHeight() / kCell;
     // Down the columns, as a list is read.
     cells_[i]->setBounds(n / rows * cellWidth_, n % rows * kCell, cellWidth_, kCell);
-    if (cells_[i]->item().lit) scroller_->setViewPosition(0, juce::jlimit(0, content_->getHeight() - scroller_->getHeight(), n % rows * kCell - kCell));
+    if (const int foot = (n % rows + 1) * kCell; cells_[i]->item().lit && foot > scroller_->getHeight()) scroller_->setViewPosition(0, foot - scroller_->getHeight());
   }
   if (actions_.empty()) return;
   area.removeFromTop(2 * kInset + 1);
@@ -252,14 +252,17 @@ void Bay::showAll() {
 }
 
 void Bay::paint(juce::Graphics& g) {
-  paint::panelHeading(g, {0, kHeadingY, getWidth(), kHeadingHeight}, name_, juce::Justification::centred);
+  const juce::Rectangle<int> heading(0, kHeadingY, getWidth(), kHeadingHeight);
+  // Smaller where the longest name would meet the seams.
+  if (folded_) paint::text(g, name_.toUpperCase(), heading, Fonts::panel(8.0f), theme::kMuted, juce::Justification::centred);
+  else paint::panelHeading(g, heading, name_, juce::Justification::centred);
 }
 
 void Bay::resized() {
   if (getWidth() <= 0) return;
   opener_->setBounds(getLocalBounds());
   auto area = getLocalBounds().withTrimmedTop(kTop).withTrimmedBottom(kBottom);
-  if (folded_) layOutFolded(area.reduced(6, 0).withTrimmedBottom(10));
+  if (folded_) layOutFolded(area.reduced(8, 0).withTrimmedBottom(10));
   else layOut(area.reduced(kPad, 0));
 }
 

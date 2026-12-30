@@ -13,6 +13,7 @@ namespace {
 constexpr float kEdge = 5.0f;           // how near a loop's edge counts as on it
 constexpr double kLeastSpan = 2.0;      // seconds the closest look shows
 constexpr double kLeastLoop = 0.1;
+constexpr int kWide = 560;
 
 void playGlyph(juce::Graphics& g, juce::Rectangle<float> box, juce::Colour ink, bool playing) {
   const auto b = box.withSizeKeepingCentre(11.0f, 11.0f);
@@ -315,13 +316,13 @@ public:
     if (isFolded()) {
       g.setColour(theme::kMuted);
       g.setFont(Fonts::sans(11.0f));
-      g.drawFittedText(practice_.hasSong() ? practice_.song().file.getFileNameWithoutExtension() : juce::String("No song"), {10, 96, getWidth() - 20, 58},
+      g.drawFittedText(practice_.hasSong() ? practice_.song().file.getFileNameWithoutExtension() : juce::String("No song"), {10, 112, getWidth() - 20, 58},
                        juce::Justification::centredTop, 4);
       return;
     }
     if (!practice_.hasSong()) return;
     paint::text(g, clockTime(practice_.songPosition()), timeBox_, Fonts::mono(17.0f), shownPlays_ ? theme::kAmber : theme::kWhite);
-    paint::text(g, clockTime(services_.studio.workstation().backing.lengthSeconds()), timeBox_.translated(0, 17), Fonts::mono(9.5f), theme::kSubtle);
+    paint::text(g, clockTime(services_.studio.workstation().backing.lengthSeconds()), timeBox_.translated(0, 1), Fonts::mono(9.5f), theme::kSubtle, juce::Justification::centredRight);
   }
 
   bool isInterestedInFileDrag(const juce::StringArray& files) override { return files.size() == 1; }
@@ -412,12 +413,16 @@ private:
 
   void layOut(juce::Rectangle<int> area) override {
     showAll();
-    const bool has = practice_.hasSong();
+    const int knobs = level_->getHeight() - 6;
+    // With room to spare the wave has the whole height and the dials stand beside it.
+    const bool wide = area.getWidth() >= kWide;
+    auto foot = wide ? area.removeFromRight(3 * 56) : juce::Rectangle<int>();
+    if (wide) area.removeFromRight(14);
     auto keys = area.removeFromTop(kKeyHeight);
     play_.setBounds(keys.removeFromLeft(40));
     keys.removeFromLeft(kGap);
-    close_.setVisible(has);
-    if (has) {
+    close_.setVisible(practice_.hasSong());
+    if (close_.isVisible()) {
       close_.setBounds(keys.removeFromRight(28));
       keys.removeFromRight(kGap);
     }
@@ -425,20 +430,26 @@ private:
     keys.removeFromRight(kGap);
     name_.setBounds(keys.withWidth(std::min(keys.getWidth(), 420)));
     area.removeFromTop(6);
-    const int knobs = level_->getHeight() - 6;
-    auto foot = area.removeFromBottom(knobs);
-    area.removeFromBottom(6);
+    if (!wide) {
+      foot = area.removeFromBottom(knobs);
+      area.removeFromBottom(6);
+    }
     wave_.setBounds(area);
-    auto dials = foot.removeFromRight(3 * 56).translated(6, 0);
-    for (auto* k : {speed_.get(), pitch_.get(), level_.get()}) k->setTopLeftPosition(dials.removeFromLeft(56).getX(), foot.getY());
-    timeBox_ = foot.removeFromTop(20).withWidth(64);
-    foot.removeFromTop(13);
-    loop_.setBounds(foot.removeFromTop(kKeyHeight - 2).withWidth(44));
+    auto dials = wide ? foot.removeFromBottom(knobs) : foot.removeFromRight(3 * 56).translated(6, 0);
+    for (auto* k : {speed_.get(), pitch_.get(), level_.get()}) k->setTopLeftPosition(dials.removeFromLeft(56).getX(), dials.getY());
+    if (wide) {
+      foot = foot.reduced(10, 0).withTrimmedTop(kKeyHeight + 6);
+      loop_.setBounds(foot.removeFromRight(44).removeFromTop(kKeyHeight));
+      timeBox_ = foot.withWidth(80).withHeight(kKeyHeight);
+    } else {
+      timeBox_ = foot.removeFromTop(22).withWidth(76);
+      loop_.setBounds(foot.removeFromBottom(kKeyHeight).withWidth(44));
+    }
   }
 
   void layOutFolded(juce::Rectangle<int> area) override {
     showOnly({&play_});
-    play_.setBounds(area.removeFromTop(48).withSizeKeepingCentre(54, 40));
+    play_.setBounds(area.withTrimmedTop(28).removeFromTop(44).withSizeKeepingCentre(56, 40));
     timeBox_ = {};
   }
 

@@ -464,7 +464,7 @@ private:
   void layOutFolded(juce::Rectangle<int> area) override {
     showOnly({&switch_});
     switch_.setSmall(true);
-    switch_.setBounds(area.removeFromTop(area.getWidth() + 34));
+    switch_.setBounds(area.withSizeKeepingCentre(area.getWidth(), area.getWidth() + 34));
   }
 
   Switch switch_;

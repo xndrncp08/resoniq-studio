@@ -10,7 +10,7 @@ namespace t3k::ui::practice {
 
 namespace {
 
-constexpr float kSwing = 0.60f;  // radians from the middle to a lamp
+constexpr float kSwing = 0.60f;  // radians from the middle to a lamp, at the most
 constexpr double kFlash = 0.22;  // seconds a lamp takes to go out
 
 double now() { return juce::Time::getMillisecondCounterHiRes() / 1000.0; }
@@ -66,25 +66,26 @@ public:
     window.addRoundedRectangle(box.reduced(1.0f), theme::kPanelCorner - 1.0f);
     g.reduceClipRegion(window);
 
-    // As wide a swing as the window has room for, hung as far below it as that takes.
-    const float reach = std::max(20.0f, box.getWidth() / 2.0f - 13.0f), length = reach / std::sin(kSwing);
+    // As wide a swing as the window has room for, hung below it, and further below the wider it is.
+    const float reach = std::max(20.0f, box.getWidth() / 2.0f - 13.0f), length = std::max(reach / std::sin(kSwing), box.getHeight());
+    const float swing = std::asin(reach / length);
     const juce::Point<float> pivot(box.getCentreX(), 13.0f + length);
     const auto at = [&](float angle, float radius) { return pivot.translated(std::sin(angle) * radius, -std::cos(angle) * radius); };
     const double time = now();
     const bool runs = clock_.running();
     const double phase = clock_.phase(time);
     // At a lamp on each beat, at rest in the middle.
-    const float angle = runs ? kSwing * static_cast<float>(-std::cos(juce::MathConstants<double>::pi * phase)) : 0.0f;
+    const float angle = runs ? swing * static_cast<float>(-std::cos(juce::MathConstants<double>::pi * phase)) : 0.0f;
 
     // The scale: a mark for every click between two beats.
     const int clicks = practice_.click().subdivision;
     for (int i = 0; i <= 24; ++i) {
-      const float a = kSwing * (static_cast<float>(i) / 12.0f - 1.0f);
+      const float a = swing * (static_cast<float>(i) / 12.0f - 1.0f);
       g.setColour(theme::kTitanium.withAlpha(i % 12 == 0 ? 0.45f : 0.16f));
       g.drawLine({at(a, length - 9.0f), at(a, length - (i % 12 == 0 ? 15.0f : 13.0f))}, 1.0f);
     }
     for (int i = 1; i < clicks; ++i) {
-      const float a = -kSwing * std::cos(juce::MathConstants<float>::pi * static_cast<float>(i) / static_cast<float>(clicks));
+      const float a = -swing * std::cos(juce::MathConstants<float>::pi * static_cast<float>(i) / static_cast<float>(clicks));
       g.setColour(theme::kTitanium.withAlpha(0.85f));
       g.fillEllipse(juce::Rectangle<float>(3.0f, 3.0f).withCentre(at(a, length - 4.0f)));
     }
@@ -93,7 +94,7 @@ public:
     if (runs) {
       constexpr int kTrail = 9;
       for (int i = kTrail; i > 0; --i) {
-        const auto earlier = kSwing * static_cast<float>(-std::cos(juce::MathConstants<double>::pi * std::max(0.0, phase - i * 0.022)));
+        const auto earlier = swing * static_cast<float>(-std::cos(juce::MathConstants<double>::pi * std::max(0.0, phase - i * 0.022)));
         g.setColour(theme::kAmber.withAlpha(0.10f * static_cast<float>(kTrail - i + 1) / kTrail));
         g.drawLine({at(earlier, length * 0.30f), at(earlier, length - 10.0f)}, 2.4f);
       }
@@ -101,7 +102,7 @@ public:
 
     // The lamps it swings between. An even beat is on the left.
     for (const int side : {0, 1}) {
-      const auto centre = at(side == 0 ? -kSwing : kSwing, length + 2.0f);
+      const auto centre = at(side == 0 ? -swing : swing, length + 2.0f);
       const double since = time - lit_[static_cast<size_t>(side)].at;
       const float glow = static_cast<float>(juce::jlimit(0.0, 1.0, 1.0 - since / kFlash)) * lit_[static_cast<size_t>(side)].strength;
       g.setColour(juce::Colour(0xff2a1507));
@@ -407,7 +408,7 @@ private:
     showOnly({&pendulum_, &tap_});
     tap_.setBounds(area.removeFromBottom(34).reduced(8, 0));
     area.removeFromBottom(8);
-    pendulum_.setBounds(area.reduced(5, 0));
+    pendulum_.setBounds(area.reduced(2, 0));
   }
 
   Pendulum pendulum_;
