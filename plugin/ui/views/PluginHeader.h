@@ -17,7 +17,7 @@
 
 namespace t3k::ui {
 
-class PluginHeader : public juce::Component, private ChainStore::Listener, private ToneSession::Listener {
+class PluginHeader : public juce::Component, private ChainStore::Listener, private ToneSession::Listener, private Studio::Listener {
 public:
   std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override { return a11y::ignoredHandler(*this); }
   explicit PluginHeader(Services& services);
@@ -33,6 +33,10 @@ public:
   void setPanels(bool library, bool inspector);
   void focusLibraryButton() { if (library_.isShowing()) library_.grabKeyboardFocus(); }
 
+  // Whether there is a step to undo and one to redo, in the view in front.
+  std::function<std::pair<bool, bool>()> history;
+  void syncHistory();
+
   std::function<void()> onToggleLibrary, onToggleInspector;
   std::function<void(bool show)> onToggleTuner;
   std::function<void()> onUndo, onRedo, onOpenSettings, onLogin, onLogout;
@@ -42,7 +46,8 @@ public:
   void childBoundsChanged(juce::Component* child) override;  // the snapshots' names
 
 private:
-  void chainChanged(const ChainState& state) override;
+  void chainChanged(const ChainState&) override { syncHistory(); }
+  void studioChanged() override { syncHistory(); }
   // Signed in / out, or the identity refreshed: the account pill's menu
   // and avatar follow the session.
   void sessionChanged() override;

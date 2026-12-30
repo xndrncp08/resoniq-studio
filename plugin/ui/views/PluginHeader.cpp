@@ -85,15 +85,17 @@ PluginHeader::PluginHeader(Services& services)
     c->setExplicitFocusOrder(order++);
 
   services_.chain.addListener(this);
+  services_.studio.addListener(this);
   services_.session.addListener(this);
   sessionChanged();
-  chainChanged(services_.chain.state());
+  syncHistory();
   setTunerShown(false);
 }
 
 PluginHeader::~PluginHeader() {
   services_.session.removeListener(this);
   services_.chain.removeListener(this);
+  services_.studio.removeListener(this);
 }
 
 void PluginHeader::sessionChanged() {
@@ -121,9 +123,11 @@ void PluginHeader::setPanels(bool library, bool inspector) {
   inspector_.setToggleState(inspector, juce::dontSendNotification);
 }
 
-void PluginHeader::chainChanged(const ChainState& state) {
-  undo_.setEnabled(state.canUndo);
-  redo_.setEnabled(state.canRedo);
+void PluginHeader::syncHistory() {
+  const auto& state = services_.chain.state();
+  const auto [canUndo, canRedo] = history ? history() : std::pair{state.canUndo, state.canRedo};
+  undo_.setEnabled(canUndo);
+  redo_.setEnabled(canRedo);
 }
 
 void PluginHeader::paint(juce::Graphics& g) {

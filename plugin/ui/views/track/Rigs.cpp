@@ -66,6 +66,7 @@ void drawRig(juce::Graphics& g, const std::vector<Gear>& gear, juce::Rectangle<f
       high += cm(*name).y;
       wide = std::max(wide, cm(*name).x);
     }
+  constexpr float kFeet = 5.0f;   // of the amplifier, and the air in its picture
   constexpr float kPedal = 1.7f;  // nearer than the rest, and still to be recognised
   float row = 0.0f;
   for (const auto& p : pedals) row += (cm(p).x + 1.5f) * kPedal;
@@ -83,7 +84,7 @@ void drawRig(juce::Graphics& g, const std::vector<Gear>& gear, juce::Rectangle<f
       if (name->isEmpty()) continue;
       const auto size = cm(*name) * scale;
       equipment::draw(g, *name, {area.getCentreX() - size.x / 2.0f, y - size.y, size.x, size.y}, opacity);
-      y -= size.y;
+      y -= size.y - kFeet * scale;
     }
   }
   float x = area.getCentreX() - row * scale / 2.0f;

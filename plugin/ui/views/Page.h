@@ -18,6 +18,9 @@ public:
   // A key pressed with nothing focused, before the transport and the scroller
   // see it. True if it was the page's.
   virtual bool pageKey(const juce::KeyPress&) { return false; }
+  // What the File menu does with the session.
+  enum class Session { create, open, exportIt };
+  virtual void sessionCommand(Session) {}
 };
 
 std::unique_ptr<Page> makeTrackView(Services&);

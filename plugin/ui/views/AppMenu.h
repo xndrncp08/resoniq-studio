@@ -38,6 +38,9 @@ public:
     toStart,
     loop,
     metronome,
+    newSession,
+    openSession,
+    exportSession,
     minimise
   };
 

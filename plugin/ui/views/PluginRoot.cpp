@@ -38,6 +38,7 @@ PluginRoot::PluginRoot(Services& services)
 
   header_.onToggleTuner = [this](bool show) { setTunerShown(show); };
   header_.views().onSelect = [this](StudioView view) { showView(view); };
+  header_.history = [this] { return history(); };
   header_.onUndo = [this] { undo(); };
   header_.onRedo = [this] { redo(); };
   header_.presetBar().beforeSave = [this] { closeTunerThen({}); };
@@ -589,6 +590,12 @@ void PluginRoot::setTunerShown(bool shown) {
   else header_.focusTunerButton();
 }
 
+std::pair<bool, bool> PluginRoot::history() const {
+  if (view() != StudioView::track) return {services_.chain.state().canUndo, services_.chain.state().canRedo};
+  const auto* session = services_.studio.available() ? services_.studio.workstation().session() : nullptr;
+  return {session != nullptr && session->undoName().isNotEmpty(), session != nullptr && session->redoName().isNotEmpty()};
+}
+
 void PluginRoot::undo() {
   closeTunerThen([&] {
     if (view() == StudioView::track) services_.studio.undo();
@@ -638,6 +645,7 @@ void PluginRoot::showView(StudioView view) {
     }
   }
   header_.views().show(view);
+  header_.syncHistory();
   syncTakeovers();
   resized();
   // A page-turner pedal types arrows, so on its own the app takes the keys

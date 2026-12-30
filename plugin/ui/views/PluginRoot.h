@@ -100,6 +100,7 @@ public:
   Page* tray() { return tray_.get(); }
   // The rig's history, or in Track the session's.
   void undo();
+  std::pair<bool, bool> history() const;  // whether there is a step to undo, and one to redo
   void redo();
 
   // Escape's close: the screen in front, by its Back / Close path. False

@@ -126,6 +126,11 @@ bool Studio::open(const juce::File& folder) {
   return true;
 }
 
+bool Studio::restore(const juce::File& backup) {
+  auto* session = available() ? station_->session() : nullptr;
+  return session != nullptr && report(station_->open(juce::File(session->folder()), backup));
+}
+
 bool Studio::close() { return report(station_->close()); }
 
 bool Studio::edit(const juce::String& name, const std::function<bool(resoniq::SessionData&)>& change, const juce::String& gesture) {

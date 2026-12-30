@@ -181,6 +181,9 @@ public:
   virtual juce::var snapshotRig(int index, juce::String& error) = 0;
   // Where the files of kept rigs are: {"file": name} in a rig is one in here.
   virtual juce::File rigFiles() = 0;
+  // Takes in one that came with someone's session. False if it is not what its
+  // name says. Any thread.
+  virtual bool keepRigFile(const juce::File&) = 0;
   // A second engine to play recordings through. Made here, on the message
   // thread; run and thrown away on any other.
   virtual std::unique_ptr<resoniq::RigRenderer> makeRigRenderer() = 0;

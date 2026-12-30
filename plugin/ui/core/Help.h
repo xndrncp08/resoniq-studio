@@ -70,6 +70,8 @@ enum class Key {
   roomHear, roomKeep, roomDrop, roomLive, roomSnapshot, roomPreset, roomClose,
   trackAutomate, trackLaneLevel, trackLanePan, trackLaneClose, trackLanePoints,
   // Track: sessions
+  exportWhat, exportRange, exportType, exportBits, exportLevel, exportGo, exportShow, exportClose,
+  trackImport, sessionNew, sessionRename, sessionExport, sessionBackups, sessionBackup, sessionClose,
   sessionMenu, sessionOpen, welcomeRecord, welcomeSession,
 };
 

@@ -57,6 +57,8 @@ public:
   juce::String sessionName() const;  // empty with none open
   bool create(const juce::String& name);
   bool open(const juce::File& folder);
+  // Goes back to one of Session::backups() of the open session.
+  bool restore(const juce::File& backup);
   bool close();
   bool edit(const juce::String& name, const std::function<bool(resoniq::SessionData&)>&, const juce::String& gesture = {});
   bool undo();

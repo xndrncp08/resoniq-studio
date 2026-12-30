@@ -11,7 +11,10 @@
 #include "views/track/ClipView.h"
 #include "views/track/Deck.h"
 #include "views/track/Edits.h"
+#include "views/track/ExportDeck.h"
 #include "views/track/Room.h"
+#include "views/track/Sessions.h"
+#include "views/track/TrackView.h"
 #include "views/track/Ruler.h"
 
 namespace t3k::ui::testbed {
@@ -113,6 +116,24 @@ void reampRoom(PluginRoot& root, MockBackend& backend) {
   wait(300);
 }
 
+TrackView* trackOf(PluginRoot& root) {
+  return dynamic_cast<TrackView*>(find(root, [](juce::Component& c) { return dynamic_cast<TrackView*>(&c) != nullptr; }));
+}
+
+void exportDeck(PluginRoot& root, MockBackend& backend, ExportDeck::What what) {
+  root.showView(StudioView::track);
+  record(root, backend, 6.0);
+  auto* view = trackOf(root);
+  view->openExports();
+  auto* deck = view->exports();
+  deck->choose(what);
+  if (what == ExportDeck::What::mix) {
+    deck->exportTo(backend.sessionsFolder().getChildFile("Slow blues.wav"));
+    waitFor([&] { return !deck->isRunning(); });
+  }
+  wait(300);
+}
+
 const StudioScenarios scenarios{{
     {"track-empty", "main-mono", R"({"hints": true})",
      [](PluginRoot& root, MockBackend&) {
@@ -170,6 +191,16 @@ const StudioScenarios scenarios{{
      }},
     {"track-room", "main-mono", R"({"hints": true})", [](PluginRoot& root, MockBackend& backend) { reampRoom(root, backend); }},
     {"track-room-small", "main-mono", R"({"hints": true, "width": 720, "height": 440})", [](PluginRoot& root, MockBackend& backend) { reampRoom(root, backend); }},
+    {"track-export", "main-mono", R"({"hints": true})", [](PluginRoot& root, MockBackend& backend) { exportDeck(root, backend, ExportDeck::What::mix); }},
+    {"track-export-session", "main-mono", R"({"hints": true, "width": 720, "height": 440})",
+     [](PluginRoot& root, MockBackend& backend) { exportDeck(root, backend, ExportDeck::What::session); }},
+    {"track-menu", "main-mono", R"({"hints": true})",
+     [](PluginRoot& root, MockBackend& backend) {
+       root.showView(StudioView::track);
+       record(root, backend, 3.0);
+       if (auto* key = find(root, [](juce::Component& c) { return dynamic_cast<SessionKey*>(&c) != nullptr; })) click(root, *key);
+       wait(100);
+     }},
     {"track-recording", "main-mono", R"({"hints": true})",
      [](PluginRoot& root, MockBackend& backend) {
        root.showView(StudioView::track);

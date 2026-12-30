@@ -55,12 +55,16 @@ public:
     keep_.setLit(kept_);
     keep_.setEnabled(!kept_);
     use_.setVisible(rig_.isObject() && !busy && !failed_);
-    drop_.setVisible(run != nullptr);
+    drop_.setVisible(run != nullptr && (isMouseOver(true) || hasKeyboardFocus(true)));
     setTitle(name_ + (busy ? ", rendering" : failed_ ? ", failed" : heard ? ", heard" : ""));
     setToggleState(heard, juce::dontSendNotification);
     resized();
     repaint();
   }
+
+  void mouseEnter(const juce::MouseEvent& e) override { Clickable::mouseEnter(e), sync(); }
+  void mouseExit(const juce::MouseEvent& e) override { Clickable::mouseExit(e), sync(); }
+  void focusOfChildComponentChanged(FocusChangeType) override { sync(); }
 
   void step() {
     const auto* run = room_.reamps_.run(id_);
@@ -97,7 +101,7 @@ public:
     // Light on the wall behind the one that is heard, and on the floor.
     const auto light = [&](juce::Colour c, float strength) {
       const juce::Point<float> at(stage.getCentreX(), stage.getBottom() - stage.getHeight() * 0.45f);
-      g.setGradientFill(juce::ColourGradient(c.withAlpha(strength), at, c.withAlpha(0.0f), at.translated(0.0f, b.getWidth() * 0.62f), true));
+      g.setGradientFill(juce::ColourGradient(c.withAlpha(strength), at, c.withAlpha(0.0f), at.translated(0.0f, b.getWidth() * 0.5f), true));
       g.fillRect(b.withBottom(strip.getY() - 2.0f));
     };
     if (heard) light(theme::kAmber, playing ? 0.20f : 0.13f);

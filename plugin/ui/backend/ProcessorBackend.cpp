@@ -1,5 +1,6 @@
 #include "ProcessorBackend.h"
 
+#include "AppData.h"
 #include "LiveRig.h"
 #include "RigArchive.h"
 
@@ -411,6 +412,12 @@ juce::var ProcessorBackend::snapshotRig(int index, juce::String& error) {
   return error.isNotEmpty() ? juce::var() : rigAfter(rig, [&](auto& engine) { return engine.selectScene(index); }, error);
 }
 juce::File ProcessorBackend::rigFiles() { return t3k::rig_archive::defaultStore(); }
+bool ProcessorBackend::keepRigFile(const juce::File& file) {
+  juce::MemoryBlock bytes;
+  if (!file.loadFileAsData(bytes) || t3k::appdata::contentName(bytes.getData(), bytes.getSize()) != file.getFileName()) return false;
+  const auto store = t3k::rig_archive::defaultStore(), kept = store.getChildFile(file.getFileName());
+  return kept.existsAsFile() || (store.createDirectory() && kept.replaceWithData(bytes.getData(), bytes.getSize()));
+}
 std::unique_ptr<resoniq::RigRenderer> ProcessorBackend::makeRigRenderer() { return std::make_unique<LiveRig>(); }
 juce::var ProcessorBackend::getPerformanceMetrics() { return processor_.getPerformanceMetrics(); }
 

@@ -51,6 +51,14 @@ public:
   void openAddMenu();
   juce::String addTrack(resoniq::TrackKind);
 
+  // Where something dragged in from outside would go.
+  struct Drop {
+    juce::String trackId;  // empty: a track of its own
+    std::int64_t position = 0;
+  };
+  Drop dropAt(juce::Point<int>) const;
+  void showDrop(std::optional<juce::Point<int>>);
+
   std::function<void(const juce::String& clipId)> onRoom;
   std::function<void(const juce::String& trackId)> onImport;
 
@@ -96,6 +104,7 @@ private:
   std::vector<std::unique_ptr<AutomationView>> automation_;
   std::unique_ptr<TinyKey> add_;
   std::unique_ptr<ContextMenu> menu_;
+  std::optional<Drop> drop_;
   std::map<juce::String, float> levels_;  // of the meters, as they fall
 };
 

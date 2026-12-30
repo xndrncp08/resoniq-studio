@@ -363,7 +363,23 @@ std::map<Key, String> buildTable() {
   t[Key::trackLaneClose] = U("Close Lane: what is drawn stays in use.");
   t[Key::trackLanePoints] = U("Click to add a point, drag to move it, double-click to remove it. Shift keeps it in its place in time.");
 
+  t[Key::trackImport] = U("Import Audio: put a file on this track at the play head. You can also drop files on the tracks.");
+  t[Key::exportWhat] = U("Mix: one file. Tracks: one file for each. Session: everything, for someone else to open.");
+  t[Key::exportRange] = U("The whole song, or only what the loop holds.");
+  t[Key::exportType] = U("The kind of file.");
+  t[Key::exportBits] = U("16 for a CD, 24 for most uses, 32 cannot clip.");
+  t[Key::exportLevel] = U("As mixed, or with its loudest point at \u22121 dB. Tracks are all raised alike, so they still add up to the mix.");
+  t[Key::exportGo] = U("Export: choose where to save it.");
+  t[Key::exportShow] = U("Show the export in the Finder.");
+  t[Key::exportClose] = U("Close.");
+
   // Track: sessions
+  t[Key::sessionNew] = U("New Session: the open one is saved and closed.");
+  t[Key::sessionRename] = U("Rename: give the session and its folder another name.");
+  t[Key::sessionExport] = U("Export: the mix, its tracks, or the whole session as one file.");
+  t[Key::sessionBackups] = U("Backups: go back to how the session was when it was saved earlier.");
+  t[Key::sessionBackup] = U("Go back to this one. The session as it is now becomes a backup too.");
+  t[Key::sessionClose] = U("Close: the session is saved first.");
   t[Key::sessionMenu] = U("Session: new, open, rename, export and backups.");
   t[Key::sessionOpen] = U("Open: choose a session's folder.");
   t[Key::welcomeRecord] = U("Record: starts a session and records onto its first track. R.");

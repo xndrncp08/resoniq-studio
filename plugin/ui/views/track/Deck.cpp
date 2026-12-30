@@ -211,6 +211,25 @@ void Deck::paint(juce::Graphics& g) {
 void Deck::paintOverChildren(juce::Graphics& g) {
   const auto view = scroller_.getViewArea();
   paint::scrollFades(g, scroller_.getBounds().toFloat(), 14.0f, view.getY() > 0, view.getBottom() < sheet_->getHeight(), theme::kBlack);
+  if (!drop_) return;
+  const auto x = static_cast<float>(lanesX_ + desk_.timeline.x(static_cast<double>(drop_->position)));
+  auto on = getLocalBounds().toFloat();
+  for (const auto& r : rows_)
+    if (r.trackId == drop_->trackId) on = on.withY(static_cast<float>(r.y - view.getY())).withHeight(static_cast<float>(r.height));
+    else if (drop_->trackId.isEmpty()) on = on.withTop(static_cast<float>(std::min(getHeight() - 24, r.bottom() - view.getY())));
+  g.setColour(theme::kWhite.withAlpha(0.10f));
+  g.fillRect(on.withLeft(x));
+  g.setColour(theme::kWhite);
+  g.fillRect(on.withLeft(x).withWidth(1.5f));
+}
+
+Deck::Drop Deck::dropAt(juce::Point<int> p) const {
+  return {trackAt(p.y + scroller_.getViewPositionY()), p.x < lanesX_ ? 0 : desk_.snap(desk_.timeline.at(p.x - lanesX_), false)};
+}
+
+void Deck::showDrop(std::optional<juce::Point<int>> at) {
+  drop_ = at ? std::optional(dropAt(*at)) : std::nullopt;
+  repaint();
 }
 
 void Deck::resized() {
@@ -606,6 +625,10 @@ void Deck::openTrackMenu(TrackHead& head, juce::Point<int> at) {
   const bool shown = desk_.lane(id).isNotEmpty();
   items.push_back({shown ? "Close lane" : "Automate", std::nullopt, shown ? help::Key::trackLaneClose : help::Key::trackAutomate,
                    [this, id, shown] { desk_.showLane(id, shown ? "" : resoniq::AutomationLane::kLevel); }});
+  if (t->kind != resoniq::TrackKind::bus)
+    items.push_back({juce::String::fromUTF8("Import\xe2\x80\xa6"), std::nullopt, help::Key::trackImport, [this, id] {
+                       if (onImport) onImport(id);
+                     }});
   items.push_back({"Remove", std::nullopt, help::Key::trackRemove, [this, id] {
                      desk_.edit("Remove track", [&](resoniq::SessionData& s) { return resoniq::removeTrack(s, id); });
                    }});
@@ -639,8 +662,11 @@ void Deck::openAddMenu() {
   using resoniq::TrackKind;
   open({{"Guitar", std::nullopt, help::Key::trackAddGuitar, [this] { addTrack(TrackKind::guitar); }},
         {"Audio", std::nullopt, help::Key::trackAddAudio, [this] { addTrack(TrackKind::audio); }},
-        {"Bus", std::nullopt, help::Key::trackAddBus, [this] { addTrack(TrackKind::bus); }}},
-       *add_, {0, -120});
+        {"Bus", std::nullopt, help::Key::trackAddBus, [this] { addTrack(TrackKind::bus); }},
+        {juce::String::fromUTF8("Import\xe2\x80\xa6"), std::nullopt, help::Key::trackImport, [this] {
+           if (onImport) onImport({});
+         }}},
+       *add_, {0, -150});
 }
 
 juce::String Deck::addTrack(resoniq::TrackKind kind) {
