@@ -184,8 +184,13 @@ struct Recorder::Run : juce::Thread {
       }
       changed = true;
     }
+    if (!changed) return;
     // If this fails the last version stays, and the audio itself is safe.
-    if (changed) log.write(logFile);
+    log.write(logFile);
+    std::vector<RecordingSoFar::Pass> passes;
+    for (const auto& p : log.passes) passes.push_back({p.file, p.position, p.length});
+    const juce::ScopedLock lock(errorLock);
+    shown.swap(passes);
   }
 
   void writeOut(int start, int n) {
@@ -237,8 +242,9 @@ struct Recorder::Run : juce::Thread {
   // Shared.
   std::atomic<bool> stopRequested{false}, broken{false}, done{false}, closing{false};
   std::atomic<std::int64_t> lost{0};
-  juce::CriticalSection errorLock;
+  juce::CriticalSection errorLock;  // for the two below; never taken on the audio thread
   juce::String firstError;
+  std::vector<RecordingSoFar::Pass> shown;  // the log's passes, for the message thread
 };
 
 Recorder::Recorder() = default;
@@ -254,6 +260,15 @@ juce::String Recorder::error() const {
   if (run == nullptr) return {};
   const juce::ScopedLock lock(run->errorLock);
   return run->firstError;
+}
+
+RecordingSoFar Recorder::soFar() const {
+  RecordingSoFar all;
+  if (run == nullptr) return all;
+  for (const auto& e : run->log.entries) all.tracks.push_back({e.track.trackId, e.di, e.wet});
+  const juce::ScopedLock lock(run->errorLock);
+  all.passes = run->shown;
+  return all;
 }
 
 juce::Result Recorder::start(const Session& session, const RecordOptions& options) {

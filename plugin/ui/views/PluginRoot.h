@@ -94,6 +94,8 @@ public:
   void showView(StudioView view);
   StudioView view() const { return stage_ != nullptr ? StudioView::stage : pageView_; }
   Page* page() { return page_.get(); }
+  // The same while nothing is over it.
+  Page* frontPage() const;
   PresetBar& presetBar() { return header_.presetBar(); }
   Page* tray() { return tray_.get(); }
   // The rig's history, or in Track the session's.

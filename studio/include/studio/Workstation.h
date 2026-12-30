@@ -64,6 +64,7 @@ public:
   // when the metronome is set to.
   juce::Result record(const Source&);
   bool isRecording() const noexcept { return recorder.isRunning(); }
+  RecordingSoFar recordingSoFar() const { return recorder.soFar(); }  // nothing while none is running
   bool isStarting() const noexcept { return waitingToPlay || metronome.isCountingIn(); }
   void setTempo(const Tempo&, const juce::String& gesture = {});
   void setLoop(const TimeRange&, const juce::String& gesture = {});

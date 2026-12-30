@@ -15,6 +15,9 @@ class Page : public juce::Component {
 public:
   // Where the scroll keys go with nothing focused, if anywhere.
   virtual DragScroller* scroller() { return nullptr; }
+  // A key pressed with nothing focused, before the transport and the scroller
+  // see it. True if it was the page's.
+  virtual bool pageKey(const juce::KeyPress&) { return false; }
 };
 
 std::unique_ptr<Page> makeTrackView(Services&);

@@ -44,6 +44,20 @@ struct RecordFeed {
   const float* wet[2]{};
 };
 
+// A recording that is still running, for drawing it as it grows.
+struct RecordingSoFar {
+  struct Entry {
+    juce::String trackId, di, wet;  // names in the session's Audio folder; empty if there is none
+  };
+  struct Pass {
+    std::int64_t file{0};      // sample of the files where it begins
+    std::int64_t position{0};  // on the timeline
+    std::int64_t length{-1};   // -1: still going
+  };
+  std::vector<Entry> tracks;
+  std::vector<Pass> passes;  // one more each time a loop starts over
+};
+
 class Recorder {
 public:
   Recorder();
@@ -56,6 +70,7 @@ public:
   bool isRunning() const noexcept { return run != nullptr; }
   std::int64_t lostSamples() const noexcept;  // the disk fell behind by this much so far
   juce::String error() const;                 // empty while every file is being written
+  RecordingSoFar soFar() const;               // message thread
 
   // Message thread. Ends the recording, waits for the last samples to arrive
   // (the latency above, a few milliseconds) and puts the takes on their tracks

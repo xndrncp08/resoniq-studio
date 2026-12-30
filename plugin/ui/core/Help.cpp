@@ -24,6 +24,7 @@ String chord(const char* macGlyph, const char* name, const char* gesture) {
 }
 String shift(const char* gesture) { return chord("\u21e7", "Shift", gesture); }
 String alt(const char* gesture) { return chord("\u2325", "Alt", gesture); }
+String command(const char* gesture) { return chord("\u2318", "Ctrl", gesture); }
 
 // Shared legend for every knob (touch has no modifiers or second button).
 const String& knobKeys() {
@@ -313,6 +314,43 @@ std::map<Key, String> buildTable() {
   t[Key::zoomMenu] = U("Zoom: the size of everything in the window.");
   t[Key::zoomActual] = U("Actual Size: 100%.");
   t[Key::zoomFit] = U("Fit to Window: the zoom follows the window's size.");
+
+  // Track: the timeline
+  t[Key::trackRuler] = U("Ruler: click or drag to move the play head. Pinch or ") + command("scroll") + " to zoom, F shows everything.";
+  t[Key::trackLoop] = U("Loop: drag to mark a stretch, click it to turn it on or off.");
+  t[Key::trackLane] = U("Click to move the play head, drag to look further along. + and - zoom, F shows everything.");
+  t[Key::trackSong] = U("Song: click to go there, or drag the frame to look elsewhere.");
+  t[Key::trackAdd] = U("Add Track: guitar, audio or bus.");
+  t[Key::trackAddGuitar] = U("Guitar: records you dry and through the rig at once.");
+  t[Key::trackAddAudio] = U("Audio: for a file, or what you hear without the dry signal.");
+  t[Key::trackAddBus] = U("Bus: one level for several tracks.");
+  t[Key::trackArm] = U("Arm: the next recording goes on this track.");
+  t[Key::trackMute] = U("Mute this track.");
+  t[Key::trackSolo] = U("Solo: hear only this track.");
+  t[Key::trackLevel] = U("Level: drag, Shift for fine steps, double-click for 0 dB.");
+  t[Key::trackPan] = U("Pan: drag, double-click for the middle.");
+  t[Key::trackRename] = U("Rename: also with a double-click on the name.");
+  t[Key::trackRemove] = U("Remove: takes the track out of the session. Its recordings stay in the session's folder.");
+  t[Key::trackClip] = U("Drag to move, ") + command("drag") + " to leave the grid. S splits at the play head, " + command("D") + " duplicates, Delete removes, A reamps. Right-click for more.";
+  t[Key::trackClipEdge] = U("Drag to trim. [ and ] trim to the play head.");
+  t[Key::trackClipFade] = U("Drag the corner to fade. { and } fade to the play head.");
+  t[Key::trackClipGain] = U("Clip level: drag up or down. Shift with the up and down arrows does the same.");
+  t[Key::trackTakes] = U("Takes: lay them out to choose one, or drag over the parts you want. T.");
+  t[Key::trackReamp] = U("Reamp: hear the dry recording through other rigs, side by side. A.");
+  t[Key::trackUseRig] = U("Use This Rig: load the rig this take was played through. Undo brings yours back.");
+  t[Key::trackSplit] = U("Split at the play head. S.");
+  t[Key::trackFadeIn] = U("Fade in up to the play head. {");
+  t[Key::trackFadeOut] = U("Fade out from the play head. }");
+  t[Key::trackCrossfade] = U("Crossfade into the next clip. X.");
+  t[Key::trackLoopClip] = U("Loop: play this stretch round and round.");
+  t[Key::trackDuplicate] = U("Duplicate: a copy right after it. ") + command("D") + ".";
+  t[Key::trackDelete] = U("Delete: the recording stays in the session's folder.");
+
+  // Track: sessions
+  t[Key::sessionMenu] = U("Session: new, open, rename, export and backups.");
+  t[Key::sessionOpen] = U("Open: choose a session's folder.");
+  t[Key::welcomeRecord] = U("Record: starts a session and records onto its first track. R.");
+  t[Key::welcomeSession] = U("Open this session.");
 
   for (auto& [key, value] : t) value = touchify(value);
   return t;

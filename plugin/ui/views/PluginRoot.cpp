@@ -403,6 +403,7 @@ bool PluginRoot::FocusPolicy::keyPressed(const juce::KeyPress& key, juce::Compon
     return false;
   }
   if (focused != nullptr) return false;
+  if (auto* page = root_.frontPage(); page != nullptr && page->pageKey(key)) return true;
   // A screen opened with the mouse leaves nothing focused, so its Escape
   // arrives here rather than through PluginRoot::keyPressed.
   if (key == juce::KeyPress::escapeKey) return root_.closeFrontScreen();
@@ -439,6 +440,11 @@ SettingsScreen* PluginRoot::settingsInFront() const {
   // A modal over the page takes the keyboard with it.
   if (frontModal() != nullptr) return nullptr;
   return settings_.get();
+}
+
+Page* PluginRoot::frontPage() const {
+  const bool covered = frontModal() != nullptr || settings_ != nullptr || stage_ != nullptr || tuner_ != nullptr || signIn_ != nullptr;
+  return covered ? nullptr : page_.get();
 }
 
 DragScroller* PluginRoot::frontScroller() {

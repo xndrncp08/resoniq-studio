@@ -61,6 +61,13 @@ enum class Key {
   // The workspace
   libraryToggle, inspectorToggle, inspectorClose, consoleFold, dividerLibrary, dividerInspector,
   zoomOut, zoomIn, zoomMenu, zoomActual, zoomFit,
+  // Track: the timeline
+  trackRuler, trackLoop, trackLane, trackSong, trackAdd, trackAddGuitar, trackAddAudio, trackAddBus,
+  trackArm, trackMute, trackSolo, trackLevel, trackPan, trackRename, trackRemove,
+  trackClip, trackClipEdge, trackClipFade, trackClipGain, trackTakes, trackReamp, trackUseRig, trackSplit,
+  trackFadeIn, trackFadeOut, trackCrossfade, trackLoopClip, trackDuplicate, trackDelete,
+  // Track: sessions
+  sessionMenu, sessionOpen, welcomeRecord, welcomeSession,
 };
 
 // The (touch-reworded when applicable) copy for a key.
