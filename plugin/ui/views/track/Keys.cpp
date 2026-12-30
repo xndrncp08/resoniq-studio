@@ -42,6 +42,8 @@ void TinyKey::paintButton(juce::Graphics& g, bool over, bool down) {
   const bool lit = getToggleState();
   paint::key(g, box, {over, down, lit && light_ == theme::kAmber}, 4.0f);
   const float push = down ? 0.5f : -0.5f;
+  // Chosen, but nothing that sounds.
+  if (lit && light_ == theme::kWhite) paint::border(g, box.reduced(0.5f).translated(0.0f, push), 4.0f, theme::kWhite.withAlpha(0.6f));
   if (lamp_) {
     const auto lamp = box.withSizeKeepingCentre(9.0f, 9.0f).translated(0.0f, push);
     if (lit) {
