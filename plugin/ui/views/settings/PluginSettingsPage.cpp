@@ -86,8 +86,8 @@ private:
 PluginSettingsPage::PluginSettingsPage(Services& services)
     : FormStack(form::kSectionGap),
       services_(services),
-      infoBar_("Show Info Bar",
-               "Shows help text on hover explaining what elements do, plus keyboard shortcuts and a CPU meter."),
+      hints_("Show Hints",
+               "The strip along the bottom says what the control under the pointer does, and its shortcut."),
       showGate_("Show Gate", "Reduces unwanted noise like hum and hiss while you're playing."),
       showPitch_("Show Pitch Shift",
                  "Transpose your instrument up or down without retuning or use a MIDI expression pedal for "
@@ -130,7 +130,7 @@ PluginSettingsPage::PluginSettingsPage(Services& services)
                  "Spreads the work across CPU cores for more headroom: stereo chains process in parallel, and "
                  "oversampled NAM models split across cores. Doesn't change the sound."),
       midi_("MIDI Mapping",
-            "Control the plugin from pedals and knobs. Mappings are saved with the plugin and work in your DAW too."),
+            "Control Studio from pedals and knobs. Mappings are saved with it and work in your DAW too."),
       midiSection_(services),
       presets_("Presets",
                "Export your presets, with their NAM and IR files, to a ZIP file as a backup or to move them to "
@@ -151,9 +151,9 @@ PluginSettingsPage::PluginSettingsPage(Services& services)
       update_({}, FormButton::cta()),
       updateBox_(update_, static_cast<float>(update_.preferredHeight())),
       version_(juce::String(), form::kSmallPx, theme::kSubtle) {
-  // Info Bar.
-  infoBar_.onChange = [this](bool on) { services_.hints.setEnabled(on); };
-  add(display_, infoBar_);
+  // Hints.
+  hints_.onChange = [this](bool on) { services_.hints.setEnabled(on); };
+  add(display_, hints_);
 
   // Gate / pitch: view settings the faceplate reads from the same keys.
   showGate_.onChange = [this](bool on) { services_.prefs.setBool(UiPrefs::kShowGateControl, on); };
@@ -278,7 +278,7 @@ void PluginSettingsPage::prefChanged(const juce::String& key) {
 }
 
 void PluginSettingsPage::syncPrefs() {
-  infoBar_.setValue(services_.hints.enabled());
+  hints_.setValue(services_.hints.enabled());
   showGate_.setValue(services_.prefs.getBool(UiPrefs::kShowGateControl, true));
   showPitch_.setValue(services_.prefs.getBool(UiPrefs::kShowPitchControl, false));
   const bool size = services_.prefs.getBool(UiPrefs::kShowBlockSizeControl, false);

@@ -1,5 +1,5 @@
-// Tokens of the settings form language: keys and wells on raised section
-// panels, amber switches, 15px/600 labels over 14px muted body copy. Every
+// Tokens of the settings form language: keys and wells on one plate, seams
+// between its sections, slide switches with a lamp in the slot, 15px/600 labels over 14px muted body copy. Every
 // settings-style surface (the Settings takeover, System Settings, inline
 // alerts) draws from here so the fields render identically.
 #pragma once
@@ -13,11 +13,10 @@ namespace t3k::ui::form {
 
 // FIELD_BORDER: zinc-700.
 inline const juce::Colour kFieldBorder{0xff3d3933};
-// Between the rows of a section, and what a new section adds: the padding of
-// the two panels that meet there and the space between them.
+// Between the rows of a section, and what a new section adds for the seam.
 inline constexpr int kSectionGap = 26;
-inline constexpr int kPanelPad = 22, kPanelGap = 14;
-inline constexpr int kPanelLead = 2 * kPanelPad + kPanelGap - kSectionGap;
+inline constexpr int kPanelPad = 30;
+inline constexpr int kPanelLead = 2 * kPanelPad - kSectionGap;
 // Help line → control, and control → caption.
 inline constexpr int kControlGap = 16;
 
@@ -38,9 +37,6 @@ inline constexpr float kBodyPx = 14;
 inline constexpr float kBodyLineHeight = 1.45f;
 inline constexpr float kSmallPx = 12;
 
-// PillToggle track colours.
-inline const juce::Colour kToggleOn{0xffff9f2e};
-inline const juce::Colour kToggleOff{0xff6f685f};
 // Row hover fill on selectable lists (channel rows, MIDI inputs).
 inline const juce::Colour kRowHover = juce::Colours::white.withAlpha(0.06f);
 // Selected / hovered option fill in a dropdown.

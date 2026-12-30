@@ -4,6 +4,7 @@
 // bordered icon-titled card (SettingsGroup) and the (i) tip line.
 #pragma once
 
+#include <cmath>
 #include <functional>
 #include <memory>
 
@@ -14,11 +15,13 @@
 
 namespace t3k::ui {
 
-// Label + help + control. Children go into content() (a FormStack); an
-// optional fixed-size component sits at the label's right (setLabelExtra).
+// Label + help + control: the control under them, or beside them where the
+// row is wide. Children go into content() (a FormStack); an optional
+// fixed-size component sits at the label's right (setLabelExtra).
 class FieldRow : public FormItem {
 public:
   static constexpr int kHelpGapTop = 8;
+  static constexpr float kWideFrom = 680, kWideText = 0.36f, kWideGap = 40;
 
   FieldRow(const juce::String& label, const juce::String& help = {});
 
@@ -40,6 +43,12 @@ public:
 
 private:
   float headerHeight() const;
+  bool wide(float width) const { return width >= kWideFrom; }
+  static float textWidth(float width) { return std::round(width * kWideText); }
+  // The label and its help line.
+  float textHeight(float width) const {
+    return headerHeight() + (help_.isVisible() ? kHelpGapTop + help_.heightFor(width) : 0.0f);
+  }
 
   FormLabel label_;
   juce::Component* extra_ = nullptr;
@@ -140,7 +149,7 @@ private:
 
   juce::String title_;
   const char* iconSvg_;
-  FormStack content_{form::kControlGap};
+  FormStack content_{form::kSectionGap};
 };
 
 // (i) glyph beside a line or two of white body copy, vertically centred.

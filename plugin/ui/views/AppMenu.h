@@ -15,6 +15,7 @@ class AppMenu : public juce::MenuBarModel, public juce::ApplicationCommandTarget
 public:
   enum Command {
     settings = 1,
+    setUp,
     newRig,
     savePreset,
     undo,

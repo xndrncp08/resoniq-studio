@@ -12,6 +12,7 @@ AppMenu::AppMenu(PluginRoot& root) : root_(root) {
   setApplicationCommandManagerToWatch(&commands_);
   juce::PopupMenu app;
   app.addCommandItem(&commands_, settings);
+  app.addCommandItem(&commands_, setUp);
   setMacMainMenu(this, &app);
 }
 
@@ -56,6 +57,7 @@ void AppMenu::getCommandInfo(juce::CommandID command, juce::ApplicationCommandIn
   const auto panel = [&](Panels::Id id) { return services.panels.isOpen(id); };
   switch (command) {
     case settings: return describe(juce::String::fromUTF8("Settings\xe2\x80\xa6"), ',', cmd);
+    case setUp: return describe(juce::String::fromUTF8("Plug In\xe2\x80\xa6"), 'u', cmd, root_.setup() != nullptr);
     case newRig: return describe("New Rig", 'n', cmd, false, !state.atDefault);
     case savePreset: return describe(juce::String::fromUTF8("Save Preset\xe2\x80\xa6"), 's', cmd);
     case newSession: return describe("New Session", 'n', cmd | shift);
@@ -103,6 +105,7 @@ bool AppMenu::perform(const InvocationInfo& info) {
   };
   switch (info.commandID) {
     case settings: root_.openSettings(); return true;
+    case setUp: root_.setSetupShown(true); return true;
     case newRig: root_.presetBar().startNew(); return true;
     case savePreset:
       root_.closeSettings();

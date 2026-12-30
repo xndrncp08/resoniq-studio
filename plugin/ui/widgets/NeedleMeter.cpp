@@ -15,8 +15,8 @@ constexpr float kRestBelow = -0.045f;          // the pin left of the scale
 constexpr float kPaperX = 0.075f, kPaperTop = 0.10f, kPaperBottom = 0.115f;
 }  // namespace
 
-NeedleMeter::NeedleMeter(MeterStore& meters, UiClock& clock, juce::String meterId, const juce::String& name)
-    : meters_(meters), clock_(clock), id_(std::move(meterId)), name_(name), travel_(travel(meters.level(id_))) {
+NeedleMeter::NeedleMeter(UiClock& clock, std::function<float()> level, const juce::String& name)
+    : clock_(clock), level_(std::move(level)), name_(name) {
   setInterceptsMouseClicks(false, false);
   setTitle(name + " level");
   clock_.addListener(this);
@@ -39,7 +39,7 @@ float NeedleMeter::travel(float db) {
 }
 
 void NeedleMeter::tick() {
-  const float target = travel(meters_.level(id_));
+  const float target = travel(level_());
   const float next = travel_ + (target - travel_) * (target > travel_ ? kRise : kFall);
   if (std::abs(next - travel_) < 0.0008f) return;
   travel_ = next;

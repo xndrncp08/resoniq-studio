@@ -21,7 +21,7 @@ public:
       : prefs_(prefs),
         library_{"studio.library", prefs.getBool("studio.library", false),
                  prefs.get("studio.libraryWidth").getIntValue(), workspace::kLibrary},
-        inspector_{"studio.inspector", prefs.getBool("studio.inspector", true),
+        inspector_{"studio.inspector", prefs.getBool("studio.inspector", false),
                    prefs.get("studio.inspectorWidth").getIntValue(), workspace::kInspector},
         console_{"studio.console", prefs.getBool("studio.console", true), 0, {}},
         tray_{"studio.tray", prefs.getBool("studio.tray", false), 0, {}} {}

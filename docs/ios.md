@@ -1,5 +1,8 @@
 # iOS (iPad) build
 
+> TONE3000's own notes, kept for the iOS code in this tree. Studio is not built
+> for iOS, and the workflows named here are in the TONE3000 repository.
+
 iPad port of the plugin: the Standalone app with the AUv3 plugin embedded in
 it (see AUv3 below), the same C++ and the same JUCE UI, with every difference
 gated. `#if JUCE_IOS` covers the platform code; the UI reads two compile-time

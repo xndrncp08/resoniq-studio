@@ -14,6 +14,7 @@ constexpr int kChromeLift = theme::faceplateChromeLift(theme::kKnobSizeSecondary
 Knob::Options thresholdKnob() {
   Knob::Options o;
   o.label = "Gate";
+  o.caption = "";
   o.size = theme::kKnobSizeSecondary;
   o.thumb = Knob::Thumb::secondary;
   o.scale = &scales::gateDb();

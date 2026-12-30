@@ -12,6 +12,7 @@
 namespace t3k::ui {
 
 namespace {
+constexpr const char* kSetUpPref = "studio.setUp";
 constexpr int kToastGap = 24;    // over the console
 constexpr int kSettleMs = 160;   // after the last change of size
 
@@ -131,6 +132,14 @@ PluginRoot::PluginRoot(Services& services)
   updateNoticeChanged();
   authFlowChanged();
   sessionChanged();
+  // A new player starts by plugging in. Whoever has gear on the bench has done so.
+  if (services_.studio.available() && !services_.prefs.getBool(kSetUpPref, false)) {
+    const auto& state = services_.chain.state();
+    const bool empty = std::none_of(std::begin(kChainSides), std::end(kChainSides), [&](ChainSide side) {
+      return std::any_of(state.lane(side).begin(), state.lane(side).end(), [](const ChainItem& item) { return item.isTone(); });
+    });
+    if (empty) setSetupShown(true);
+  }
   // Queued after the initial store notifications so the sample is present
   // when the host first hands keyboard focus to this editor.
   if (dialogPreviewEnabled() && envFlag("T3K_DIALOG_PREVIEW_ON_OPEN")) {
@@ -348,10 +357,12 @@ void PluginRoot::bannerChanged() {
     banner_.setSpec(*active);
     describeBanner(*active);
   }
-  if (banner_.isVisible() == active.has_value()) return;
-  banner_.setVisible(active.has_value());
+  // The set-up says what a banner about the devices would.
+  const bool shown = active.has_value() && setup_ == nullptr;
+  if (banner_.isVisible() == shown) return;
+  banner_.setVisible(shown);
   resized();
-  if (arrives) help::announce(plainText(active->content));
+  if (arrives && shown) help::announce(plainText(active->content));
 }
 
 void PluginRoot::describeBanner(const BannerSpec& spec) {
@@ -444,14 +455,14 @@ SettingsScreen* PluginRoot::settingsInFront() const {
 }
 
 Page* PluginRoot::frontPage() const {
-  const bool covered = frontModal() != nullptr || settings_ != nullptr || stage_ != nullptr || tuner_ != nullptr || signIn_ != nullptr;
+  const bool covered = frontModal() != nullptr || settings_ != nullptr || setup_ != nullptr || stage_ != nullptr || tuner_ != nullptr || signIn_ != nullptr;
   return covered ? nullptr : page_.get();
 }
 
 DragScroller* PluginRoot::frontScroller() {
   if (frontModal() != nullptr) return nullptr;  // behind a scrim: nothing moves
   if (settings_ != nullptr) return &settings_->scroller();
-  if (stage_ != nullptr || tunerShown() || signInShown()) return nullptr;  // none of them scrolls
+  if (setup_ != nullptr || stage_ != nullptr || tunerShown() || signInShown()) return nullptr;  // none of them scrolls
   if (page_ != nullptr) return page_->scroller();
   if (library_ != nullptr && places_.libraryFloats) return &library_->scroller();
   if (inspector_ != nullptr && places_.inspectorFloats) return &inspector_->scroller();
@@ -526,6 +537,10 @@ bool PluginRoot::closeFrontScreen() {
     closeSettings();  // returns focus to settingsOpener_
     return true;
   }
+  if (setup_ != nullptr) {
+    setSetupShown(false);
+    return true;
+  }
   if (stage_ != nullptr) {
     showView(pageView_);
     return true;
@@ -596,6 +611,33 @@ std::pair<bool, bool> PluginRoot::history() const {
   return {session != nullptr && session->undoName().isNotEmpty(), session != nullptr && session->redoName().isNotEmpty()};
 }
 
+void PluginRoot::setSetupShown(bool shown) {
+  if (shown == (setup_ != nullptr)) return;
+  if (shown) {
+    closeSettings();
+    setTunerShown(false);
+    showView(StudioView::rig);
+    setup_ = std::make_unique<SetupView>(services_);
+    setup_->onStep = [this](int direction) { header_.presetBar().step(direction); };
+    setup_->onDone = [this] {
+      // From a key inside the view: once its click has unwound.
+      juce::MessageManager::callAsync([self = juce::Component::SafePointer<PluginRoot>(this)] {
+        if (self != nullptr) self->setSetupShown(false);
+      });
+    };
+    addAndMakeVisible(*setup_);
+    setup_->toBehind(&overlay_);
+    services_.hints.setHover({});
+  } else {
+    setup_.reset();
+    services_.prefs.setBool(kSetUpPref, true);
+  }
+  bannerChanged();
+  syncTakeovers();
+  resized();
+  if (setup_ != nullptr) setup_->grabKeyboardFocus();  // for Escape
+}
+
 void PluginRoot::undo() {
   closeTunerThen([&] {
     if (view() == StudioView::track) services_.studio.undo();
@@ -612,7 +654,7 @@ void PluginRoot::redo() {
 
 bool PluginRoot::transportKey(const juce::KeyPress& key) {
   auto& studio = services_.studio;
-  if (!studio.available() || key.getModifiers().isAnyModifierKeyDown() || settings_ != nullptr) return false;
+  if (!studio.available() || key.getModifiers().isAnyModifierKeyDown() || settings_ != nullptr || setup_ != nullptr) return false;
   if (key.isKeyCode(juce::KeyPress::spaceKey)) studio.togglePlay();
   else if (key.isKeyCode('R')) studio.toggleRecord();
   else if (key.isKeyCode(juce::KeyPress::returnKey)) studio.toStart();
@@ -621,6 +663,7 @@ bool PluginRoot::transportKey(const juce::KeyPress& key) {
 }
 
 void PluginRoot::showView(StudioView view) {
+  if (setup_ != nullptr) setSetupShown(false);
   if (view == this->view()) return;
   if (view == StudioView::stage) {
     showChainThen({});
@@ -778,7 +821,7 @@ void PluginRoot::inspect(const std::string& blockId) {
 // What a screen covers is hidden, not left painting underneath: the meters
 // tick at 30 Hz and would otherwise repaint for nothing.
 void PluginRoot::syncTakeovers() {
-  const bool stage = stage_ != nullptr, signIn = signInShown(), tuner = tunerShown();
+  const bool stage = stage_ != nullptr || setup_ != nullptr, signIn = signInShown(), tuner = tunerShown();
   const bool rig = pageView_ == StudioView::rig;
   header_.setVisible(!stage);
   hintBar_.setVisible(!stage);
@@ -900,6 +943,7 @@ void PluginRoot::resized() {
   libraryEdge_.setBounds(places_.library.withLeft(places_.library.getRight() - 1).expanded(Divider::kGrab / 2, 0));
   inspectorEdge_.setBounds(places_.inspector.withWidth(1).expanded(Divider::kGrab / 2, 0));
   if (signIn_) signIn_->setBounds(places_.body);
+  if (setup_) setup_->setBounds(getLocalBounds());
   if (stage_) stage_->setBounds(getLocalBounds().withTrimmedTop(places_.banner.getHeight()));
   if (stage_ && banner_.isVisible()) banner_.setBounds(getLocalBounds().removeFromTop(AppBanner::kHeight));
 

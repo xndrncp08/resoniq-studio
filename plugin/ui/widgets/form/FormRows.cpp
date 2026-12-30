@@ -36,26 +36,22 @@ float FieldRow::headerHeight() const {
 }
 
 float FieldRow::heightFor(float width) const {
-  float h = headerHeight();
-  h += help_.isVisible() ? kHelpGapTop + help_.heightFor(width) + form::kControlGap : form::kControlGap;
-  return h + content_.heightFor(width);
+  if (wide(width))
+    return std::max(textHeight(textWidth(width)), content_.heightFor(width - textWidth(width) - kWideGap));
+  return textHeight(width) + form::kControlGap + content_.heightFor(width);
 }
 
 void FieldRow::resized() {
-  const auto width = static_cast<float>(getWidth());
+  const auto full = static_cast<float>(getWidth());
+  const float width = wide(full) ? textWidth(full) : full;
   const float headerH = headerHeight();
   placeChild(label_, {0, (headerH - label_.heightFor(0)) / 2, label_.preferredWidth() + 2, label_.heightFor(0)});
   if (extra_ != nullptr)
-    extra_->setTopLeftPosition(getWidth() - extra_->getWidth(),
+    extra_->setTopLeftPosition(static_cast<int>(width) - extra_->getWidth(),
                                static_cast<int>(std::round(subpixelTop() + (headerH - extra_->getHeight()) / 2)));
-  float y = headerH;
-  if (help_.isVisible()) {
-    const float helpH = help_.heightFor(width);
-    placeChild(help_, {0, y + kHelpGapTop, width, helpH});
-    y += kHelpGapTop + helpH;
-  }
-  y += form::kControlGap;
-  placeChild(content_, {0, y, width, content_.heightFor(width)});
+  if (help_.isVisible()) placeChild(help_, {0, headerH + kHelpGapTop, width, help_.heightFor(width)});
+  const float x = wide(full) ? width + kWideGap : 0.0f, y = wide(full) ? 0.0f : textHeight(width) + form::kControlGap;
+  placeChild(content_, {x, y, full - x, content_.heightFor(full - x)});
 }
 
 // ToggleRow

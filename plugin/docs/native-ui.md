@@ -8,9 +8,11 @@ component's layout numbers come from (§6), how it is tested (§7) and the
 networking cases it has to survive (§8). The working guide (build, testbed,
 conventions) is [`plugin/ui/README.md`](../ui/README.md).
 
-The layout was ported from a React implementation of the same design. That
-source is not in the tree; components that took their numbers from it name
-the file in their header comment, and §6 maps those names to the C++.
+The first version of this UI was TONE3000's, ported from React. Studio
+replaced its layout, look and equipment, and kept its services, text engine,
+accessibility and tests. A component that still takes numbers from the
+original names the React file in its header comment, and §6 maps those names
+to the C++.
 
 ---
 
@@ -38,9 +40,9 @@ the file in their header comment, and §6 maps those names to the C++.
   its constants come from the design's theme and that component's styles,
   not from eyeballing screenshots. The name is lineage: the reason a number
   is what it is. A component with no React ancestor needs no such note.
-- **1 design px = 1 JUCE logical unit.** The root component is laid out in
-  the fixed `1024 × 578(+chrome)` design space and scaled with one
-  `AffineTransform`; children never see the scale.
+- **The window is room, the zoom is size.** Views are laid out in interface
+  points for whatever room there is (§5.1). The zoom is one `AffineTransform`
+  on the root; children never see it, and nothing else scales the interface.
 - **The UI never touches audio state directly.** All reads and writes go
   through `ui::Backend`, implemented by `ProcessorBackend` in the plugin and
   `MockBackend` in the testbed.
@@ -83,19 +85,21 @@ TONE3000Processor ──► ProcessorBackend : ui::Backend ◄── MockBackend
                        │  HintBus            │   help text + pin
                        │  Toast, Banners     │
                        │  Pointer            │   touch or mouse, from the input that arrives
-                       │  UiPrefs            │   PropertiesFile; see README "Settings and where they live"
+                       │  UiPrefs            │   PropertiesFile; see engine.md, "Settings and where they live"
                        └──────────┬──────────┘
                                   │
-                 PluginRoot (1024 × H design space, AffineTransform scaled)
-                 ├─ PluginHeader ─ PresetBar / AccountMenu / StereoModeToggle
-                 ├─ AppBanner (window grows first, then the strip appears)
-                 ├─ middle: ChainView | BlockDetail | TunerView
-                 ├─ Faceplate (knobs, Gate / Pitch / Spread / Align groups)
-                 │  (ToneBrowser takes over middle + Faceplate while open;
-                 │   SignInScreen takes the same slot while a sign-in runs)
-                 ├─ HintBar
-                 └─ overlay layer: Settings, ConnectionModal, UpdateNotice,
-                    popovers (ContextMenu, ImageDeckPanel, ...), ToastView
+                 RootViewport (scrolls a window smaller than the least layout)
+                 └─ PluginRoot (places every region: core/Workspace.h)
+                    ├─ PluginHeader ─ ViewTabs / PresetBar / AccountMenu
+                    ├─ AppBanner
+                    ├─ Library │ ChainView (the bench) │ Inspector
+                    │  (or a Page over all three: Track, Lab)
+                    ├─ practice tray
+                    ├─ Faceplate (the console; folds to a bar)
+                    ├─ HintBar (the strip: TransportBar, hints, load, zoom)
+                    ├─ StageView, SetupView (cover the window), TunerView
+                    └─ overlay layer: Settings, ConnectionModal, UpdateNotice,
+                       popovers (ContextMenu, ImageDeckPanel, ...), ToastView
 ```
 
 Ownership: `NativeEditor` owns `Services` then `PluginRoot`; components hold
@@ -127,47 +131,25 @@ stack; `widgets/` are reusable controls that know nothing about services;
 
 ## 5. Technical decisions
 
-### 5.1 Scaling and stretch
-`core/WindowFit.h` decides how a window box holds the design, for the editor
-and the testbed host alike. The width picks the scale (`s = w/1024`), and
-`root.setTransform(AffineTransform::scale(s))` applies it, top-anchored and
-horizontally centred. Mouse coordinates are transformed by JUCE. Text
-rendered through a scale transform uses the platform rasteriser at the final
-size, so glyphs stay crisp.
+### 5.1 The window and the zoom
+`workspace::arrange` (`core/Workspace.h`) is a pure function from the room to
+the place of every region. Rail, console and strip keep their heights, the side
+panels keep the widths they were dragged to, and the bench takes the rest, so a
+larger window shows more. When the bench would fall under `kBenchMin` the panels
+give up width, then float over it; when the tray would squeeze it, the console
+folds. Rooms from the least to 3840 wide are checked in the self-tests.
 
-The height is free above the aspect-locked minimum `minDesignH = 578 +
-bannerHeight + hintBarDelta`. Whatever the box has over `minDesignH * s`
-becomes the root's *stretch* (`PluginRoot::setStretch`, design px, capped at
-`design::kMaxStretch`): the content column between header and faceplate
-grows by it while header, faceplate and chrome strips keep their heights.
-Screens in the column keep their title row under the header and centre the
-content below it in the room (`ChainView`'s lanes, `BlockDetail`'s card) or
-fill it (the tone browser, Settings, the tuner, sign-in). At stretch 0
-nothing differs from the fixed design. A box too short for its width (a host
-that refused a resize) scales by height instead and letterboxes
-horizontally, so the UI is never squished or clipped.
+The zoom (`services/Zoom.h`, 75 to 200 %) is the only thing that magnifies. Fit
+to Window lets the window choose it instead, so that the whole workspace stays
+in view. `NativeEditor` divides the window by the zoom to get the room, and
+applies the zoom as the root's transform: text and paths are rasterised at the
+final size, and `equipment::draw` resamples each render to the exact device
+pixels. While a window is being dragged it draws from the nearest size it has
+and redraws when the drag rests.
 
-`design::FitConstrainer` is the matching resize policy for desktop windows:
-width between 1x and `kMaxScale`, height from the minimum for that width up
-to `kMaxStretch` more design px. It overrides `checkBounds` (the standalone
-window and corner drags go through it) and keeps its static limits pointed
-at the current width for hosts that only read min/max (VST3, CLAP). iOS has
-no resize at all: the kiosk window hands the editor the screen, and a 4:3
-iPad in landscape stretches the column by roughly 90 design px instead of
-letterboxing.
-
-The scale and the stretch persist on the processor as `editorScale` and
-`editorStretch` (with `editorExtraHeight` for the chrome), so a window
-reopens at the shape it was left in.
-
-The shell also publishes `s` as `Services::zoom`. The tone browser's body
-(everything under the ← SELECT TONE row) subscribes and counter-scales by it
-(`setTransform(scale(1/s))` over the same design-space area, bounds in
-screen pixels), so the search box, filter row and cards hold their 1x size
-and a larger window shows more: the controls widen with the column, the
-cards fill two columns, three once three fit at the default 392px card
-width. `Popover` adopts its anchor's scale relative to the overlay layer, so
-the filter menus opened from that body are 1x as well.
+A room smaller than 720 x 440 (a small window at a high zoom) scrolls in
+`views/RootViewport.h` instead of squeezing. Window size, zoom, panel widths and
+what is open persist; a host project keeps its own editor size.
 
 ### 5.2 Fonts
 Archivo (text; its expanded cut letters the hardware and headings) and Martian
@@ -650,7 +632,7 @@ component's layout came from. The React files are not in the tree.
 
 | React | C++ (`plugin/ui/...`) | Notes |
 | --- | --- | --- |
-| `Plugin.tsx` | `views/PluginRoot`, `views/MainScreen` | screen switching, banner/hint choreography |
+| `Plugin.tsx` | `views/PluginRoot` | screen switching, banner/hint choreography |
 | `PluginHeader.tsx` | `views/PluginHeader` | |
 | `Tone3000Logo.tsx`, `T3kMark.tsx` | `core/Brand` | vector paint |
 | `PresetBar.tsx` | `views/PresetBar` (with its save and browse panels) | rename text entry, MIDI PC badge |
@@ -663,7 +645,7 @@ component's layout came from. The React files are not in the tree.
 | `ImageDeckPanel.tsx` | `views/ImageDeckPanel` | |
 | `ChainView.tsx`, `GalleryLane.tsx`, `GalleryBlock.tsx` | `views/gallery/ChainView`, `GalleryLane`, `GalleryTile`, `ToneTile`, `AddTile`, `GalleryGeometry`, `StereoPanRail` | drag and drop §5.9 |
 | `TileMenu.tsx` | `widgets/ContextMenu`, `widgets/MenuRow` | |
-| `ChainBlock.tsx`, `chainLayout.tsx`, `BlockInfoPanel.tsx`, `ModelSelect.tsx` | `views/block/BlockDetail`, `BlockCard`, `ToneMeta`, `BlockInfoPanel`, `widgets/ModelSelect` | |
+| `ChainBlock.tsx`, `chainLayout.tsx`, `BlockInfoPanel.tsx`, `ModelSelect.tsx` | `views/block/Inspector`, `BlockCard`, `ToneMeta`, `BlockInfoPanel`, `widgets/ModelSelect` | |
 | `BlockEqView.tsx`, `EqSliders.tsx`, `SpectrumBackdrop.tsx`, `eqMath.ts`, `eqShared.ts` | `views/block/BlockEqView`, `EditableChip`, `core/EqMath` | |
 | `BlockLed.tsx`, `BlockMeter.tsx`, `DbMeter.tsx`, `meterColor.ts` | `widgets/BlockLed`, `widgets/EnergyGlow`, `widgets/DotMeter`, `widgets/DbMeter`, `core/MeterScale` | |
 | `GearIcon.tsx`, `FormatBadge.tsx`, `AvatarFallback.tsx`, `RetryLoadBadge.tsx`, `LoadingDots.tsx` | `core/GearGlyphs`, `widgets/FormatBadge`, `widgets/Avatar`, `widgets/RetryLoadBadge`, `widgets/LoadingDots` | |

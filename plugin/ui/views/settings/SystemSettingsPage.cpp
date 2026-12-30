@@ -95,7 +95,7 @@ public:
   void paintButton(juce::Graphics& g, bool over, bool down) override {
     const auto box = getLocalBounds().toFloat();
     paint::key(g, box, {over && isEnabled(), down && isEnabled(), false}, form::kFieldRadius);
-    const auto fg = playing_ ? form::kToggleOn : disabled_ ? theme::kSubtle : theme::kWhite;
+    const auto fg = playing_ ? theme::kAmber : disabled_ ? theme::kSubtle : theme::kWhite;
     const auto font = Fonts::sans(form::kFieldPx);
     const float lineH = static_cast<float>(Fonts::normalLineHeight(form::kFieldPx));
     const float textW = Fonts::width(font, getButtonText());
