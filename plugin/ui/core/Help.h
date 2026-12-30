@@ -61,6 +61,17 @@ enum class Key {
   // The workspace
   libraryToggle, inspectorToggle, inspectorClose, consoleFold, dividerLibrary, dividerInspector,
   zoomOut, zoomIn, zoomMenu, zoomActual, zoomFit,
+  // The practice tray
+  practiceOpen,
+  clickPendulum, clickBeat, clickMetre, clickSubdivision, clickCountIn, clickTap, clickLevel,
+  drumsOn, drumsPattern, drumsChoose, drumsCopy, drumsReset, drumsEmpty, drumsDelete, drumsMetre, drumsUndo, drumsSong,
+  drumsPad, drumsSteps, drumsBars, drumsAddBar, drumsDropBar, drumsSwing, drumsLevel,
+  padLevel, padPan, padTune, padDecay,
+  songPart, songAddPart, songDropPart,
+  loopSwitch, loopTrack, loopStop, loopStopAll, loopUndo, loopRedo, loopReverse, loopHalf, loopBar, loopFoot,
+  loopClear, loopRestore, loopKeep, loopSave, loopSaveMix, loopToTrack, loopPan, loopLevel,
+  footSwitch, footPlay, footStop, footUndo, footClear,
+  songPlay, songFile, songClose, songFollow, songWave, songLoop, songSpeed, songPitch, songLevel,
 };
 
 // The (touch-reworded when applicable) copy for a key.
