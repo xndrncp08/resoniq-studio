@@ -237,6 +237,10 @@ struct WindowTests : juce::UnitTest {
               const auto wrong = faults(root, *region);
               expect(wrong.isEmpty(), where + ": " + wrong);
             }
+            // The console fits without scrolling, with the modules it has at first.
+            if (auto* console = findView<Faceplate>(root))
+              if (auto* output = drive::find(*console, [](juce::Component& c) { return dynamic_cast<Knob*>(&c) != nullptr && c.getTitle() == "Output"; }))
+                expect(root.getLocalBounds().contains(root.getLocalArea(output, output->getLocalBounds())), where + ": the output level is out of sight");
           }
       }
     }

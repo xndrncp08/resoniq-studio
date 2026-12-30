@@ -78,6 +78,7 @@ private:
   IconButton fold_{Icon::ChevronDown, 20, 14};
   LiveDotMeter foldedIn_, foldedOut_;
   DragScroller scroller_{DragScroller::Axis::horizontal};
+  juce::Component bed_;  // what the scroller moves: the board at the scale it is shown at
   std::unique_ptr<Board> board_;
   std::vector<Module> modules_;
 

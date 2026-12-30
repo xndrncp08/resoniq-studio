@@ -18,8 +18,10 @@ namespace {
 
 constexpr int kHeadingY = 9, kHeadingHeight = 14;
 constexpr int kFootPad = 10;
-constexpr int kModulePad = 18;  // each side of a module's controls, at the least
-constexpr int kMostPad = 44;    // and at the most: past it the modules keep to the middle
+constexpr int kModulePad = 18;  // each side of a module's controls, with room for everything
+constexpr int kLeastPad = 10;   // in a narrow window
+constexpr int kMostPad = 44;    // at the most: past it the modules keep to the middle
+constexpr float kLeastScale = 0.8f;  // narrower still the plate shrinks to this, and only then scrolls
 constexpr int kGroupGap = 10;   // knob ↔ companion within a group
 constexpr int kToneGap = 18;    // between the three tone knobs
 constexpr int kLadderHeight = 74, kLadderGap = 14;
@@ -298,7 +300,8 @@ Faceplate::Faceplate(Services& services)
   for (auto* meter : {&foldedIn_, &foldedOut_}) addChildComponent(meter);
   foldedIn_.setClipName("Input");
   foldedOut_.setClipName("Output");
-  scroller_.setViewedComponent(board_.get(), false);
+  bed_.addAndMakeVisible(*board_);
+  scroller_.setViewedComponent(&bed_, false);
   scroller_.setFocusMargin(kModulePad);
   addAndMakeVisible(scroller_);
 
@@ -426,9 +429,11 @@ void Faceplate::syncFlags() {
   imageDim_.setHelpText(help::text(dualMono ? help::Key::spreadDualMono : help::Key::spreadMonoOutput));
   imageDim_.setOff(!stereoChains && (!stereoOutput || dualMono));
 
+  const bool companions = autoBalance_.isVisible() || balance_.isVisible();
   autoBalance_.setVisible(stereoChains || dualMono);
   autoBalance_.setOn(services_.autoBalance.listening());
   balance_.setVisible(balanceActive);
+  if ((autoBalance_.isVisible() || balance_.isVisible()) != companions) layOutBoard();  // a narrow one gave their place away
   syncMeters();
 }
 
@@ -499,7 +504,8 @@ void Faceplate::layOutBoard() {
   };
   std::vector<Part> parts;
   const int inputWidth = DbMeter::kWidth + kLadderGap + primary + (inputMode_->isVisible() ? kGroupGap + inputMode_->getWidth() : 0);
-  const int outputWidth = box + kGroupGap + secondary + kGroupGap + primary + kLadderGap + DbMeter::kWidth;
+  const int companions = box + kGroupGap + secondary + kGroupGap;
+  const int outputWidth = companions + primary + kLadderGap + DbMeter::kWidth;
   parts.push_back({"Input", inputWidth});
   if (gate) parts.push_back({"Gate", GateGroup::kWidth});
   if (pitch) parts.push_back({"Pitch", PitchGroup::kWidth});
@@ -520,9 +526,16 @@ void Faceplate::layOutBoard() {
   }
   inputNeedle_.setVisible(needles);
   outputNeedle_.setVisible(needles);
-  const int pad = juce::jlimit(kModulePad, kMostPad, (room - total()) / (2 * count));
+  // Inactive companions keep their place, unless something needs it.
+  const bool balance = autoBalance_.isVisible() || balance_.isVisible() || total() + count * 2 * kModulePad <= room;
+  if (!balance) parts.back().width -= companions;
+  const int pad = juce::jlimit(kLeastPad, kMostPad, (room - total()) / (2 * count));
   const int width = total() + 2 * pad * count;
-  board_->setSize(std::max(room, width), scroller_.getHeight());
+  const float scale = juce::jlimit(kLeastScale, 1.0f, static_cast<float>(room) / static_cast<float>(width));
+  const auto scaled = [scale](int n) { return juce::roundToInt(static_cast<float>(n) / scale); };
+  board_->setTransform(juce::AffineTransform::scale(scale));
+  board_->setBounds(0, 0, std::max(scaled(room), width), scaled(scroller_.getHeight()));
+  bed_.setSize(std::max(room, juce::roundToInt(static_cast<float>(width) * scale)), scroller_.getHeight());
 
   // Section children are placed in board coordinates, then the sections
   // shrink around them.
@@ -572,11 +585,11 @@ void Faceplate::layOutBoard() {
   spread_.setTopLeftPosition(0, 0);
   align_.setTopLeftPosition(0, 0);
 
-  // [=][Bal][Output]: inactive companions keep their place.
+  // [=][Bal][Output]
   x = next(i++);
   autoBalance_.setTopLeftPosition(x, chromeY);
   balance_.setTopLeftPosition(x + box + kGroupGap, knobY(secondary));
-  output_.setTopLeftPosition(balance_.getX() + secondary + kGroupGap, knobY(primary));
+  output_.setTopLeftPosition(balance ? x + companions : x, knobY(primary));
   outputMeter_.setTopLeftPosition(output_.getX() + primary + kLadderGap, ladderY);
   if (needles) outputNeedle_.setBounds(outputMeter_.getRight() + kNeedleGap, needleY, kNeedleWidth, kNeedleHeight);
 
