@@ -76,9 +76,13 @@ public:
     const auto loopStart = static_cast<std::int64_t>(range >> 32);
     const auto loopEnd = static_cast<std::int64_t>(range & 0xffffffff);
     bool jumped = isOn && !wasPlaying;
-    if (const auto target = pendingSeek.exchange(-1); target >= 0) {
+    if (auto target = pendingSeek.load(); target >= 0) {
       now = target;
       jumped = true;
+      // Shown before the request is cleared, or position() would go back in
+      // between. A newer request stays, for the next callback.
+      published.store(target);
+      pendingSeek.compare_exchange_strong(target, -1);
     }
     wasPlaying = isOn;
     int done = 0;

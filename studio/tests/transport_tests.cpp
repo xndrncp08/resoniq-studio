@@ -78,6 +78,21 @@ TEST(Transport, PlaysAndReportsTheStartAsAJump) {
   EXPECT_EQ(t.position(), 200);
 }
 
+// The view asks for the position while the audio thread is inside a block.
+TEST(Transport, ASeekIsNeverSeenToGoBack) {
+  Transport t;
+  t.seek(24000);
+  EXPECT_EQ(t.position(), 24000);
+  t.process(64, [&](const Segment& s) {
+    EXPECT_EQ(s.position, 24000);
+    EXPECT_EQ(t.position(), 24000);
+    if (s.offset == 0) t.seek(48000);  // another one, meanwhile, waits for the next block
+    EXPECT_EQ(t.position(), 48000);
+  });
+  EXPECT_EQ(t.position(), 48000);
+  EXPECT_EQ(run(t, 64)[0].position, 48000);
+}
+
 TEST(Transport, LoopSplitsTheBlockAndWraps) {
   Transport t;
   t.setLoop(50, 150);

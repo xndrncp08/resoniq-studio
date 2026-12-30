@@ -166,7 +166,6 @@ TEST(OutputSafetyTest, StaysSilentWhileTheAmpIsRebuilt) {
   restoreLane(proc, amps);
   proc.getParameters().getParameter("osEnabled")->setValueNotifyingHost(1.0f);
   proc.getParameters().getParameter("osFactor")->setValueNotifyingHost(1.0f);
-  prepare(proc);
   const auto loaded = [&] {
     const juce::var chain = proc.getChainState(-1)["chain"];
     for (int i = 0; i < 3; ++i)
@@ -176,15 +175,19 @@ TEST(OutputSafetyTest, StaysSilentWhileTheAmpIsRebuilt) {
   };
   const auto in = makeSine(kBlock, 1000.0, 0.25f);
   int waited = 0;
-  while (waited < 300) {
-    const auto out = processStereo(proc, in, kBlock).first;
-    if (loaded())
-      break;
-    ++waited;
-    ASSERT_EQ(peakOf(out), 0.0f);
-    juce::Thread::sleep(1);
+  // On a busy machine a rebuild can be over before the first callback: try again.
+  for (int attempt = 0; waited == 0 && attempt < 20; ++attempt) {
+    prepare(proc);
+    while (waited < 300) {
+      const auto out = processStereo(proc, in, kBlock).first;
+      if (loaded())
+        break;
+      ++waited;
+      ASSERT_EQ(peakOf(out), 0.0f);
+      juce::Thread::sleep(1);
+    }
   }
-  EXPECT_GT(waited, 0) << "the rebuild was over before the first callback";
+  EXPECT_GT(waited, 0) << "every rebuild was over before the first callback";
   EXPECT_TRUE(waitForChainLoaded(proc));
   EXPECT_GT(peakOf(processStereo(proc, makeSine(24000, 1000.0, 0.25f), kBlock).first, 12000), 0.0f);
 }
