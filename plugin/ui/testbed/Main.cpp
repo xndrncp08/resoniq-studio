@@ -11,6 +11,8 @@
 
 #include <juce_gui_extra/juce_gui_extra.h>
 
+#include <cstdlib>
+
 #if JUCE_MAC
 #include <CoreFoundation/CoreFoundation.h>
 #endif
@@ -155,6 +157,12 @@ public:
   bool moreThanOneInstanceAllowed() override { return true; }
 
   void initialise(const juce::String& commandLine) override {
+    // A crash says where on the console, and leaves no "quit unexpectedly"
+    // window on the screen of whoever is using the Mac meanwhile.
+    juce::SystemStats::setApplicationCrashHandler([](void*) {
+      std::cerr << "UiTestbed crashed\n" << juce::SystemStats::getStackBacktrace() << std::endl;
+      std::_Exit(139);
+    });
 #if JUCE_MAC
     // After a crashed or killed run macOS asks whether to reopen windows, in
     // a modal alert that would hold up every later run.
