@@ -665,6 +665,30 @@ struct TrackTests : juce::UnitTest {
       expectEquals(static_cast<int>(b.clip().takes.size()), 1);
     });
 
+    beginTest("the rig changes along the song: a clip is cut and its second half played through another");
+    with([&](Bench& b) {
+      record(b.root, b.backend, 4.0);
+      b.studio.workstation().seek(kBar);
+      wait(40);
+      b.desk.select({b.clip().id});
+      expect(b.view.deck().split());
+      const auto pieces = piecesOf(b.data(), b.clip().id);
+      expectEquals(static_cast<int>(pieces.size()), 2);
+      if (pieces.size() != 2) return;
+      const auto left = pieces[0]->id, right = pieces[1]->id;
+      b.view.openRoom(right);
+      auto* room = b.view.room();
+      expect(room != nullptr);
+      if (room == nullptr) return;
+      room->addPreset(b.root.services().presets.presets()[1].id, "Other");
+      const auto& runs = room->reamps().runs();
+      expect(waitFor([&] { return !runs.empty() && runs[0]->isDone(); }));
+      expect(room->keep(runs[0]->id));
+      const auto rigOf = [&](const juce::String& id) { return resoniq::findClip(b.data(), id).second->take()->rig["activePresetName"].toString(); };
+      expect(rigOf(left) != rigOf(right), rigOf(left) + " then " + rigOf(right));
+      expect(resoniq::findClip(b.data(), left).second->end() >= resoniq::findClip(b.data(), right).second->position, "with no gap between them");
+    });
+
     beginTest("the room, the session and the window can be closed while a rig is still loading");
     for (const int way : {0, 1, 2}) {
       const auto started = juce::Time::getMillisecondCounter();
