@@ -32,6 +32,9 @@ public:
     virtual void midiMapChanged() {}
     // A MIDI control mapped to the tuner fired: open or close the screen.
     virtual void tunerToggleRequested() {}
+    // A MIDI control mapped to the recorder or a practice tool was pressed
+    // (MidiMapper::kStudioTargets).
+    virtual void studioControlPressed(const juce::String& /*targetId*/) {}
   };
   void addListener(Listener* l) { listeners.add(l); }
   void removeListener(Listener* l) { listeners.remove(l); }

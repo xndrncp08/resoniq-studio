@@ -1,5 +1,7 @@
 #include "MidiMapper.h"
 
+#include <algorithm>
+
 namespace {
 
 constexpr const char* kModeNames[] = {"absolute", "toggle", "momentary"};
@@ -32,6 +34,12 @@ int MidiMapper::sceneTargetFor(const juce::String& targetId) {
     return -1;
   const int index = static_cast<int>(targetId[5]) - '1';
   return index >= 0 && index < 4 ? index : -1;
+}
+
+int MidiMapper::studioTargetFor(const juce::String& targetId) {
+  const auto* found = std::find_if(std::begin(kStudioTargets), std::end(kStudioTargets),
+                                   [&](const char* id) { return targetId == id; });
+  return found == std::end(kStudioTargets) ? -1 : static_cast<int>(found - std::begin(kStudioTargets));
 }
 
 //==============================================================================
@@ -210,6 +218,10 @@ void MidiMapper::applyEvent(Mapping& mapping, const juce::MidiMessage& msg) {
         pendingTap.store(juce::Time::getMillisecondCounterHiRes());
         triggerAsyncUpdate();
         return;
+      case Kind::studio:
+        pendingStudio[static_cast<size_t>(mapping.studioIndex)].fetch_add(1);
+        triggerAsyncUpdate();
+        return;
       case Kind::parameter: {
         // To the end of the range it is further from.
         auto& param = *mapping.param;
@@ -367,18 +379,19 @@ MidiMapper::Mapping MidiMapper::makeMapping(const juce::String& targetId, Source
   const int stepDelta = targetId == kPresetNextTarget || targetId == kSceneNextTarget   ? 1
                         : targetId == kPresetPrevTarget || targetId == kScenePrevTarget ? -1
                                                                                         : 0;
-  const int scene = sceneTargetFor(targetId);
+  const int scene = sceneTargetFor(targetId), studio = studioTargetFor(targetId);
   const Kind kind = sceneStep                   ? Kind::sceneStep
                     : stepDelta != 0            ? Kind::presetStep
                     : targetId == kTapTarget    ? Kind::tapTempo
                     : scene >= 0                ? Kind::scene
+                    : studio >= 0               ? Kind::studio
                     : targetId == kStereoTarget ? Kind::stereoMode
                     : targetId == kTunerTarget  ? Kind::tuner
                     : block.index >= 0          ? Kind::blockPower
                                                 : Kind::parameter;
   auto* param = kind == Kind::parameter ? parameters.getParameter(targetId) : nullptr;
   jassert(kind != Kind::parameter || param != nullptr);  // callers validate the id first
-  Mapping mapping{targetId, kind, param, block.index, block.right, stepDelta, scene, source,
+  Mapping mapping{targetId, kind, param, block.index, block.right, stepDelta, scene, studio, source,
                   number};
   mapping.mode = defaultMode(mapping);
   return mapping;
@@ -448,6 +461,11 @@ void MidiMapper::handleAsyncUpdate() {
 
   if (const double tap = pendingTap.exchange(0.0); tap > 0.0 && onTap)
     onTap(tap);
+
+  for (size_t i = 0; i < pendingStudio.size(); ++i)
+    for (int presses = pendingStudio[i].exchange(0); presses > 0; --presses)
+      if (onStudioControl)
+        onStudioControl(kStudioTargets[i]);
 
   // 3. Tell the UI, but only when the map/learn state actually moved;
   //    performance events alone shouldn't cause settings re-pulls.

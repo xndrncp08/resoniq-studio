@@ -91,6 +91,8 @@ public:
   void setLevel(float gain) noexcept { level.store(practice::bounded(gain, 0.0f, 2.0f)); }
   void selectPattern(int index) noexcept { wantedPattern.store(index); }  // while playing, at the next bar
   void setSongMode(bool v) noexcept { songMode.store(v); }                // needs a song in the project
+  // A pad played by hand, 1..127: sounds with the next block, whether or not the sequence runs.
+  void hit(DrumVoice v, int velocity) noexcept { pads[static_cast<size_t>(v)].store(practice::bounded(velocity, 0, 127)); }
 
   // State for a UI: any thread. -1 while nothing plays.
   int currentStep() const noexcept { return (shown.load() & 0xff) - 1; }  // counted from the pattern's first bar
@@ -104,10 +106,12 @@ private:
   struct Place;
   Place find(const DrumProject&, std::int64_t position, double quarter) const noexcept;
   void play(const DrumPattern&, const DrumProject&, int step) noexcept;
+  std::uint32_t roll() noexcept;
 
   std::atomic<bool> on{true}, songMode{false};
   std::atomic<float> level{0.8f};
   std::atomic<int> wantedPattern{0}, shown{0};
+  std::array<std::atomic<int>, kDrumVoices> pads{};  // velocities waiting to be played
   practice::Handoff<DrumProject> project;
   std::unique_ptr<DrumSynth> synth;
   // Audio thread.

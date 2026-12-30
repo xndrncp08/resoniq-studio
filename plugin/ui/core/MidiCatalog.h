@@ -34,6 +34,10 @@ struct MappableTarget {
 // up to 64): enough for any realistic pedalboard without burying the picker.
 inline constexpr int kBlockPowerTargets = 12;
 
+// The group of the recorder's and the practice tools' controls, which only the
+// app has.
+inline constexpr const char* kStudioGroup = "Studio";
+
 const std::vector<MappableTarget>& mappableTargets();
 const MappableTarget* targetById(const juce::String& id);
 
