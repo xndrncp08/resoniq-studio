@@ -375,6 +375,8 @@ void Practice::forgetCleared() {
 }
 
 bool Practice::saveLoop(const juce::File& file, bool allOfThem) {
+  // shortcut: writes on the message thread, as the engine asks (one loop 20 ms, a mix that is long in
+  // coming round 1 to 2 s), until Looper can export while the device is being changed.
   const auto& looper = station().looper;
   const auto result = allOfThem ? looper.exportMix(file) : looper.exportTrack(loop_, file);
   toast_.show(result.wasOk() ? "Saved " + file.getFileName() : result.getErrorMessage());
