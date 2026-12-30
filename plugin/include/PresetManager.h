@@ -18,9 +18,8 @@
  *   <user data dir>/TONE3000/Presets/Factory/...         (read-only factory)
  *   <system data dir>/TONE3000/Presets/Factory/...       (installer-shipped)
  *
- * The system Factory folder is where installers drop shipped presets
- * (macOS /Library/Application Support, Windows ProgramData); on iOS there is
- * no installer, so it is FactoryPresets inside the app bundle. Both Factory
+ * The system Factory folder holds the shipped presets: FactoryPresets inside
+ * the app bundle on macOS and iOS, ProgramData on Windows. Both Factory
  * dirs are scanned; a user-Factory file with the same id wins so local
  * overrides of a shipped preset are possible.
  *

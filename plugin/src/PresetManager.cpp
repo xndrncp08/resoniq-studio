@@ -61,7 +61,11 @@ juce::File PresetManager::defaultSystemFactoryDir() {
     bundle = bundle.getParentDirectory().getParentDirectory();
   return bundle.getChildFile("FactoryPresets");
 #elif JUCE_MAC
-  return juce::File("/Library/Application Support/Resoniq Studio/Presets/Factory");
+  // The app carries them (plugin/CMakeLists.txt), so copying it is the whole
+  // installation. The plugins read the installed app's.
+  const juce::String inside = "Contents/Resources/FactoryPresets";
+  const auto own = juce::File::getSpecialLocation(juce::File::currentApplicationFile).getChildFile(inside);
+  return own.isDirectory() ? own : juce::File("/Applications/Resoniq Studio.app").getChildFile(inside);
 #elif JUCE_WINDOWS
   // ProgramData; matches the Inno Setup {commonappdata} destination.
   return juce::File::getSpecialLocation(juce::File::commonApplicationDataDirectory)
