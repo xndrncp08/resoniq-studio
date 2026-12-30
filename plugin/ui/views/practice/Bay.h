@@ -56,7 +56,7 @@ public:
   // Three- to five-letter labels set as the console's lettering.
   static Face lettering(const juce::String&);
   // The glyph alone, and its word beside it once the key has the room.
-  static Face labelled(Face glyph, const juce::String& word);
+  static Face labelled(Face glyph, const juce::String& word, const juce::String& longest);
 
 private:
   Face face_;

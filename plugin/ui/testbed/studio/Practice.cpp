@@ -168,6 +168,36 @@ const StudioScenarios scenarios{{
        clickTitled(root, "Snare", /*right=*/true);
        wait(200);
      }},
+    {"practice-recording", "main-mono", R"({"zoom": 2, "width": 1920, "height": 1080})",
+     [](PluginRoot& root, MockBackend& backend) {
+       openTray(root);
+       root.services().practice.stomp();
+       playAlong(backend, 1.6);
+     }},
+    {"practice-overdub", "main-mono", R"({"zoom": 0.75, "width": 1280, "height": 800})",
+     [](PluginRoot& root, MockBackend& backend) {
+       auto& practice = root.services().practice;
+       openTray(root);
+       practice.stomp();
+       backend.playAudio(1.5);
+       practice.stomp();
+       playAlong(backend, 0.3);
+       practice.clearLoop();
+       practice.restoreLoop();
+       practice.stomp();
+       playAlong(backend, 0.2);
+       practice.stomp();
+       playAlong(backend, 0.6);
+       practice.selectLoop(4);
+       practice.setBarQuantise(true);
+       root.services().studio.togglePlay();
+       practice.stomp();
+       playAlong(backend, 0.1);
+       practice.setBarQuantise(false);
+       practice.selectLoop(0);
+       practice.stomp();
+       playAlong(backend, 0.2);
+     }},
     {"practice-keep", "main-mono", R"({"hints": true})",
      [](PluginRoot& root, MockBackend& backend) {
        perform(root, backend);
@@ -381,7 +411,9 @@ struct PracticeTests : juce::UnitTest {
         expect(again.songMode());
         expectWithinAbsoluteError(again.drumLevel(), 0.5f, 0.001f);
         expect(services.studio.workstation().metronome.accent(2) == Practice::Accent::off);
+        again.setDrumLevel(0.3f);
       }
+      expectWithinAbsoluteError(Practice(services.studio, services.prefs, services.toast).drumLevel(), 0.3f, 0.001f, "kept though closed at once");
       practice.setSongMode(false);
       practice.editDrums([&](resoniq::DrumProject& d) { d.song = {{static_cast<int>(count), 1}, {3, 2}}; });
       clickTitled(root, "Pattern");

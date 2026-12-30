@@ -129,7 +129,8 @@ public:
     g.setColour(runs ? theme::kWhite : theme::kTitanium.withAlpha(over ? 1.0f : 0.8f));
     g.drawLine({pivot, tip}, 1.8f);
     const double bpm = juce::jlimit(40.0, 240.0, services_.studio.tempo().bpm);
-    const float low = length - box.getHeight() + 24.0f, high = length - 26.0f;
+    // On the part of the arm that is in the window even at a lamp.
+    const float high = length - 26.0f, low = std::min(high, (pivot.y - box.getHeight()) / std::cos(swing) + 11.0f);
     const float place = juce::jmap(static_cast<float>(std::log(bpm / 40.0) / std::log(6.0)), high, low);
     juce::Path weight;
     weight.startNewSubPath(-9.0f, -6.5f);

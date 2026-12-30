@@ -90,15 +90,14 @@ Key::Face Key::lettering(const juce::String& text) {
   };
 }
 
-Key::Face Key::labelled(Face glyph, const juce::String& word) {
-  return [glyph = std::move(glyph), word](juce::Graphics& g, juce::Rectangle<float> box, juce::Colour ink) {
+Key::Face Key::labelled(Face glyph, const juce::String& word, const juce::String& longest) {
+  return [glyph = std::move(glyph), word, longest](juce::Graphics& g, juce::Rectangle<float> box, juce::Colour ink) {
     const auto font = Fonts::sans(12.0f);
-    const float text = Fonts::width(font, word), room = box.getWidth() - 26.0f - text;
-    if (room < 4.0f) {
+    if (box.getWidth() < 30.0f + Fonts::width(font, longest)) {
       glyph(g, box, ink);
       return;
     }
-    box = box.withTrimmedLeft(room / 2.0f);
+    box = box.withTrimmedLeft((box.getWidth() - 26.0f - Fonts::width(font, word)) / 2.0f);
     glyph(g, box.removeFromLeft(18.0f), ink);
     paint::capText(g, word, box.withTrimmedLeft(6.0f), font, 12.0f, ink, juce::Justification::left);
   };
