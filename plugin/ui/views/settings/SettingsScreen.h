@@ -54,6 +54,8 @@ public:
 
   void paint(juce::Graphics& g) override;
   void resized() override;
+  // From the index beside it, the arrows still scroll the page.
+  bool keyPressed(const juce::KeyPress& key) override { return viewport_.keyPressed(key); }
   // A keyboard focus container (Tab wraps within the page) with no default
   // focus, as the root (see PluginRoot.h).
   std::unique_ptr<juce::ComponentTraverser> createKeyboardFocusTraverser() override;
