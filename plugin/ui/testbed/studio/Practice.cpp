@@ -89,10 +89,15 @@ void perform(PluginRoot& root, MockBackend& backend) {
   playAlong(backend, 0.3);
 }
 
+// isShowing() also asks for a window, and the tests have none.
+bool isShown(const juce::Component& c) {
+  return c.isVisible() && (c.getParentComponent() == nullptr || isShown(*c.getParentComponent()));
+}
+
 // The first shown button a screen reader calls that, or whose name begins so.
 juce::Button* titled(juce::Component& root, const juce::String& title) {
   auto* hit = find(root, [&](juce::Component& c) {
-    return c.isShowing() && dynamic_cast<juce::Button*>(&c) != nullptr && (c.getTitle() == title || c.getTitle().startsWith(title + ","));
+    return isShown(c) && dynamic_cast<juce::Button*>(&c) != nullptr && (c.getTitle() == title || c.getTitle().startsWith(title + ","));
   });
   return dynamic_cast<juce::Button*>(hit);
 }
@@ -196,7 +201,7 @@ void stroke(juce::Component& target, const std::vector<juce::Point<float>>& poin
 }
 
 juce::Component& byTitle(PluginRoot& root, const juce::String& title) {
-  auto* hit = find(root, [&](juce::Component& c) { return c.isShowing() && c.getTitle() == title; });
+  auto* hit = find(root, [&](juce::Component& c) { return isShown(c) && (c.getTitle() == title || c.getName() == title); });
   jassert(hit != nullptr);
   return *hit;
 }
