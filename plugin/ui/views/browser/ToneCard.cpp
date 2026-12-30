@@ -127,7 +127,7 @@ void ToneCard::syncState() {
   play_.setHelpText(help::text(auditioning ? help::Key::browserAuditionStop : help::Key::browserAudition));
   // Screen readers only: the creator's description, and why a dimmed card
   // does nothing (a disabled card is still in the screen reader's tree).
-  setDescription((disabled_ ? juce::String("Unavailable in the plugin. ") : juce::String()) + tone_.description.trim());
+  setDescription((disabled_ ? juce::String("Unavailable in Studio. ") : juce::String()) + tone_.description.trim());
   // JUCE has no not-allowed cursor; the dimmed card carries the meaning.
   setMouseCursor(disabled_ ? juce::MouseCursor::NormalCursor : juce::MouseCursor::PointingHandCursor);
   // opacity: DISABLED_OPACITY while disabled and not the card being picked.

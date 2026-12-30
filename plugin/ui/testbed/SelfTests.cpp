@@ -3353,7 +3353,7 @@ struct BrowseInfoTests : juce::UnitTest {
     card->setDisabled(true);
     expect(!card->isEnabled());
     auto handler = card->createAccessibilityHandler();
-    expect(handler->getDescription().startsWith("Unavailable in the plugin."));
+    expect(handler->getDescription().startsWith("Unavailable in Studio."));
     handler->getActions().invoke(juce::AccessibilityActionType::press);
     handler->getActions().invoke(juce::AccessibilityActionType::showMenu);
     LiveScenario::pump(30);
@@ -3731,6 +3731,7 @@ struct SettingsKeyboardTests : juce::UnitTest {
     auto* settings = root.settings();
     expect(settings != nullptr);
     if (settings == nullptr) return;
+    settings->setSize(settings->getWidth(), 420);  // a low window, where the page scrolls
     auto& view = settings->scroller();
     auto* page = view.getViewedComponent();
     const int maxY = page->getHeight() - view.getMaximumVisibleHeight();
@@ -3768,17 +3769,17 @@ struct SettingsKeyboardTests : juce::UnitTest {
       expect(live.key(KP::tabKey));
       live.pump(30);  // the focus callback that reveals is posted
       auto* f = live.focused();
-      if (f == nullptr || !page->isParentOf(f)) break;  // walked off the page: the chrome underneath
+      if (f == nullptr || !settings->isParentOf(f)) break;  // walked off Settings: the chrome underneath
       if (first == nullptr) first = f;
       else if (f == first) {
         wrapped = true;
         break;
       }
       ++stops;
-      expect(inView(*f), "Tab stop " + juce::String(stops) + " (" + f->getName() + ") is out of view");
+      expect(!page->isParentOf(f) || inView(*f), "Tab stop " + juce::String(stops) + " (" + f->getName() + ") is out of view");
       if (view.getViewPositionY() > 0) followed = true;
     }
-    expect(wrapped, "the cycle came back to its first stop without leaving the page");
+    expect(wrapped, "the cycle came back to its first stop without leaving Settings");
     expect(stops > 3 && followed, "the walk reached controls below the fold and the page followed");
     // Clear focus without Escape (Escape closes Settings).
     juce::Component::unfocusAllComponents();
@@ -5830,7 +5831,7 @@ struct SpeechTests : juce::UnitTest {
 };
 
 // The settings that change how the plugin is used without sight or a mouse:
-// Show Info Bar (the hint text), every Plugin
+// Show Hints (the hint text), every Plugin
 // Settings toggle from a screen reader, and the groups the period and comma
 // keys stop at on both Settings pages.
 struct AccessibilitySettingsTests : juce::UnitTest {
@@ -5888,11 +5889,11 @@ struct AccessibilitySettingsTests : juce::UnitTest {
 
     root.openSettings(SettingsScreen::Tab::plugin);
     LiveScenario::pump(300);
-    beginTest("Show Info Bar is a named toggle for the hints; the strip they are on stays");
+    beginTest("Show Hints is a named toggle for the hints; the strip they are on stays");
     auto* settings = root.settings();
     expect(settings != nullptr);
     if (settings == nullptr) return;
-    if (auto* infoBar = speech::titled(*settings, "Show Info Bar"); infoBar != nullptr) {
+    if (auto* infoBar = speech::titled(*settings, "Show Hints"); infoBar != nullptr) {
       expect(infoBar->getAccessibilityHandler()->getRole() == juce::AccessibilityRole::toggleButton);
       expect(checked(*infoBar));
       toggle(*infoBar);
@@ -5902,7 +5903,7 @@ struct AccessibilitySettingsTests : juce::UnitTest {
       toggle(*infoBar);
       expect(root.services().hints.enabled() && checked(*infoBar), "back on");
           } else {
-      expect(false, "no Show Info Bar toggle");
+      expect(false, "no Show Hints toggle");
     }
 
     beginTest("period walks the Plugin Settings sections in reading order");

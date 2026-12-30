@@ -231,7 +231,7 @@ app-data root: `~/Library/Application Support/Resoniq Studio`.
   them in Plugin Settings updates the file (a host restore or automation
   moving the same parameter does not).
 - **Machine-wide UI preferences** (`ui-preferences.settings`,
-  `plugin/ui/services/UiPrefs.h`). View toggles (Info Bar, which effects the
+  `plugin/ui/services/UiPrefs.h`). View toggles (hints, which effects the
   faceplate shows, the per-block size and normalization controls, preset PC
   numbers), the TONE3000 sign-in, dismissed banners and update notices.
   Merged across processes under a lock, so a DAW and the standalone never
