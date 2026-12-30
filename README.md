@@ -16,12 +16,20 @@ made, endorsed or supported by TONE3000.
   tones from [TONE3000](https://www.tone3000.com) in the library, or drop in your
   own NAM and WAV files, which need no account and no connection.
 - **Snapshots.** Four states of a rig, to switch between while you play.
+- **Track.** Records the dry guitar and the rig together, so a take can be played
+  again through another rig: the reamp room lines several up at the same loudness.
+  Loop takes, comping, fades, level and pan automation, export to WAV, AIFF or
+  FLAC, and a whole session in one file, which leaves out tones whose licence does
+  not allow sharing.
+- **Practice.** A metronome, a drum machine, an eight-track looper and a player that
+  slows a song down or changes its key, on a tray that opens over any view.
 - **Stage.** The preset, the tuner and eight footswitches, readable from standing
   height. The switches can be mapped to a MIDI pedal.
 - **A window that is a window.** Panels you drag and fold, fullscreen, and a zoom
   from 75 to 200 % that is separate from the window's size.
 
-It runs as an app and as a VST3, AU or CLAP plugin. Sessions, presets and
+It runs as an app and as a VST3, AU or CLAP plugin; Track and Practice are the
+app's only. Sessions are folders in `~/Music/Resoniq Studio`. They, your presets and
 downloaded tones stay on your Mac. Nothing is sent anywhere except the TONE3000
 requests you make.
 

@@ -91,14 +91,18 @@ A box is ticked only when the feature works in the app and has tests.
   - [x] frequency-split routing, multi-mic cabinets, per-block metrics, runaway mute (engine and tests; no controls yet)
 - [ ] (engine done and tested, screens open) 2 Sound design: larger effects library, Signal Lab (effect groups), Cabinet Lab, macros, Tone Morph
 - [ ] (analysis done and tested, screens open) 3 Tone intelligence: ToneMatch, Microscope, Atlas, Smart Pairing, Genetics, Blind Audition, Passport, Diagnostics
-- [ ] (recorder wired into the app and tested, screens open) 4 Recording: timeline, DI and wet, takes, loop recording, automation, fades, export, reamping,
-  Reamp Room, Rig Timeline, Session Capsule, backing player, looper, metronome, drums
+- [ ] 4 Recording
+  - [x] timeline, DI and wet, takes, loop recording, comping, automation, fades, export, Reamp Room, Session Capsule,
+    backing player, looper, metronome, drums
+  - [ ] Rig Timeline: `RigTimeline.h` is a tested history of one rig's versions, with no screen yet. Rig changes along a
+    song are not in the session format; splitting a clip and reamping the second half does that job today
 - [ ] 5 Integration: offline library, MIDI and expression, GX-1 check, all formats, optional interop
 - [ ] Interface
   - [x] rendered equipment, lit cables, playable pedals, snapshots, Stage (performance view)
   - [x] adaptive window, zoom, panels, inspector, library, pedal shelf, menus, transport strip
   - [x] launch, first-run set-up, Settings, tone browser
-  - [ ] Track, Practice tray, Lab, rig depth (Cabinet Lab, macros, morph, groups)
+  - [x] Track, Practice tray
+  - [ ] Lab, rig depth (Cabinet Lab, macros, morph, groups)
 - [ ] Release: before and after benchmarks, validators, install to /Applications, launch, report
 
 ## Workstreams
@@ -107,13 +111,11 @@ One branch and worktree each, under `~/Developer/resoniq-studio-worktrees/`. Onl
 
 | Branch | Owns | Must not touch |
 |---|---|---|
-| `ui/track` | `plugin/ui/views/track/`, `testbed/studio/Track.cpp` | other areas' folders |
-| `ui/practice` | `plugin/ui/views/practice/`, `testbed/studio/Practice.cpp` | other areas' folders |
 | `ui/lab` | `plugin/ui/views/lab/`, `testbed/studio/Lab.cpp` | other areas' folders |
 | `ui/rig` | cabinet mics, split, groups, macros, morph, metrics on the bench and in the inspector | other areas' folders |
 | `main` (lead) | shared UI (`core`, `services`, `widgets`, `PluginRoot`), `design`, engine wiring, docs | |
 
-Merged and finished: `ws/practice`, `ws/recording`, `ws/analysis`, `ws/fx`, `ws/engine`, `ws/morph`.
+Merged and finished: `ui/practice`, `ui/track`, `ws/practice`, `ws/recording`, `ws/analysis`, `ws/fx`, `ws/engine`, `ws/morph`.
 
 Never link a worktree's `libs` to the main checkout before configuring the plugin: a fresh configure
 deletes `libs/juce` and clones it again, through the link. Give it its own `libs` folder. (Happened on
@@ -126,7 +128,8 @@ running do not count; the lead measures on an idle machine.
 
 `UiTestbed --selftest` drives real windows, so it needs keyboard focus. If the Mac is in use while it runs,
 focus and scroll checks fail at random, faked mouse drags fail every time, and many classes exit 0 having logged
-"could not take OS focus … not exercised". Count those lines before believing a pass. Rerun a failing suite alone (`T3K_UI_TEST_FILTER="Suite name"`)
+"could not take OS focus … not exercised". Count those lines before believing a pass. No window gets focus while the
+screen is locked. All 68 classes passed with focus on 2026-12-30 at `8927c0f`, before Track and Practice were merged. Rerun a failing suite alone (`T3K_UI_TEST_FILTER="Suite name"`)
 before believing it. On 2026-12-29 the untouched upstream build failed 10 scroll checks in one run and none in the next.
 
 ## Needs the physical guitar or GX-1
