@@ -79,6 +79,9 @@ void DrumSequencer::process(const Segment& s, float* const* out, int numChannels
   const int count = static_cast<int>(p->patterns.size());
   const int wanted = std::clamp(wantedPattern.load(), 0, std::max(0, count - 1));
   const float master = level.load();
+  for (size_t v = 0; v < pads.size(); ++v)
+    if (const int velocity = pads[v].exchange(0); velocity > 0)
+      synth->hit(static_cast<DrumVoice>(v), static_cast<float>(velocity) / 127.0f, p->kit[v], roll());
   int done = 0;
   if (s.playing && on.load() && count > 0) {
     if (s.jumped || pattern >= count) pattern = wanted;
@@ -107,15 +110,20 @@ void DrumSequencer::process(const Segment& s, float* const* out, int numChannels
   synth->render(p->kit, master, out, numChannels, s.offset + done, s.offset + s.length);
 }
 
+std::uint32_t DrumSequencer::roll() noexcept {
+  dice ^= dice << 13;
+  dice ^= dice >> 17;
+  dice ^= dice << 5;
+  return dice;
+}
+
 void DrumSequencer::play(const DrumPattern& pat, const DrumProject& p, int step) noexcept {
   for (int v = 0; v < kDrumVoices; ++v) {
     const auto& hit = pat.at(static_cast<DrumVoice>(v), step / pat.stepsPerBar, step % pat.stepsPerBar);
     if (hit.velocity == 0) continue;
-    dice ^= dice << 13;
-    dice ^= dice >> 17;
-    dice ^= dice << 5;
-    if (hit.chance < 100 && dice % 100 >= hit.chance) continue;
-    synth->hit(static_cast<DrumVoice>(v), hit.velocity / 127.0f, p.kit[static_cast<size_t>(v)], dice);
+    const auto seed = roll();
+    if (hit.chance < 100 && seed % 100 >= hit.chance) continue;
+    synth->hit(static_cast<DrumVoice>(v), hit.velocity / 127.0f, p.kit[static_cast<size_t>(v)], seed);
   }
 }
 

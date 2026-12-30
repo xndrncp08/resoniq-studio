@@ -225,6 +225,19 @@ TEST(DrumSequencer, OffAndEmptyAreSilent) {
   EXPECT_EQ(peak(rig.run(48000).left), 0.0f);
 }
 
+TEST(DrumSequencer, APadSoundsAtOnceWhetherOrNotTheSequenceRuns) {
+  Rig rig;
+  rig.drums.setProject(DrumProject::factory());
+  rig.drums.setOn(false);
+  const auto audio = rig.run(48000, 512, {{4096, [&] { rig.drums.hit(DrumVoice::snare, 110); }},
+                                          {30000, [&] { rig.drums.hit(DrumVoice::kick, 0); }}});
+  EXPECT_EQ(audio.heapCalls, 0);
+  EXPECT_EQ(peak(audio.left, 0, 4096), 0.0f);
+  EXPECT_GT(peak(audio.left, 4096, 6000), 0.05f);
+  EXPECT_LT(peak(audio.left, 30000), 0.001f) << "played once, and velocity 0 is no hit";
+  EXPECT_LT(rig.drums.currentStep(), 0);
+}
+
 TEST(DrumSequencer, WildValuesAreBroughtIntoRange) {
   Rig rig;
   const float nan = std::nanf("");
