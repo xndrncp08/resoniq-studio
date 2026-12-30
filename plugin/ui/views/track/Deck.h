@@ -8,8 +8,10 @@
 #include <memory>
 #include <vector>
 
+#include "AutomationView.h"
 #include "ClipView.h"
 #include "Desk.h"
+#include "TakeLane.h"
 #include "TrackHead.h"
 #include "widgets/ContextMenu.h"
 #include "widgets/DragScroller.h"
@@ -37,7 +39,7 @@ public:
   bool turn(double db);
   bool crossfade();
   void loopSelection();
-  void takeUpRig(const juce::String& clipId);  // to the live rig
+  void takeUpRig(const juce::var& rig);  // loads it as the live one
 
   void openClipMenu(juce::Component& from, juce::Point<int> at) override;
   void openRoom(const juce::String& clipId) override {
@@ -45,6 +47,7 @@ public:
   }
   juce::String trackAt(int y) const override;
   void openTrackMenu(TrackHead&, juce::Point<int> at);
+  void openTakeMenu(TakeLane&, juce::Point<int> at);
   void openAddMenu();
   juce::String addTrack(resoniq::TrackKind);
 
@@ -74,6 +77,8 @@ private:
 
   void layOut();       // rows, heads and what lies on them
   void placeClips();
+  void placeTakes();
+  void placeAutomation();
   void syncRecording();
   bool headInside(const resoniq::Clip&) const;
   void open(std::vector<ContextMenu::Item> items, juce::Component& from, juce::Point<int> at);
@@ -87,10 +92,11 @@ private:
   std::vector<std::unique_ptr<TrackHead>> heads_;
   std::vector<std::unique_ptr<ClipView>> clips_;
   std::vector<std::unique_ptr<Growing>> growing_;
+  std::vector<std::unique_ptr<TakeLane>> takes_;
+  std::vector<std::unique_ptr<AutomationView>> automation_;
   std::unique_ptr<TinyKey> add_;
   std::unique_ptr<ContextMenu> menu_;
   std::map<juce::String, float> levels_;  // of the meters, as they fall
-  bool wasRecording_ = false;
 };
 
 }  // namespace t3k::ui::track

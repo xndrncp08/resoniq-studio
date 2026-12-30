@@ -104,11 +104,15 @@ void TrackHead::paint(juce::Graphics& g) {
 
 void TrackHead::resized() {
   const int right = getWidth() - kSide - 10;
+  // A tall one has room between its rows.
+  const int air = juce::jlimit(0, 14, (getHeight() - kLeast) / 6);
   arm_.setBounds(getWidth() - kSide - 2, 7, kKeyWidth, kKeyHeight);
-  mute_.setBounds(kPad, 32, kKeyWidth, kKeyHeight);
-  solo_.setBounds(mute_.getRight() + 4, 32, kKeyWidth, kKeyHeight);
-  pan_.setBounds(solo_.getRight() + 10, 34, std::max(20, right - solo_.getRight() - 10), 16);
-  level_.setBounds(kPad, 59, right - kPad, 16);
+  const bool narrow = getWidth() < kWide;
+  const int key = narrow ? 21 : kKeyWidth, gap = narrow ? 6 : 10;
+  mute_.setBounds(kPad, 32 + air, key, kKeyHeight);
+  solo_.setBounds(mute_.getRight() + 3, 32 + air, key, kKeyHeight);
+  pan_.setBounds(solo_.getRight() + gap, 34 + air, std::max(20, right - solo_.getRight() - gap), 16);
+  level_.setBounds(kPad, 59 + 2 * air, right - kPad, 16);
   if (editor_ != nullptr) editor_->setBounds(nameBox());
 }
 

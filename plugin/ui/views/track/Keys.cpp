@@ -35,7 +35,7 @@ void TinyKey::setLit(bool lit, juce::Colour light) {
   repaint();
 }
 
-int TinyKey::bestWidth() const { return juce::roundToInt(Fonts::width(Fonts::panel(kWordSize), word_)) + 14; }
+int TinyKey::bestWidth() const { return juce::roundToInt(Fonts::width(Fonts::panel(kWordSize), word_.toUpperCase())) + 14; }
 
 void TinyKey::paintButton(juce::Graphics& g, bool over, bool down) {
   const auto box = getLocalBounds().toFloat();
@@ -57,7 +57,7 @@ void TinyKey::paintButton(juce::Graphics& g, bool over, bool down) {
   }
   const auto ink = !isEnabled() ? theme::kSubtle : lit ? light_ : over ? theme::kWhite : theme::kTitanium;
   if (icon_) Icons::draw(g, *icon_, box.withSizeKeepingCentre(12.0f, 12.0f).translated(0.0f, push), ink);
-  else paint::capText(g, word_, box.translated(0.0f, push), Fonts::panel(kWordSize), kWordSize, ink);
+  else paint::capText(g, word_.toUpperCase(), box.translated(0.0f, push), Fonts::panel(kWordSize), kWordSize, ink);
 }
 
 Slide::Slide(Kind kind, const juce::String& name, help::Key help) : kind_(kind) {
@@ -112,7 +112,7 @@ void Slide::paint(juce::Graphics& g) {
   paint::border(g, groove, h / 2.0f, theme::kWhite.withAlpha(0.10f));
   const float x = s.getX() + static_cast<float>(toTravel(value_)) * s.getWidth();
   if (kind_ == Kind::level) {
-    if (meter_ > static_cast<float>(kLeast)) {
+    if (toTravel(meter_) * s.getWidth() > 3.0) {
       const float to = s.getX() + static_cast<float>(toTravel(meter_)) * s.getWidth();
       const auto lit = groove.reduced(2.0f).withRight(to);
       g.setColour(meter_ > 0.0f ? theme::kAlert : theme::kAmber);

@@ -194,7 +194,7 @@ void Welcome::sync() {
 
 juce::Rectangle<int> Welcome::list() const {
   const int width = std::min(kListWidth, getWidth() * 48 / 100);
-  const int height = std::min(getHeight() - 40, kHeading + 7 * kRowHeight);
+  const int height = std::min(getHeight() - 40, kHeading + 4 + juce::jlimit(1, 7, static_cast<int>(recent_.size())) * kRowHeight);
   const int middle = getWidth() < 900 ? getWidth() - width - 24 : getWidth() / 2 + 40;
   return {middle, (getHeight() - height) / 2, width, height};
 }

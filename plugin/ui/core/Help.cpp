@@ -346,6 +346,16 @@ std::map<Key, String> buildTable() {
   t[Key::trackDuplicate] = U("Duplicate: a copy right after it. ") + command("D") + ".";
   t[Key::trackDelete] = U("Delete: the recording stays in the session's folder.");
 
+  t[Key::trackTakeLane] = U("Take: click to hear all of it, or drag over the part you want.");
+  t[Key::trackTakeChoose] = U("Choose: hear this take from start to end.");
+  t[Key::trackTakeLoop] = U("Choose in Loop: hear this take between the ends of the loop.");
+  t[Key::trackTakeDelete] = U("Delete Take: its recording stays in the session's folder.");
+  t[Key::trackAutomate] = U("Automate: draw the track's level or pan along the song.");
+  t[Key::trackLaneLevel] = U("Level: draw the track's level.");
+  t[Key::trackLanePan] = U("Pan: draw the track's place between left and right.");
+  t[Key::trackLaneClose] = U("Close Lane: what is drawn stays in use.");
+  t[Key::trackLanePoints] = U("Click to add a point, drag to move it, double-click to remove it. Shift keeps it in its place in time.");
+
   // Track: sessions
   t[Key::sessionMenu] = U("Session: new, open, rename, export and backups.");
   t[Key::sessionOpen] = U("Open: choose a session's folder.");

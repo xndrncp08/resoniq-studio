@@ -12,7 +12,7 @@
 namespace t3k::ui::track {
 
 namespace {
-constexpr int kMostRow = 236, kFoot = 40;
+constexpr int kMostRow = 300, kFoot = 40;
 constexpr int kClipTop = 3, kClipFoot = 4;
 constexpr double kFallPerTick = 1.6;  // dB, of a meter with nothing under it
 const juce::Colour kLaneFill{0xff0f0e0c};
@@ -34,6 +34,11 @@ public:
   void paint(juce::Graphics& g) override {
     const auto& t = deck_.desk_.timeline;
     const auto area = g.getClipBounds();
+    // Below the last track the machine's plate, with the bars marked on it.
+    const int foot = deck_.rows_.empty() ? 0 : deck_.rows_.back().bottom();
+    g.setGradientFill(juce::ColourGradient::vertical(juce::Colour(0xff191714), static_cast<float>(foot), juce::Colour(0xff110f0e), static_cast<float>(getHeight())));
+    g.fillRect(getLocalBounds().withTop(foot));
+    drawGrid(g, t, getLocalBounds().withTop(foot).getIntersection(area).toFloat());
     for (const auto& row : deck_.rows_) {
       const juce::Rectangle<int> lane(0, row.y, getWidth(), row.bottom() - row.y);
       if (!lane.intersects(area)) continue;
@@ -123,6 +128,8 @@ public:
     const bool more = passes.size() != passes_.size();
     passes_ = passes;
     if (more) repaint();
+    desk().shape({entry_.di, 0}, true);
+    desk().shape({entry_.wet, 0}, true);
     const int from = juce::roundToInt(t.x(static_cast<double>(std::min(drawn_, now)))) - 8, to = juce::roundToInt(t.x(static_cast<double>(now))) + 8;
     repaint(from, 0, std::max(16, to - from), getHeight());
     drawn_ = now;
@@ -160,6 +167,8 @@ public:
   }
 
 private:
+  Desk& desk() { return deck_.desk_; }
+
   Deck& deck_;
   const resoniq::RecordingSoFar::Entry entry_;
   std::vector<resoniq::RecordingSoFar::Pass> passes_;
@@ -213,12 +222,15 @@ void Deck::sessionShown() { layOut(); }
 
 void Deck::timelineMoved() {
   placeClips();
+  for (auto& t : takes_) t->repaint();
+  for (auto& a : automation_) a->repaint();
   lanes_->repaint();
 }
 
 void Deck::waveformsRead() {
   for (auto& c : clips_) c->repaint();
   for (auto& r : growing_) r->repaint();
+  for (auto& t : takes_) t->repaint();
 }
 
 void Deck::layOut() {
@@ -228,11 +240,20 @@ void Deck::layOut() {
     heads_.clear();
     clips_.clear();
     growing_.clear();
+    takes_.clear();
+    automation_.clear();
     return;
   }
   // The tracks share the height there is.
   const int count = std::max(1, static_cast<int>(d->tracks.size()));
-  const int each = juce::jlimit(TrackHead::kLeast, kMostRow, (getHeight() - kFoot) / count);
+  // What is unfolded takes its room from all of them.
+  int more = 0;
+  for (const auto& t : d->tracks) {
+    if (desk_.lane(t.id).isNotEmpty()) more += AutomationView::kHeight;
+    for (const auto& c : t.clips)
+      if (c.id == desk_.unfolded() && c.takes.size() > 1) more += static_cast<int>(c.takes.size()) * TakeLane::kHeight + 6;
+  }
+  const int each = juce::jlimit(TrackHead::kLeast, kMostRow, (getHeight() - kFoot - more) / count);
   rows_.clear();
   int y = 0;
   for (const auto& t : d->tracks) {
@@ -240,6 +261,9 @@ void Deck::layOut() {
     row.trackId = t.id;
     row.y = y;
     row.height = each;
+    if (desk_.lane(t.id).isNotEmpty()) row.laneHeight = AutomationView::kHeight;
+    for (const auto& c : t.clips)
+      if (c.id == desk_.unfolded() && c.takes.size() > 1) row.takesHeight = static_cast<int>(c.takes.size()) * TakeLane::kHeight + 6;
     y = row.bottom();
     rows_.push_back(row);
   }
@@ -263,6 +287,8 @@ void Deck::layOut() {
   }
   add_->setBounds(12, y + 9, 26, 22);
   placeClips();
+  placeAutomation();
+  placeTakes();
   syncRecording();
   lanes_->repaint();
 }
@@ -292,19 +318,51 @@ void Deck::placeClips() {
   for (auto& r : growing_) r->repaint();
 }
 
+void Deck::placeTakes() {
+  const auto& id = desk_.unfolded();
+  const auto* clip = id.isNotEmpty() ? resoniq::findClip(*desk_.data(), id).second : nullptr;
+  const auto count = clip != nullptr && clip->takes.size() > 1 ? clip->takes.size() : 0;
+  takes_.resize(std::min(takes_.size(), count));
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto& take = clip->takes[i].id;
+    if (i == takes_.size()) takes_.emplace_back();
+    auto& lane = takes_[i];
+    if (lane == nullptr || lane->clipId() != id || lane->takeId() != take) {
+      lane = std::make_unique<TakeLane>(desk_, id, take);
+      lane->onMenu = [this](TakeLane& l, juce::Point<int> at) { openTakeMenu(l, at); };
+      sheet_->addAndMakeVisible(*lane);
+    }
+    for (const auto& row : rows_)
+      if (row.takesHeight > 0)
+        lane->setBounds(0, row.y + row.height + row.laneHeight + 2 + static_cast<int>(i) * TakeLane::kHeight, sheet_->getWidth(), TakeLane::kHeight);
+    lane->sync(lanesX_);
+  }
+}
+
+void Deck::placeAutomation() {
+  std::erase_if(automation_, [&](const auto& a) {
+    return std::none_of(rows_.begin(), rows_.end(), [&](const auto& r) { return r.trackId == a->trackId() && r.laneHeight > 0; });
+  });
+  for (const auto& row : rows_) {
+    if (row.laneHeight == 0) continue;
+    auto it = std::find_if(automation_.begin(), automation_.end(), [&](const auto& a) { return a->trackId() == row.trackId; });
+    if (it == automation_.end()) {
+      automation_.push_back(std::make_unique<AutomationView>(desk_, row.trackId));
+      sheet_->addAndMakeVisible(*automation_.back());
+      it = std::prev(automation_.end());
+    }
+    (*it)->setBounds(0, row.y + row.height, sheet_->getWidth(), row.laneHeight);
+    (*it)->sync(lanesX_);
+  }
+}
+
 void Deck::syncRecording() {
   const bool on = desk_.studio.isRecording();
-  const auto far = on ? desk_.studio.workstation().recordingSoFar() : resoniq::RecordingSoFar{};
   if (!on) {
-    if (wasRecording_) {
-      // The files are whole now: read what their last half second holds.
-      for (auto& r : growing_) juce::ignoreUnused(r);
-      growing_.clear();
-    }
-    wasRecording_ = false;
+    growing_.clear();
     return;
   }
-  wasRecording_ = true;
+  const auto far = desk_.studio.workstation().recordingSoFar();
   for (const auto& e : far.tracks) {
     const auto row = std::find_if(rows_.begin(), rows_.end(), [&](const auto& r) { return r.trackId == e.trackId; });
     if (row == rows_.end()) continue;
@@ -448,11 +506,9 @@ void Deck::loopSelection() {
   if (end > start) desk_.studio.workstation().setLoop({true, start, end});
 }
 
-void Deck::takeUpRig(const juce::String& clipId) {
-  const auto* d = desk_.data();
-  const auto* c = d != nullptr ? resoniq::findClip(*d, clipId).second : nullptr;
-  if (c == nullptr || c->take() == nullptr) return;
-  if (const auto r = desk_.studio.backend().applyRig(c->take()->rig); r.failed()) desk_.services.toast.show(r.getErrorMessage());
+void Deck::takeUpRig(const juce::var& rig) {
+  if (const auto r = desk_.studio.backend().applyRig(rig); r.failed()) desk_.services.toast.show(r.getErrorMessage());
+  else desk_.services.toast.show("The rig of this take is loaded.");
 }
 
 bool Deck::clipKey(const juce::KeyPress& key) {
@@ -523,7 +579,7 @@ void Deck::openClipMenu(juce::Component& from, juce::Point<int> at) {
   if (take != nullptr && take->di.file.isNotEmpty())
     items.push_back({"Reamp", std::nullopt, help::Key::trackReamp, [this, id] { openRoom(id); }});
   if (take != nullptr && take->rig.isObject())
-    items.push_back({"Use this rig", std::nullopt, help::Key::trackUseRig, [this, id] { takeUpRig(id); }});
+    items.push_back({"Use this rig", std::nullopt, help::Key::trackUseRig, [this, rig = take->rig] { takeUpRig(rig); }});
   if (c->takes.size() > 1) items.push_back({"Takes", std::nullopt, help::Key::trackTakes, [this, id] { desk_.unfold(id); }});
   if (inside) {
     items.push_back({"Split", std::nullopt, help::Key::trackSplit, [this] { split(); }});
@@ -547,10 +603,36 @@ void Deck::openTrackMenu(TrackHead& head, juce::Point<int> at) {
   items.push_back({"Rename", std::nullopt, help::Key::trackRename, [h = juce::Component::SafePointer<TrackHead>(&head)] {
                      if (h != nullptr) h->rename();
                    }});
+  const bool shown = desk_.lane(id).isNotEmpty();
+  items.push_back({shown ? "Close lane" : "Automate", std::nullopt, shown ? help::Key::trackLaneClose : help::Key::trackAutomate,
+                   [this, id, shown] { desk_.showLane(id, shown ? "" : resoniq::AutomationLane::kLevel); }});
   items.push_back({"Remove", std::nullopt, help::Key::trackRemove, [this, id] {
                      desk_.edit("Remove track", [&](resoniq::SessionData& s) { return resoniq::removeTrack(s, id); });
                    }});
   open(std::move(items), head, at);
+}
+
+void Deck::openTakeMenu(TakeLane& lane, juce::Point<int> at) {
+  const auto* d = desk_.data();
+  const auto* c = d != nullptr ? resoniq::findClip(*d, lane.clipId()).second : nullptr;
+  if (c == nullptr) return;
+  const auto clip = lane.clipId(), take = lane.takeId();
+  const juce::Component::SafePointer<TakeLane> safe(&lane);
+  std::vector<ContextMenu::Item> items;
+  items.push_back({"Choose", std::nullopt, help::Key::trackTakeChoose, [safe] {
+                     if (safe != nullptr) safe->chooseAll();
+                   }});
+  if (lane.loopIsOver())
+    items.push_back({"Choose in loop", std::nullopt, help::Key::trackTakeLoop, [safe] {
+                       if (safe != nullptr) safe->chooseInLoop();
+                     }});
+  for (const auto& t : c->takes)
+    if (t.id == take && t.rig.isObject())
+      items.push_back({"Use this rig", std::nullopt, help::Key::trackUseRig, [this, rig = t.rig] { takeUpRig(rig); }});
+  items.push_back({"Delete take", std::nullopt, help::Key::trackTakeDelete, [this, clip, take] {
+                     desk_.edit("Delete take", [&](resoniq::SessionData& s) { return removeTakeOfPieces(s, clip, take); });
+                   }});
+  open(std::move(items), lane, at);
 }
 
 void Deck::openAddMenu() {

@@ -81,6 +81,7 @@ void Reel::paint(juce::Graphics& g) {
   {
     juce::Graphics::ScopedSaveState state(g);
     g.reduceClipRegion(flange);
+    g.setOpacity(1.0f);
     g.drawImage(metal_, getLocalBounds().toFloat());
   }
   g.setColour(theme::kBlack.withAlpha(0.55f));
@@ -195,6 +196,12 @@ void Bridge::paint(juce::Graphics& g) {
   {
     juce::Graphics::ScopedSaveState state(g);
     g.reduceClipRegion(s.toNearestInt());
+    // What is being recorded, until it is a clip.
+    for (const auto& p : desk_.studio.workstation().recordingSoFar().passes) {
+      const auto end = p.length >= 0 ? p.position + p.length : desk_.studio.position();
+      g.setColour(theme::kAlert.withAlpha(0.18f));
+      g.fillRect(juce::Rectangle<float>::leftTopRightBottom(x(static_cast<double>(p.position)), s.getY() + 1.0f, x(static_cast<double>(end)), s.getBottom() - 1.0f));
+    }
     const float each = s.getHeight() / static_cast<float>(d->tracks.size());
     for (std::size_t i = 0; i < d->tracks.size(); ++i)
       for (const auto& c : d->tracks[i].clips) {

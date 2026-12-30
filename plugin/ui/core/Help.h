@@ -66,6 +66,8 @@ enum class Key {
   trackArm, trackMute, trackSolo, trackLevel, trackPan, trackRename, trackRemove,
   trackClip, trackClipEdge, trackClipFade, trackClipGain, trackTakes, trackReamp, trackUseRig, trackSplit,
   trackFadeIn, trackFadeOut, trackCrossfade, trackLoopClip, trackDuplicate, trackDelete,
+  trackTakeLane, trackTakeChoose, trackTakeLoop, trackTakeDelete,
+  trackAutomate, trackLaneLevel, trackLanePan, trackLaneClose, trackLanePoints,
   // Track: sessions
   sessionMenu, sessionOpen, welcomeRecord, welcomeSession,
 };

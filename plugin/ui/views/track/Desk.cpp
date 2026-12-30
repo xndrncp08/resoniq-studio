@@ -45,6 +45,13 @@ void Desk::adopt() {
   if (data_ == nullptr) return;
   timeline.setTempo(data_->tempo, data_->sampleRate);
   timeline.setEnd(data_->end());
+  // Read ahead of being drawn, the takes that are not heard too.
+  for (const auto& t : data_->tracks)
+    for (const auto& c : t.clips)
+      for (const auto& take : c.takes) {
+        shape(take.di);
+        shape(take.wet);
+      }
   for (int i = selection_.size(); --i >= 0;)
     if (resoniq::findClip(*data_, selection_[i]).second == nullptr) selection_.remove(i);
   if (unfolded_.isNotEmpty() && resoniq::findClip(*data_, unfolded_).second == nullptr) unfolded_.clear();

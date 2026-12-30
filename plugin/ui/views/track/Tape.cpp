@@ -38,8 +38,8 @@ void drawBody(juce::Graphics& g, juce::Rectangle<float> box, const Look& look, c
   const auto shape = outline(box, fades, perPoint);
   auto top = juce::Colour(0xff332a22), foot = juce::Colour(0xff211b16);
   if (look.recording) {
-    top = top.interpolatedWith(theme::kAlert, 0.16f);
-    foot = foot.interpolatedWith(theme::kAlert, 0.10f);
+    top = top.interpolatedWith(theme::kAlert, 0.09f);
+    foot = foot.interpolatedWith(theme::kAlert, 0.05f);
   }
   const float lift = look.selected ? 0.22f : look.over ? 0.10f : 0.0f;
   g.setGradientFill(juce::ColourGradient::vertical(top.brighter(lift), box.getY(), foot.brighter(lift), box.getBottom()));
@@ -57,7 +57,7 @@ void drawBody(juce::Graphics& g, juce::Rectangle<float> box, const Look& look, c
     g.drawLine({box.getRight() + lean - 0.5f, box.getY(), box.getRight() - lean - 0.5f, box.getBottom()}, 1.0f);
   }
   if (look.selected || look.recording) {
-    g.setColour(look.recording ? theme::kAlert.withAlpha(0.8f) : theme::kWhite.withAlpha(0.85f));
+    g.setColour(look.recording ? theme::kAlert.withAlpha(0.7f) : theme::kWhite.withAlpha(0.85f));
     g.strokePath(outline(box.reduced(0.75f), fades, perPoint), juce::PathStrokeType(1.5f));
   }
 }

@@ -198,11 +198,27 @@ juce::File MockBackend::sessionsFolder() {
 }
 
 juce::Result MockBackend::recordingSource(resoniq::Workstation::Source& source) {
-  source.rig = chain_.clone();
+  juce::String error;
+  source.rig = captureRig(error);
   return juce::Result::ok();
 }
 
-juce::var MockBackend::captureRig(juce::String&) { return chain_.clone(); }
+// As the processor archives a rig, as far as anything here reads it.
+juce::var MockBackend::captureRig(juce::String&) {
+  juce::Array<juce::var> blocks;
+  if (const auto* chain = chain_["chain"].getArray())
+    for (const auto& item : *chain) {
+      const auto kind = item["fx"]["kind"].toString();
+      if (item["kind"].toString() == "insert") continue;
+      const auto type = kind.isNotEmpty() ? juce::String("fx") : item["tone"]["format"].toString();
+      blocks.add(obj({{"node", "ChainBlock"}, {"id", item["blockId"]}, {"type", type}, {"fx", kind},
+                      {"enabled", item["params"].getProperty("enabled", true)}, {"toneJson", juce::JSON::toString(item["tone"], true)}}));
+    }
+  const auto lane = obj({{"node", "ChainBlocks"}, {"parts", blocks}});
+  const auto snapshot = obj({{"node", "ChainSnapshot"}, {"parts", juce::Array<juce::var>{lane}}});
+  return obj({{"node", "TONE3000State"}, {"activePresetId", chain_["preset"]["id"]}, {"activePresetName", chain_["preset"]["name"]},
+              {"scene", snapshots().getProperty("active")}, {"parts", juce::Array<juce::var>{snapshot}}});
+}
 
 juce::Result MockBackend::applyRig(const juce::var& rig) {
   appliedRigs_.push_back(rig);
