@@ -2,18 +2,11 @@
 
 #include <utility>
 
-#include "core/Brand.h"
 #include "core/Fonts.h"
 #include "core/Paint.h"
 #include "core/Theme.h"
 
 namespace t3k::ui {
-
-namespace {
-// The verified badge's 17.5x20 artwork at the glyph height.
-constexpr float kBadgeAspect = 17.5f / 20.0f;
-constexpr float kBadgeHeight = 18;
-}  // namespace
 
 FilterChip::FilterChip(juce::String label) : Clickable(label), label_(std::move(label)) {
   setMouseCursor(juce::MouseCursor::PointingHandCursor);
@@ -153,8 +146,7 @@ void FilterChip::paintButton(juce::Graphics& g, bool over, bool down) {
     case Glyph::icon: Icons::draw(g, icon_, glyph, fg); break;
     case Glyph::svg: Icons::draw(g, svg_, glyph, fg); break;
     case Glyph::badge:
-      Brand::drawVerifiedBadge(
-          g, juce::Rectangle<float>(kBadgeHeight * kBadgeAspect, kBadgeHeight).withCentre(glyph.getCentre()));
+      Icons::draw(g, Icon::Check, glyph, fg, 3.0f);
       break;
     case Glyph::avatar:
     case Glyph::none: break;

@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "core/Paint.h"
 #include "core/Theme.h"
 
 namespace t3k::ui {
@@ -23,14 +24,12 @@ void PlayButton::syncTimer() {
   else stopTimer();
 }
 
-void PlayButton::paintButton(juce::Graphics& g, bool, bool down) {
+void PlayButton::paintButton(juce::Graphics& g, bool over, bool down) {
   const auto box = getLocalBounds().toFloat();
-  const float alpha = (isEnabled() ? 1.0f : theme::kDisabledOpacity) * (down ? 0.7f : 1.0f);
-  g.setColour(theme::kWhite.withMultipliedAlpha(alpha));
-  g.fillEllipse(box);
-
-  const auto centre = box.getCentre();
-  g.setColour(theme::kBlack);
+  paint::key(g, box, {over, down, mode_ != Mode::play}, box.getWidth() / 2);
+  const auto centre = box.getCentre().translated(0, down ? 0.5f : -0.5f);
+  const auto glyphColour = (mode_ == Mode::play ? theme::kWhite : theme::kAmber).withMultipliedAlpha(isEnabled() ? 1.0f : theme::kDisabledOpacity);
+  g.setColour(glyphColour);
   switch (mode_) {
     case Mode::play: {
       // Nudged right: a triangle's visual centre sits left of its box's.
@@ -48,13 +47,13 @@ void PlayButton::paintButton(juce::Graphics& g, bool, bool down) {
       break;
     case Mode::loading: {
       const auto ring = juce::Rectangle<float>(kSpinner, kSpinner).withCentre(centre);
-      g.setColour(theme::kBlack.withAlpha(0.2f));
+      g.setColour(glyphColour.withAlpha(0.25f));
       g.drawEllipse(ring, kSpinnerStroke);
       const double turn = std::fmod(juce::Time::getMillisecondCounterHiRes() / 1000.0, kTurnSeconds) / kTurnSeconds;
       const float start = static_cast<float>(turn * juce::MathConstants<double>::twoPi);
       juce::Path arc;
       arc.addCentredArc(centre.x, centre.y, kSpinner / 2, kSpinner / 2, 0, start, start + juce::MathConstants<float>::halfPi, true);
-      g.setColour(theme::kBlack);
+      g.setColour(glyphColour);
       g.strokePath(arc, juce::PathStrokeType(kSpinnerStroke, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
       break;
     }

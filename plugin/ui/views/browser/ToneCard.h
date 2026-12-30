@@ -1,15 +1,14 @@
-// Two-up tone card in the browser grid (the web's row card): square artwork
-// on the left with the play button in its bottom-left corner; gear +
-// format, title, creator and counts stacked beside it, centred against the
-// image.
-// Disabled cards (NAM tones with no A2 model, or any card while another
-// pick resolves) dim and refuse the click; the card being picked carries
+// A tone in the browser: artwork, then its name over what it is and who made
+// it, and at the right edge the key that auditions it, in one column down
+// the list.
+// Disabled rows (NAM tones with no A2 model, or any row while another
+// pick resolves) dim and refuse the click; the row being picked carries
 // the busy overlay instead.
 //
-// The play button auditions the tone (ToneAudition): it spins while the
-// tone loads and turns to stop while it plays, and the card's edge carries
-// the gallery tiles' live energy glow, off the auditioning block's output
-// meter. Clicking the card itself chooses the tone.
+// The key auditions the tone (ToneAudition): it spins while the tone loads
+// and lights while it plays, and the row's edge carries the bench's live
+// energy glow, off the auditioning block's output meter. Clicking the row
+// itself chooses the tone.
 #pragma once
 
 #include "core/Theme.h"
@@ -23,7 +22,6 @@
 #include "model/Tone.h"
 #include "services/ImageLoader.h"
 #include "services/ToneAudition.h"
-#include "widgets/Avatar.h"
 #include "widgets/BusyOverlay.h"
 #include "widgets/Clickable.h"
 #include "widgets/FormatBadge.h"
@@ -37,12 +35,9 @@ namespace t3k::ui {
 
 class ToneCard : public Clickable, public a11y::ContextMenuTarget {
 public:
-  static constexpr int kPad = 12;
-  static constexpr int kImage = 112;
+  static constexpr int kPad = 8;
+  static constexpr int kImage = 60;
   static constexpr float kCorner = theme::kPanelCorner;
-  static constexpr int kStatIcon = 14;
-  static constexpr int kStatGap = 6;
-  static constexpr int kStatIconWidth = kStatIcon + kStatGap;
 
   ToneCard(ImageLoader& images, MeterStore& meters, const Tone& tone);
   ~ToneCard() override;
@@ -79,27 +74,21 @@ public:
 private:
   juce::String webUrl() const;
   std::unique_ptr<ContextMenu> menu_;
-  static constexpr int kGapX = 16;
-  static constexpr int kPlayInset = 8;  // the play button from the artwork's corner
+  static constexpr int kGapX = 14, kPlayGap = 10;
   static constexpr float kImageCorner = theme::kKeyCorner;
-  static constexpr int kRowGap = 8;
-  static constexpr float kTitlePx = 14;
-  static constexpr float kTitleLine = kTitlePx * 1.3f;
-  static constexpr int kTitleLines = 2;
-  static constexpr float kBodyPx = 13;
-  static constexpr int kGearGap = 10;
-  static constexpr int kStatsGap = 16;
-  static constexpr int kAvatar = 22;
-  static constexpr int kCreatorGap = 8;
+  static constexpr float kTitlePx = 14, kTitleLine = kTitlePx * 1.25f;
+  static constexpr int kTitleLines = 2, kRowGap = 5;
+  static constexpr float kGearPx = 9, kBodyPx = 12;
+  static constexpr int kGearGap = 8, kCheck = 12;
 
-  // The text column's width in a card `width` wide.
+  // The text column's width in a row `width` wide.
   static float columnWidthFor(int width) {
-    return static_cast<float>(width - 2 * kPad - kImage - kGapX);
+    return static_cast<float>(width - 2 * kPad - kImage - kGapX - kPlayGap - PlayButton::kSize);
   }
   // Wrap the title and total the text column for `width`.
   void measure(int width);
   void syncState();
-  void paintSurface(juce::Graphics& g);
+  void paintSurface(juce::Graphics& g, bool over);
 
   Tone tone_;
   MeterStore& meters_;
@@ -113,17 +102,15 @@ private:
 
   ToneImage image_;
   FormatBadge badge_;
-  Avatar avatar_;
   PlayButton play_;
   std::unique_ptr<BusyOverlay> busy_;
 
-  // Text column measured at the last width; rows placed by resized() (card
-  // coordinates, fractional like the browser's centred flex column).
+  // Text column measured at the last width; lines placed by resized().
   int builtWidth_ = -1;
   std::unique_ptr<TextFlow> title_;
   float columnHeight_ = 0;
   float contentHeight_ = 0;
-  juce::Rectangle<float> titleBox_, gearRow_, statsRow_, creatorRow_;
+  juce::Rectangle<float> titleBox_, gearRow_, makerRow_;
 };
 
 }  // namespace t3k::ui

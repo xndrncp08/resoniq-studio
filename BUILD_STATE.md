@@ -45,6 +45,10 @@ Upstream laid the UI out in a 1024 x 578 box that scaled as one piece. Studio re
   place; the console stays. Stage covers the window. Track and Lab are the app's only: a plugin has no workstation.
 - The practice tray (`Panels::Id::tray`) slides up over the console in any view, because those tools are used while playing.
 - The strip holds the transport (`views/TransportBar`). Space, R and Enter work it with nothing focused.
+- First launch opens `views/SetupView` ("Plug in"): input, output and a rig between them, one cable lit as far as the
+  signal gets. Cmd+U reopens it. `views/Opening.h` plays once per launch, not with Reduce Motion on.
+- Settings is one plate with seams (`views/settings`); wide rows put the control beside its label. Tones are rows
+  (`views/browser/ToneCard`), five to a panel.
 - Undo is the session's in Track, the rig's elsewhere.
 - Views reach the recorder and practice tools through `services/Studio`, sessions are folders in `~/Music/Resoniq Studio`.
 - The testbed's backend runs the real `Workstation` on synthetic notes: `MockBackend::playAudio(seconds)`.
@@ -72,7 +76,8 @@ Resoniq Web or Resoniq Live.
 - Mark: two identical plates turned half a revolution, split by one slot (`design/studio/mark.svg`).
   Redrawn from concept 02 of the owner's sheet; chosen by Claude, not yet confirmed by the owner.
 - Amber means live signal or an active state, never decoration.
-- Needs its own launch, onboarding, empty states and performance view, plus icon, installer and docs.
+- The TONE3000 logo appears only where a person signs in to that service. `plugin/docs/engine.md` keeps upstream's
+  engine reference and credits.
 
 ## Milestones
 
@@ -80,7 +85,7 @@ Brief: Project Unbound (2026-12-28). It extends the earlier briefs and replaces 
 A box is ticked only when the feature works in the app and has tests.
 
 - [x] Baseline: upstream built, 376 tests passed, screens captured
-- [ ] Identity: name, IDs, data folder, icon, typefaces, strings
+- [x] Identity: name, IDs, data folder, icon, typefaces, strings, installer, README
 - [ ] 1 Engine
   - [x] A1, A2 Full, A2 Lite, LSTM from disk; ten pedals; four snapshots
   - [x] frequency-split routing, multi-mic cabinets, per-block metrics, runaway mute (engine and tests; no controls yet)
@@ -92,7 +97,8 @@ A box is ticked only when the feature works in the app and has tests.
 - [ ] Interface
   - [x] rendered equipment, lit cables, playable pedals, snapshots, Stage (performance view)
   - [x] adaptive window, zoom, panels, inspector, library, pedal shelf, menus, transport strip
-  - [ ] Track, Practice tray, Lab, rig depth (Cabinet Lab, macros, morph, groups), launch, onboarding
+  - [x] launch, first-run set-up, Settings, tone browser
+  - [ ] Track, Practice tray, Lab, rig depth (Cabinet Lab, macros, morph, groups)
 - [ ] Release: before and after benchmarks, validators, install to /Applications, launch, report
 
 ## Workstreams
@@ -119,7 +125,8 @@ running do not count; the lead measures on an idle machine.
 ## Interface tests
 
 `UiTestbed --selftest` drives real windows, so it needs keyboard focus. If the Mac is in use while it runs,
-focus and scroll checks fail at random. Rerun a failing suite alone (`T3K_UI_TEST_FILTER="Suite name"`)
+focus and scroll checks fail at random, faked mouse drags fail every time, and many classes exit 0 having logged
+"could not take OS focus … not exercised". Count those lines before believing a pass. Rerun a failing suite alone (`T3K_UI_TEST_FILTER="Suite name"`)
 before believing it. On 2026-12-29 the untouched upstream build failed 10 scroll checks in one run and none in the next.
 
 ## Needs the physical guitar or GX-1

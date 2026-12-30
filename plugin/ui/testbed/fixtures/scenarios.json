@@ -21307,7 +21307,7 @@
    "id": "browser-signed-out-footer",
    "section": "browser",
    "title": "Tone browser - signed out: the CTA under the list",
-   "description": "Scrolled to the foot of the trending cards: the TONE3000 mark, \"Discover a zillion more tones.\" and the sign-in button, which starts the browse-intent OAuth flow.",
+   "description": "Scrolled to the foot of the trending cards: the TONE3000 mark, \"There is much more on TONE3000.\" and the sign-in button, which starts the browse-intent OAuth flow.",
    "chain": {
     "revision": 1,
     "canUndo": true,

@@ -12,8 +12,8 @@ namespace t3k::ui {
 namespace {
 // The preview's copy (Select Tone mockups, signed out): the CTA under the
 // trending cards, and the page a card click lands on.
-constexpr const char* kTrendingFooterCopy = "Discover a zillion more tones.";
-constexpr const char* kSignInHeading = "Sign in to see your tones and discover a zillion new ones.";
+constexpr const char* kTrendingFooterCopy = "There is much more on TONE3000.";
+constexpr const char* kSignInHeading = "Sign in to TONE3000 to load tones and find your own.";
 constexpr const char* kSignInLabel = "Sign in or create free account";
 constexpr const char* kFetchError = "Failed to load tones from TONE3000.";
 constexpr const char* kAudioEmptyCopy = "No close matches. Try a different clip or fewer filters.";
