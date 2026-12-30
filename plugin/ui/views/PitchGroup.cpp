@@ -20,6 +20,7 @@ constexpr int kSemitoneSteps = 2 * 24 + 1;
 Knob::Options semitoneKnob() {
   Knob::Options o;
   o.label = "Pitch";
+  o.caption = "";
   o.size = theme::kKnobSizeSecondary;
   o.thumb = Knob::Thumb::secondary;
   o.variant = Knob::Variant::bipolar;  // noon = 0 st

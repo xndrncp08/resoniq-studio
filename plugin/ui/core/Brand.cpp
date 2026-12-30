@@ -50,15 +50,15 @@ const juce::Drawable& Brand::verifiedBadge() {
   return *d;
 }
 
-void Brand::drawStudioMark(juce::Graphics& g, juce::Rectangle<float> box, juce::Colour colour) {
-  // One half; the other is the same shape turned half round.
-  static const auto mark = [] {
-    auto half = juce::Drawable::parseSVGPath(
-        "M40-176C-60-179-190-118-190-21C-190 17-180 38-162 38C-150 38-140 36-130 33L100-36C62-45 40-75 40-125Z");
-    auto whole = half;
-    whole.addPath(half, juce::AffineTransform::rotation(juce::MathConstants<float>::pi));
-    return whole;
-  }();
+void Brand::drawStudioMark(juce::Graphics& g, juce::Rectangle<float> box, juce::Colour colour, float apart) {
+  // One plate; the other is the same shape turned half round.
+  static const auto plate =
+      juce::Drawable::parseSVGPath("M40-176C-60-179-190-118-190-21C-190 17-180 38-162 38C-150 38-140 36-130 33L100-36C62-45 40-75 40-125Z");
+  constexpr juce::Point<float> kSeam(182.0f, -54.6f);  // half the mark's width along the seam
+  auto half = plate;
+  half.applyTransform(juce::AffineTransform::translation(kSeam * -apart));
+  auto mark = half;
+  mark.addPath(half, juce::AffineTransform::rotation(juce::MathConstants<float>::pi));
   g.setColour(colour);
   g.fillPath(mark, juce::AffineTransform::scale(box.getWidth() / 380.0f).translated(box.getCentreX(), box.getCentreY()));
 }

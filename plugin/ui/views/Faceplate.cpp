@@ -47,6 +47,13 @@ Knob::Options primaryKnob(const char* label, const KnobScale& scale, float def, 
   return o;
 }
 
+// The input and output knobs, under headings with their names.
+Knob::Options levelKnob(const char* label, help::Key help) {
+  auto o = primaryKnob(label, scales::gainDb(), 0.5f, help);
+  o.caption = "Level";
+  return o;
+}
+
 Knob::Options secondaryKnob(const char* label, const KnobScale& scale, float def, help::Key help,
                             Knob::Variant variant = Knob::Variant::full) {
   auto o = primaryKnob(label, scale, def, help);
@@ -256,7 +263,7 @@ Faceplate::Faceplate(Services& services)
       inputNeedle_(services.meters, services.clock, MeterStore::mainId(/*input=*/true), "Input"),
       outputNeedle_(services.meters, services.clock, MeterStore::mainId(/*input=*/false), "Output"),
       input_(services.backend, "inputLevel",
-             primaryKnob("Input", scales::gainDb(), 0.5f, help::Key::inputLevel)),
+             levelKnob("Input", help::Key::inputLevel)),
       inputMode_(std::make_unique<InputModeButton>(services)),
       gate_(services),
       pitch_(services),
@@ -276,7 +283,7 @@ Faceplate::Faceplate(Services& services)
                secondaryKnob("Bal", scales::balanceDb(), 0.5f, help::Key::outputBalance,
                              Knob::Variant::bipolar)),
       output_(services.backend, "outputLevel",
-              primaryKnob("Output", scales::gainDb(), 0.5f, help::Key::outputLevel)),
+              levelKnob("Output", help::Key::outputLevel)),
       spreadEnabled_(services.backend, "spreadEnabled") {
   a11y::makeGroup(*this, "Global controls");
   setOpaque(true);

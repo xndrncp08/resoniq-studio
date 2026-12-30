@@ -98,7 +98,7 @@ for format in "${formats[@]}"; do
         continue
       fi
       if [ "$format" = "AU" ]; then
-        src="$artefacts/AU/TONE3000.component"
+        src="$artefacts/AU/Resoniq Studio.component"
         if [ ! -d "$src" ]; then
           echo "Not found: $src (build it first: cmake --build build)" >&2
           failures+=(AU)
@@ -106,13 +106,13 @@ for format in "${formats[@]}"; do
         fi
         dest_dir="$HOME/Library/Audio/Plug-Ins/Components"
         mkdir -p "$dest_dir"
-        rm -rf "$dest_dir/TONE3000.component"
+        rm -rf "$dest_dir/Resoniq Studio.component"
         cp -R "$src" "$dest_dir/"
         # Restart the registrar so auval sees the fresh copy immediately.
         killall -9 AudioComponentRegistrar 2> /dev/null || true
-        target="$dest_dir/TONE3000.component"
+        target="$dest_dir/Resoniq Studio.component"
       else
-        target="$artefacts/VST3/TONE3000.vst3"
+        target="$artefacts/VST3/Resoniq Studio.vst3"
         if [ ! -d "$target" ]; then
           echo "Not found: $target (build it first: cmake --build build)" >&2
           failures+=(VST3)
@@ -132,7 +132,7 @@ for format in "${formats[@]}"; do
         skip CLAP "clap-validator not found; get a release from github.com/free-audio/clap-validator and put it on PATH or in build/tools/"
         continue
       fi
-      target="$artefacts/CLAP/TONE3000.clap"
+      target="$artefacts/CLAP/Resoniq Studio.clap"
       if [ ! -d "$target" ]; then
         echo "Not found: $target (build it first: cmake --build build)" >&2
         failures+=(CLAP)

@@ -26,43 +26,28 @@ void PillToggle::setValue(bool on, bool animate) {
     progress_.snap(on ? 1.0f : 0.0f);
 }
 
-void PillToggle::paintButton(juce::Graphics& g, bool, bool) {
-  const auto track = getLocalBounds().toFloat();
+void PillToggle::paintButton(juce::Graphics& g, bool over, bool down) {
+  const auto slot = getLocalBounds().toFloat();
   const float t = progress_.value();
-  const float radius = kHeight / 2.0f;
-  paint::fill(g, track, radius, form::kToggleOff.interpolatedWith(form::kToggleOn, t));
-
-  // inset 0 2px 4px rgba(0,0,0,.15): a soft dark band along the top edge
-  // (and a faint one along the bottom), clipped to the pill.
-  {
-    juce::Graphics::ScopedSaveState state(g);
-    juce::Path pill;
-    pill.addRoundedRectangle(track, radius);
-    g.reduceClipRegion(pill);
-    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.13f), 0, 0,
-                                           juce::Colours::transparentBlack, 0, 7.0f, false));
-    g.fillRect(track.withHeight(7.0f));
-    g.setGradientFill(juce::ColourGradient(juce::Colours::transparentBlack, 0, track.getBottom() - 3.0f,
-                                           juce::Colours::black.withAlpha(0.04f), 0, track.getBottom(), false));
-    g.fillRect(track.withTop(track.getBottom() - 3.0f));
-  }
-
-  // Knob: translateX(16px) as it turns on; 0 1px 2px rgba(0,0,0,.3) shadow.
+  paint::well(g, slot);
+  // The lamp in the slot, uncovered as the key slides off it.
   const float x = kInset + t * (kWidth - 2 * kInset - kKnob);
-  const juce::Rectangle<float> knob(x, static_cast<float>(kInset), static_cast<float>(kKnob),
-                                    static_cast<float>(kKnob));
-  g.setColour(juce::Colours::black.withAlpha(0.10f));
-  g.fillEllipse(knob.translated(0, 1).expanded(1.0f));
-  g.setColour(juce::Colours::black.withAlpha(0.12f));
-  g.fillEllipse(knob.translated(0, 1));
-  g.setColour(theme::kWhite);
-  g.fillEllipse(knob);
+  if (t > 0.0f)
+    paint::fill(g, slot.reduced(kInset).withRight(x + 4.0f), theme::kKeyCorner - 2.0f, theme::kAmber.withMultipliedAlpha(t));
+  const juce::Rectangle<float> key(x, kInset, kKnob, kHeight - 2 * kInset);
+  const float lift = down ? -0.08f : over ? 0.12f : 0.0f;
+  g.setGradientFill(juce::ColourGradient::vertical(juce::Colour(0xff7b7366).brighter(lift), key.getY(),
+                                                   juce::Colour(0xff4b453d).brighter(lift), key.getBottom()));
+  g.fillRoundedRectangle(key, theme::kKeyCorner - 2.0f);
+  paint::hairlineH(g, key.getX() + 2, key.getRight() - 2, key.getY(), theme::kWhite.withAlpha(0.35f));
+  g.setColour(theme::kBlack.withAlpha(0.55f));
+  for (const float dx : {-3.0f, 0.0f, 3.0f}) g.fillRect(juce::Rectangle<float>(1.0f, 8.0f).withCentre(key.getCentre().translated(dx, 0)));
 }
 
 // ChoiceIndicator
 void ChoiceIndicator::paint(juce::Graphics& g, juce::Rectangle<float> box, bool selected, bool square) {
   const float ring = 2.0f;
-  const auto colour = selected ? theme::kWhite : form::kToggleOff;
+  const auto colour = selected ? theme::kWhite : theme::kTitanium;
   if (square) {
     paint::border(g, box, 5.0f, colour, ring);
   } else {

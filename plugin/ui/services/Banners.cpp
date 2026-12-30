@@ -70,7 +70,7 @@ std::vector<BannerRule> makeRules() {
        [](const AudioDeviceState& s) { return s.deviceOpen && s.outputDevice.isEmpty(); },
        [](const AudioDeviceState&) -> RichText {
          return {bold("No audio output."),
-                 plain(" No output device is selected, so you won\xe2\x80\x99t hear the plugin.")};
+                 plain(" No output device is selected, so you won\xe2\x80\x99t hear Studio.")};
        },
        "Open Settings", BannerAction::openSettings},
       // Muting feeds the amp sim silence; always surface it. Clears the
@@ -84,7 +84,7 @@ std::vector<BannerRule> makeRules() {
                          "interface, then turn "),
                    kHearYourself, plain(" on.")};
          return {bold("Input is muted."), plain(" Turn "), kHearYourself,
-                 plain(" on so the plugin can hear your instrument.")};
+                 plain(" on so Studio can hear your instrument.")};
        },
        "Open Settings", BannerAction::openSettings},
       // Monitoring with a mic-into-speakers setup: nothing is muted but a

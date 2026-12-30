@@ -136,7 +136,7 @@ private:
 // MidiInputsSection
 MidiInputsSection::MidiInputsSection(Services& services)
     : FieldRow("MIDI Inputs",
-               juce::String::fromUTF8("Enable the devices you want to control the plugin with. Set what each knob "
+               juce::String::fromUTF8("Enable the devices you want to control Studio with. Set what each knob "
                                       "or pedal does in Studio \xe2\x86\x92 MIDI Mapping.")),
       services_(services),
       card_(std::make_unique<Card>()),

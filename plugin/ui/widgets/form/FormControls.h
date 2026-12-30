@@ -21,8 +21,8 @@ namespace t3k::ui {
 class PillToggle : public Clickable {
 public:
   static constexpr int kWidth = 40, kHeight = 24;
-  static constexpr int kKnob = 16, kInset = 4;
-  static constexpr int kAnimMs = 300;
+  static constexpr int kKnob = 19, kInset = 3;
+  static constexpr int kAnimMs = 160;
 
   PillToggle();
 

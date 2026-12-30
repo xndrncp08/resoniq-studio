@@ -30,7 +30,7 @@ class SettingsScreen : public juce::Component, public FormHost {
 public:
   enum class Tab { system, plugin };
 
-  static constexpr int kMaxWidth = 640, kPadY = 28;
+  static constexpr int kMaxWidth = 960, kPadY = 28;
   static constexpr int kIndexWidth = 216, kStripHeight = 52;
   static constexpr int kIndexFrom = 780;  // the narrowest window with an index
   // Kept around a control the keyboard focuses when the page scrolls to

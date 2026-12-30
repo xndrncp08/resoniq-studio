@@ -52,7 +52,7 @@ const Drive* driveFor(const juce::String& scenarioId);
 struct StudioScenario {
   const char* id;
   const char* base;       // an id in scenarios.json
-  const char* overrides;  // a JSON object laid over the base's entry
+  juce::String overrides;  // a JSON object laid over the base's entry
   Drive drive;
 };
 struct StudioScenarios {

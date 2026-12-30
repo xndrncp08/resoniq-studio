@@ -13,6 +13,7 @@ std::unique_ptr<UiPrefs> seeded(const Scenario& scenario, const juce::var& fixtu
   // The bench alone, unless a scenario selects a block or opens a panel.
   prefs.setBool("studio.inspector", scenario.data["sessionStorage"].hasProperty(UiPrefs::kDetailBlockId));
   prefs.set("studio.zoom", juce::String(scenario.zoom()));
+  prefs.setBool("studio.setUp", !static_cast<bool>(scenario.data.getProperty("firstRun", false)));
   auto seed = [](const juce::var& obj, auto&& put) {
     if (auto* props = obj.getDynamicObject())
       for (const auto& [name, value] : props->getProperties()) put(name.toString(), value.toString());

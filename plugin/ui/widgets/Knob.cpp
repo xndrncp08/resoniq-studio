@@ -634,7 +634,7 @@ void Knob::paint(juce::Graphics& g) {
   // read as section titles. The readout is always white.
   const bool readout = readoutVisible_;
   const auto colour = readout || options_.labelBright ? theme::kWhite : theme::kGray;
-  const auto text = readout ? options_.scale->format(value_) : options_.label;
+  const auto text = readout ? options_.scale->format(value_) : options_.caption.value_or(options_.label);
   // Wide labels centre on the knob and overflow the column symmetrically.
   g.setFont(Fonts::sans(kLabelSize));
   g.setColour(colour);

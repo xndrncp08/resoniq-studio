@@ -25,17 +25,19 @@ std::vector<juce::Component*> sectionsOf(const juce::Component& page) {
 }
 }  // namespace
 
-// The column: a raised panel behind each section of the page in it.
+// The plate the page is on, with a seam between its sections.
 class SettingsScreen::Content : public juce::Component {
 public:
   FormStack* page = nullptr;
 
   void paint(juce::Graphics& g) override {
     if (page == nullptr) return;
-    for (auto* section : sectionsOf(*page)) {
-      const auto panel = (section->getBounds() + page->getPosition()).expanded(form::kPanelPad).toFloat();
-      paint::fill(g, panel, theme::kPanelCorner, theme::kPanelBg);
-      paint::border(g, panel, theme::kPanelCorner, theme::kWhite.withAlpha(0.06f));
+    const auto sections = sectionsOf(*page);
+    for (size_t i = 1; i < sections.size(); ++i) {
+      const auto y = static_cast<float>(page->getY() + sections[i]->getY() - form::kPanelPad);
+      const auto left = static_cast<float>(page->getX()), right = static_cast<float>(page->getRight());
+      paint::hairlineH(g, left, right, y, theme::kBlack.withAlpha(0.75f));
+      paint::hairlineH(g, left, right, y + 1, theme::kWhite.withAlpha(0.09f));
     }
   }
 };
@@ -243,7 +245,8 @@ void SettingsScreen::markSection() {
 }
 
 void SettingsScreen::paint(juce::Graphics& g) {
-  g.fillAll(theme::kBlack);
+  g.setGradientFill(juce::ColourGradient::vertical(theme::kSurfaceRaised, 0, theme::kSurface, static_cast<float>(getHeight())));
+  g.fillAll();
 }
 
 void SettingsScreen::resized() {

@@ -497,14 +497,11 @@ else()
     )
 endif()
 
-# Factory presets. Desktop installers lay these down outside the app: a shared
-# location on macOS and Windows (script/create-pkg.sh, the Inno Setup script),
-# the per-user Factory folder on Linux (script/installer/linux/install.sh).
-# iOS has no installer, so the app bundle carries them itself and
+# Factory presets. On Windows and Linux an installer lays these down outside the
+# app. On macOS and iOS the app bundle carries them itself, and
 # PresetManager::defaultSystemFactoryDir points at them there. One copy: the
-# AUv3 lives inside the app bundle and reads the app's set rather than
-# carrying the same files again.
-if (T3K_IOS AND TARGET ${PROJECT_NAME}_Standalone)
+# plugins read the app's set rather than carrying the same files again.
+if (APPLE AND TARGET ${PROJECT_NAME}_Standalone)
     file(GLOB _t3k_factory_presets "${CMAKE_CURRENT_SOURCE_DIR}/../resources/factory-presets/*.t3kpreset")
     if (_t3k_factory_presets)
         target_sources(${PROJECT_NAME}_Standalone PRIVATE ${_t3k_factory_presets})

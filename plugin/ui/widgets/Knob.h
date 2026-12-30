@@ -55,6 +55,9 @@ public:
 
   struct Options {
     juce::String label;
+    // Printed instead of the label where a heading over the knob already says
+    // it; empty for nothing but the readout.
+    std::optional<juce::String> caption;
     int size = theme::kKnobSizePrimary;
     Thumb thumb = Thumb::primary;
     Variant variant = Variant::full;

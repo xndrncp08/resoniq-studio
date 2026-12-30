@@ -70,6 +70,9 @@ file(GLOB_RECURSE T3K_UI_SOURCES CONFIGURE_DEPENDS
     # Nayuki's QR Code generator (MIT), for the sign-in screen's device code.
     "${T3K_UI_DIR}/vendor/*/*.cpp" "${T3K_UI_DIR}/vendor/*/*.hpp"
 )
+if (APPLE AND NOT T3K_IOS)
+    list(APPEND T3K_UI_SOURCES "${T3K_UI_DIR}/core/WindowChrome.h" "${T3K_UI_DIR}/core/WindowChrome.mm")
+endif()
 
 function(t3k_add_native_ui target)
     target_sources(${target} PRIVATE ${T3K_UI_SOURCES})

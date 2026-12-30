@@ -2649,6 +2649,9 @@ juce::var TONE3000Processor::pollAutoOffset() {
 // Mirrors juce::FileLogger::createDefaultAppLogger's path so the logger and the
 // UI's copy/reveal actions always target the same file.
 juce::File TONE3000Processor::getLogFile() {
+  // With the data elsewhere (the tests), its log goes along.
+  if (juce::SystemStats::getEnvironmentVariable("RESONIQ_STUDIO_DATA", {}).isNotEmpty())
+    return t3k::appdata::root().getChildFile("Resoniq Studio.log");
   return juce::FileLogger::getSystemLogFileFolder()
       .getChildFile("Resoniq Studio")
       .getChildFile("Resoniq Studio.log");

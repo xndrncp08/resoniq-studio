@@ -24,6 +24,7 @@
 #include "AppBanner.h"
 #include "Faceplate.h"
 #include "HintBar.h"
+#include "SetupView.h"
 #include "Page.h"
 #include "PluginHeader.h"
 #include "SignInScreen.h"
@@ -96,6 +97,9 @@ public:
   Page* page() { return page_.get(); }
   PresetBar& presetBar() { return header_.presetBar(); }
   Page* tray() { return tray_.get(); }
+  // The first-run set-up, over the whole window.
+  void setSetupShown(bool shown);
+  SetupView* setup() { return setup_.get(); }
   // The rig's history, or in Track the session's.
   void undo();
   void redo();
@@ -188,6 +192,7 @@ private:
   std::unique_ptr<SignInScreen> signIn_;
   std::unique_ptr<TunerView> tuner_;
   std::unique_ptr<StageView> stage_;
+  std::unique_ptr<SetupView> setup_;
   std::unique_ptr<Page> page_, tray_;
   StudioView pageView_ = StudioView::rig;  // the view Stage is in front of
   std::unique_ptr<SettingsScreen> settings_;
