@@ -320,7 +320,7 @@ gear chips alone (`FilterBar::setGearOnly`) over TONE3000's trending feed
 (`ToneSession::listTrending`, `GET /tones/trending[?gear=]`, which takes no
 token; the feed's one filter is the gear, and the pick is the same
 `ToneQuery::gear` so it carries into the search after sign-in), with a
-`BrowserPrompt` CTA under the cards ("Discover a zillion more tones." /
+`BrowserPrompt` CTA under the cards ("There is much more on TONE3000." /
 "Sign in or create free account"). A card click opens the sign-in page (the
 bare `←` back to the cards, the prompt centred); either button runs the
 browse-intent login, which lands back on this same screen signed in

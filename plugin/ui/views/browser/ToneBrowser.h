@@ -60,7 +60,7 @@ public:
   std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override { return a11y::groupHandler(*this); }
   static constexpr int kPadBottom = 12;
   static constexpr int kPadX = 16;
-  static constexpr int kGridGap = 12;
+  static constexpr int kGridGap = 4;
   // Another column of cards once each can be this wide: 300 leaves a title
   // room to wrap beside the artwork.
   static constexpr int kMinCardWidth = 300;

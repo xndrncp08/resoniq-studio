@@ -4,7 +4,6 @@
 #include <cmath>
 
 #include "core/Bitmap.h"
-#include "core/Brand.h"
 #include "core/Design.h"
 #include "core/Fonts.h"
 #include "core/Help.h"
@@ -14,14 +13,6 @@
 #include "core/Theme.h"
 
 namespace t3k::ui {
-
-namespace {
-const juce::String kDotSeparator = juce::String::fromUTF8(" \xC2\xB7 ");
-// The verified badge beside the creator's name: 14px tall at its 17.5:20.
-constexpr float kBadgeHeight = 14;
-constexpr float kBadgeWidth = kBadgeHeight * 17.5f / 20.0f;
-constexpr float kBadgeGap = 6;
-}  // namespace
 
 ToneCard::ToneCard(ImageLoader& images, MeterStore& meters, const Tone& tone)
     : Clickable(tone.title), tone_(tone), meters_(meters), image_(images) {
@@ -35,12 +26,6 @@ ToneCard::ToneCard(ImageLoader& images, MeterStore& meters, const Tone& tone)
   // without A2 models render disabled and unmarked.
   badge_.setFormat(labels::format(tone_.format), tone_.isNam() && !unavailable(tone_));
   addAndMakeVisible(badge_);
-
-  addChildComponent(avatar_);
-  if (tone_.user) {
-    avatar_.setVisible(true);
-    avatar_.setImage(images, tone_.user->avatarUrl);
-  }
 
   // A tone the plugin cannot load has nothing to audition.
   play_.onClick = [this] {
@@ -150,56 +135,43 @@ void ToneCard::measure(int width) {
   builtWidth_ = width;
   const float colW = columnWidthFor(width);
   title_ = std::make_unique<TextFlow>(Fonts::sans(kTitlePx, /*bold=*/true), kTitleLine, tone_.title, colW);
-  const float titleH = title_->clampedHeight(kTitleLines);
-  const float gearH = static_cast<float>(std::max(Fonts::normalLineHeight(kBodyPx), badge_.isVisible() ? badge_.getHeight() : 0));
-  const float statsH = static_cast<float>(std::max(Fonts::normalLineHeight(kBodyPx), kStatIcon));
-  columnHeight_ = gearH + kRowGap + titleH + (tone_.user ? kRowGap + kAvatar : 0) + kRowGap + statsH;
+  columnHeight_ = title_->clampedHeight(kTitleLines) + kRowGap + static_cast<float>(badge_.getHeight()) + kRowGap +
+                  static_cast<float>(Fonts::normalLineHeight(kBodyPx));
 }
 
-// The grid stretches every card in a row to the tallest; the image and the
-// text column each centre in that (fractional) height, align-items: center.
+// The grid stretches every row's cards to the tallest; the image, the text
+// and the key each centre in that (fractional) height.
 void ToneCard::resized() {
   measure(getWidth());
-  const float x = kPad + kImage + kGapX;
-  const float colW = columnWidthFor(getWidth());
-  const float rowH = (contentHeight_ > 0 ? contentHeight_ : static_cast<float>(getHeight())) - 2 * kPad;
-  image_.setBounds(kPad, kPad + design::snap((rowH - kImage) / 2), kImage, kImage);
-  play_.setTopLeftPosition(image_.getX() + kPlayInset, image_.getBottom() - kPlayInset - PlayButton::kSize);
+  const float x = kPad + kImage + kGapX, colW = columnWidthFor(getWidth());
+  const float rowH = contentHeight_ > 0 ? contentHeight_ : static_cast<float>(getHeight());
+  image_.setBounds(kPad, design::snap((rowH - kImage) / 2), kImage, kImage);
+  play_.setTopLeftPosition(getWidth() - kPad - PlayButton::kSize, design::snap((rowH - PlayButton::kSize) / 2));
 
-  float y = kPad + (rowH - columnHeight_) / 2;
-  const float titleH = title_->clampedHeight(kTitleLines);
-  const float gearH = static_cast<float>(std::max(Fonts::normalLineHeight(kBodyPx), badge_.isVisible() ? badge_.getHeight() : 0));
-  const float statsH = static_cast<float>(std::max(Fonts::normalLineHeight(kBodyPx), kStatIcon));
-  gearRow_ = {x, y, colW, gearH};
-  y += gearH + kRowGap;
-  titleBox_ = {x, y, colW, titleH};
-  y += titleH + kRowGap;
-  creatorRow_ = tone_.user ? juce::Rectangle<float>(x, y, colW, static_cast<float>(kAvatar)) : juce::Rectangle<float>();
-  if (tone_.user) y += kAvatar + kRowGap;
-  statsRow_ = {x, y, colW, statsH};
+  juce::Rectangle<float> column(x, (rowH - columnHeight_) / 2, colW, columnHeight_);
+  titleBox_ = column.removeFromTop(title_->clampedHeight(kTitleLines));
+  column.removeFromTop(kRowGap);
+  gearRow_ = column.removeFromTop(static_cast<float>(badge_.getHeight()));
+  column.removeFromTop(kRowGap);
+  makerRow_ = column;
 
-  // Gear label shrinks first; the badge keeps its width (flex-shrink 0).
-  const auto gearLabel = labels::gear(tone_.gear);
-  const int badgeW = badge_.isVisible() ? badge_.getWidth() : 0;
-  const float labelW = gearLabel.isEmpty() ? 0.0f : Fonts::width(Fonts::sans(kBodyPx), gearLabel);
-  const float labelMax = gearRow_.getWidth() - (badgeW > 0 ? badgeW + kGearGap : 0);
-  const float badgeX = gearRow_.getX() + (gearLabel.isEmpty() ? 0.0f : std::min(labelW, labelMax) + kGearGap);
-  badge_.setTopLeftPosition(design::snap(badgeX),
-                            design::snap(gearRow_.getY() + (gearRow_.getHeight() - badge_.getHeight()) / 2.0f));
-
-  if (tone_.user) avatar_.setBounds(juce::roundToInt(creatorRow_.getX()), juce::roundToInt(creatorRow_.getY()), kAvatar, kAvatar);
+  // What it is ellipsises first; the format keeps its width.
+  const auto gear = labels::gear(tone_.gear).toUpperCase();
+  const float labelMax = colW - static_cast<float>(badge_.getWidth() + kGearGap);
+  const float labelW = gear.isEmpty() ? 0.0f : std::min(Fonts::width(Fonts::panel(kGearPx), gear), labelMax) + kGearGap;
+  badge_.setTopLeftPosition(design::snap(x + labelW), design::snap(gearRow_.getY()));
   if (busy_) busy_->setBounds(getLocalBounds());
 }
 
-// The surface, with the live energy glow screen-blended into its edge while
-// a block plays the tone. The glow sits under the card's content, like the
-// web's inset box-shadow.
-void ToneCard::paintSurface(juce::Graphics& g) {
+// A line under the row, or its surface while the pointer is over it; while a
+// block plays the tone, the live energy glow along the edge.
+void ToneCard::paintSurface(juce::Graphics& g, bool over) {
   const auto box = getLocalBounds();
   const Glow glow = glow_ ? glow_->glow() : Glow{};
   if (glow.alpha <= 0.0f) {
     surface_ = {};
-    paint::fill(g, box.toFloat(), kCorner, theme::kSurface);
+    if (over && !disabled_) paint::fill(g, box.toFloat(), kCorner, theme::kSurfaceRaised);
+    else paint::hairlineH(g, static_cast<float>(image_.getX()), static_cast<float>(play_.getRight()), box.toFloat().getBottom() - 1, theme::kWhite.withAlpha(0.07f));
     return;
   }
   const float scale = bitmap::pixelScale(g);
@@ -219,63 +191,30 @@ void ToneCard::paintSurface(juce::Graphics& g) {
   bitmap::draw(g, surface_, box);
 }
 
-void ToneCard::paintButton(juce::Graphics& g, bool, bool) {
-  paintSurface(g);
+void ToneCard::paintButton(juce::Graphics& g, bool over, bool) {
+  paintSurface(g, over);
   // The image box's raised backdrop shows through until artwork paints.
   paint::fill(g, image_.getBounds().toFloat(), kImageCorner, theme::kSurfaceRaised);
 
   if (title_) title_->draw(g, titleBox_.getTopLeft(), theme::kWhite, kTitleLines, /*ellipsis=*/true);
+  paint::text(g, labels::gear(tone_.gear).toUpperCase(),
+              gearRow_.withRight(static_cast<float>(badge_.getX() - kGearGap)).toNearestInt(), Fonts::panel(kGearPx), theme::kTitanium);
 
+  // Who made it, checked when TONE3000 has verified them, and how many have it.
   const auto body = Fonts::sans(kBodyPx);
-  const float line = static_cast<float>(Fonts::normalLineHeight(kBodyPx));
-
-  // Gear label, ellipsised beside the badge.
-  const auto gearLabel = labels::gear(tone_.gear);
-  if (gearLabel.isNotEmpty()) {
-    const int badgeW = badge_.isVisible() ? badge_.getWidth() : 0;
-    const float labelMax = gearRow_.getWidth() - (badgeW > 0 ? badgeW + kGearGap : 0);
-    paint::cssLine(g, gearLabel, gearRow_.getX(), gearRow_.getY() + (gearRow_.getHeight() - line) / 2, line, labelMax, body,
-                   theme::kMuted);
-  }
-
-  // Counts (CountStat): 14px glyph, 6px gap, 13px number, all MUTED.
-  {
-    float x = statsRow_.getX();
-    const float cy = statsRow_.getCentreY();
-    const float textTop = statsRow_.getY() + (statsRow_.getHeight() - line) / 2;
-    auto stat = [&](Icon icon, const juce::String& count) {
-      Icons::draw(g, icon, juce::Rectangle<float>(kStatIcon, kStatIcon).withCentre({x + kStatIcon / 2.0f, cy}), theme::kMuted);
-      x += kStatIconWidth;
-      x += paint::cssLine(g, count, x, textTop, line, 200, body, theme::kMuted) + kStatsGap;
-    };
-    stat(Icon::Download, labels::count(tone_.downloadsCount));
-    stat(Icon::FolderClosed, labels::count(tone_.catalogModelCount()));
-  }
-
-  // Creator: avatar, name, the verified badge for verified creators, and the
-  // time ago (dot-separated when there is no badge between), one line: the
-  // name ellipsises first, the rest keeps its width.
-  if (tone_.user) {
-    const auto& user = *tone_.user;
-    const auto ago = labels::timeAgoShort(tone_.publishedAt);
-    const float lineTop = creatorRow_.getY() + (creatorRow_.getHeight() - line) / 2;
-    float x = creatorRow_.getX() + kAvatar + kCreatorGap;
-    const float agoW = ago.isNotEmpty() ? Fonts::width(body, ago) : 0.0f;
-    const float badgeW = user.isVerified ? kBadgeGap + kBadgeWidth : 0.0f;
-    const float sepW = !user.isVerified && ago.isNotEmpty() ? Fonts::width(body, kDotSeparator) : 0.0f;
-    const float nameMax = creatorRow_.getRight() - x - badgeW - sepW - agoW - (ago.isNotEmpty() ? kBadgeGap : 0.0f);
-    x += paint::cssLine(g, user.name(), x, lineTop, line, std::max(0.0f, nameMax), body, theme::kMuted);
-    if (user.isVerified) {
-      x += kBadgeGap;
-      Brand::drawVerifiedBadge(g, juce::Rectangle<float>(kBadgeWidth, kBadgeHeight).withCentre({x + kBadgeWidth / 2, creatorRow_.getCentreY()}));
-      x += kBadgeWidth;
-    }
-    if (ago.isNotEmpty()) {
-      if (!user.isVerified) x += paint::cssLine(g, kDotSeparator, x, lineTop, line, sepW + 1, body, theme::kMuted);
-      else x += kBadgeGap;
-      paint::cssLine(g, ago, x, lineTop, line, agoW + 1, body, theme::kMuted);
-    }
-  }
+  auto line = makerRow_;
+  const auto count = labels::count(tone_.downloadsCount);
+  paint::cssLine(g, count, line.getRight() - Fonts::width(body, count), line.getY(), line.getHeight(), 80, body, theme::kMuted);
+  line.removeFromRight(Fonts::width(body, count) + 4);
+  Icons::draw(g, Icon::Download, line.removeFromRight(kCheck).withSizeKeepingCentre(kCheck, kCheck), theme::kMuted);
+  line.removeFromRight(kGearGap);
+  if (!tone_.user) return;
+  const bool verified = tone_.user->isVerified;
+  const float nameW = paint::cssLine(g, tone_.user->name(), line.getX(), line.getY(), line.getHeight(),
+                                     std::max(0.0f, line.getWidth() - (verified ? kCheck + 4 : 0)), body, theme::kMuted);
+  if (verified)
+    Icons::draw(g, Icon::Check, juce::Rectangle<float>(kCheck, kCheck).withCentre({line.getX() + nameW + 4 + kCheck / 2.0f, line.getCentreY()}),
+                theme::kTitanium, 3.0f);
 }
 
 }  // namespace t3k::ui
