@@ -135,11 +135,9 @@ void AutomationView::paint(juce::Graphics& g) {
   const auto* lane = t->lane(target());
   juce::Path line;
   const auto clip = g.getClipBounds();
-  for (int x = clip.getX() - 2; x <= clip.getRight() + 2; ++x) {
-    const float at = y(lane->valueAt(std::max<std::int64_t>(0, desk_.timeline.at(x - lanesX_))));
-    if (line.isEmpty()) line.startNewSubPath(static_cast<float>(x), at);
-    else line.lineTo(static_cast<float>(x), at);
-  }
+  const auto at = [&](int x) { return juce::Point<float>(static_cast<float>(x), y(lane->valueAt(std::max<std::int64_t>(0, desk_.timeline.at(x - lanesX_))))); };
+  line.startNewSubPath(at(clip.getX() - 2));
+  for (int x = clip.getX() - 1; x <= clip.getRight() + 2; ++x) line.lineTo(at(x));
   auto under = line;
   const float base = isPan() ? area.getCentreY() : area.getBottom();
   under.lineTo(static_cast<float>(clip.getRight() + 2), base);

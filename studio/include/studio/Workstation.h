@@ -52,7 +52,9 @@ public:
   // Session. A folder that holds a newer autosave, or a recording cut off by a
   // crash, opens with that work in it; notice() says so.
   juce::Result create(const juce::File& folder);
-  juce::Result open(const juce::File& folder);
+  // `version`: one of Session::backups(folder), to go back to. The session as
+  // it was becomes a backup itself at the next save.
+  juce::Result open(const juce::File& folder, const juce::File& version = {});
   juce::Result close();  // saves first, and stays open if that fails
   Session* session() const noexcept { return current.get(); }
 
@@ -74,6 +76,10 @@ public:
   // The last thing that went wrong or was put right, until it is taken.
   juce::String takeNotice() { return std::exchange(notice, {}); }
   std::pair<float, float> takeTrackPeak(const juce::String& trackId) { return player.takePeak(trackId); }
+
+  // Plays this instead of the session, round its own loop, until the next edit
+  // or a null one. Shares the session's audio folder.
+  void audition(std::shared_ptr<const SessionData>);
 
   std::function<void()> onChange;  // the session was opened, closed or edited
 

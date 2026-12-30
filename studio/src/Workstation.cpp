@@ -97,10 +97,14 @@ juce::Result Workstation::create(const juce::File& folder) {
   return current->save();
 }
 
-juce::Result Workstation::open(const juce::File& folder) {
+juce::Result Workstation::open(const juce::File& folder, const juce::File& version) {
+  // An open session is written to its folder first, or it would be read as it
+  // was before.
+  if (version != juce::File())
+    if (const auto r = close(); r.failed()) return r;
   std::unique_ptr<Session> opened;
-  const auto autosave = Session::newerAutosave(folder);
-  if (const auto r = Session::open(folder, opened, autosave); r.failed()) return r;
+  const auto autosave = version != juce::File() ? juce::File() : Session::newerAutosave(folder);
+  if (const auto r = Session::open(folder, opened, version != juce::File() ? version : autosave); r.failed()) return r;
   if (const auto r = close(); r.failed()) return r;
   if (autosave != juce::File()) notice = "Brought back changes that had not been saved.";
   for (const auto& cutOff : Recorder::unfinished(*opened)) {
@@ -145,6 +149,12 @@ void Workstation::sync() {
     if (const auto r = player.setSession(current->data(), current->audioFolder()); r.failed()) notice = r.getErrorMessage();
   }
   if (onChange) onChange();
+}
+
+void Workstation::audition(std::shared_ptr<const SessionData> other) {
+  if (current == nullptr || other == nullptr) return sync();
+  transport.setLoop(other->loop.on ? other->loop.start : 0, other->loop.on ? other->loop.end : 0);
+  if (const auto r = player.setSession(std::move(other), current->audioFolder()); r.failed()) notice = r.getErrorMessage();
 }
 
 void Workstation::play() {

@@ -2,9 +2,11 @@
 // arranged, and played again through other rigs.
 #include "Bridge.h"
 #include "Deck.h"
+#include "Room.h"
 #include "Ruler.h"
 #include "Sessions.h"
 #include "core/Paint.h"
+#include "core/Tween.h"
 #include "views/Page.h"
 
 namespace t3k::ui {
@@ -15,6 +17,7 @@ namespace {
 
 constexpr int kNarrowPage = 860;   // the track modules give up width
 constexpr int kLeastForBridge = 400;
+constexpr int kRiseMs = 200;
 
 class TrackView : public Page, private Desk::Listener {
 public:
@@ -24,13 +27,17 @@ public:
     setOpaque(true);
     for (auto* c : std::initializer_list<juce::Component*>{&bridge_, &deck_, &ruler_, &session_, &head_, &welcome_}) addChildComponent(c);
     session_.onClick = [this] { openSessionMenu(); };
+    deck_.onRoom = [this](const juce::String& clipId) { openRoom(clipId); };
     desk_.addListener(this);
     sessionShown();
   }
   ~TrackView() override { desk_.removeListener(this); }
 
   DragScroller* scroller() override { return isOpen() ? &deck_.scroller() : nullptr; }
-  bool pageKey(const juce::KeyPress& key) override { return isOpen() && deck_.clipKey(key); }
+  bool pageKey(const juce::KeyPress& key) override {
+    if (room_ != nullptr && key.isKeyCode(juce::KeyPress::escapeKey)) return closeRoom(), true;
+    return isOpen() && deck_.clipKey(key);
+  }
   // From a control in here that did not take the key itself.
   bool keyPressed(const juce::KeyPress& key) override { return pageKey(key); }
 
@@ -49,6 +56,12 @@ public:
     const auto top = area.removeFromTop(Ruler::kHeight);
     session_.setBounds(top.withWidth(lanes));
     ruler_.setBounds(top.withTrimmedLeft(lanes));
+    // The room takes the lower part of the page, or all of a low one.
+    if (room_ != nullptr) {
+      const int height = getHeight() < Room::kBest + 180 ? getHeight() : Room::kBest;
+      if (height < getHeight()) area.removeFromBottom(height);
+      room_->setBounds(0, getHeight() - juce::roundToInt(rise_.value() * static_cast<float>(height)), getWidth(), height);
+    }
     deck_.setBounds(area);
     head_.setBounds(0, top.getY(), PlayHead::kGlow + PlayHead::kRight, top.getHeight() + area.getHeight());
     head_.place(lanes);
@@ -57,7 +70,36 @@ public:
 private:
   bool isOpen() const { return desk_.data() != nullptr; }
 
+  void openRoom(const juce::String& clipId) {
+    const auto* d = desk_.data();
+    const auto* clip = d != nullptr ? resoniq::findClip(*d, clipId).second : nullptr;
+    if (clip == nullptr || clip->take() == nullptr || clip->take()->di.file.isEmpty() || desk_.studio.isRecording()) return;
+    if (room_ != nullptr && room_->clipId() == clipId) return;
+    const bool wasOpen = room_ != nullptr;
+    room_.reset();
+    desk_.select({clipId});
+    room_ = std::make_unique<Room>(desk_, clipId);
+    // Posted: the key that closes it is in it.
+    room_->onClose = [this] {
+      juce::MessageManager::callAsync([self = juce::Component::SafePointer<TrackView>(this)] {
+        if (self != nullptr) self->closeRoom();
+      });
+    };
+    addAndMakeVisible(*room_);
+    if (!wasOpen) rise_.snap(0.0f);
+    resized();
+    rise_.animateTo(1.0f, kRiseMs);
+  }
+
+  void closeRoom() {
+    // Taken out first: leaving it gives the player the session again, which
+    // comes back here.
+    const auto leaving = std::move(room_);
+    resized();
+  }
+
   void sessionShown() override {
+    if (room_ != nullptr && !room_->isStanding()) closeRoom();
     const bool open = isOpen();
     if (open != session_.isVisible() || open == welcome_.isVisible()) {
       welcome_.setVisible(!open);
@@ -87,6 +129,8 @@ private:
   Deck deck_;
   PlayHead head_;
   Welcome welcome_;
+  std::unique_ptr<Room> room_;
+  Tween rise_{*this, [this](float) { resized(); }};
 };
 
 }  // namespace

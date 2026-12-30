@@ -11,6 +11,7 @@
 #include "views/track/ClipView.h"
 #include "views/track/Deck.h"
 #include "views/track/Edits.h"
+#include "views/track/Room.h"
 #include "views/track/Ruler.h"
 
 namespace t3k::ui::testbed {
@@ -88,6 +89,30 @@ void unfoldFirst(PluginRoot& root) {
   if (auto* head = find(root, [](juce::Component& c) { return dynamic_cast<TrackHead*>(&c) != nullptr; })) pick(root, *head, "Automate");
 }
 
+Room* roomOf(PluginRoot& root) {
+  return dynamic_cast<Room*>(find(root, [](juce::Component& c) { return dynamic_cast<Room*>(&c) != nullptr; }));
+}
+
+bool waitFor(const std::function<bool()>& done, int ms = 5000) {
+  for (int waited = 0; !done() && waited < ms; waited += 20) wait(20);
+  return done();
+}
+
+// Three more rigs in the room, one of them heard.
+void reampRoom(PluginRoot& root, MockBackend& backend) {
+  root.showView(StudioView::track);
+  record(root, backend, 6.0);
+  if (auto* v = clipView(root)) pick(root, *v, "Reamp");
+  auto* room = roomOf(root);
+  if (room == nullptr) return;
+  room->addSnapshot(1);
+  const auto& presets = root.services().presets.presets();
+  for (std::size_t i = 1; i < std::min<std::size_t>(3, presets.size()); ++i) room->addPreset(presets[i].id, presets[i].name);
+  waitFor([&] { return std::all_of(room->reamps().runs().begin(), room->reamps().runs().end(), [](const auto& r) { return r->isDone(); }); });
+  room->hear(2);
+  wait(300);
+}
+
 const StudioScenarios scenarios{{
     {"track-empty", "main-mono", R"({"hints": true})",
      [](PluginRoot& root, MockBackend&) {
@@ -143,6 +168,8 @@ const StudioScenarios scenarios{{
        unfoldFirst(root);
        wait(300);
      }},
+    {"track-room", "main-mono", R"({"hints": true})", [](PluginRoot& root, MockBackend& backend) { reampRoom(root, backend); }},
+    {"track-room-small", "main-mono", R"({"hints": true, "width": 720, "height": 440})", [](PluginRoot& root, MockBackend& backend) { reampRoom(root, backend); }},
     {"track-recording", "main-mono", R"({"hints": true})",
      [](PluginRoot& root, MockBackend& backend) {
        root.showView(StudioView::track);

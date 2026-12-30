@@ -350,6 +350,13 @@ std::map<Key, String> buildTable() {
   t[Key::trackTakeChoose] = U("Choose: hear this take from start to end.");
   t[Key::trackTakeLoop] = U("Choose in Loop: hear this take between the ends of the loop.");
   t[Key::trackTakeDelete] = U("Delete Take: its recording stays in the session's folder.");
+  t[Key::roomHear] = U("Click to hear this rig play the take, in the song and as loud as the others. Click again to stop.");
+  t[Key::roomKeep] = U("Keep: add this as a take of the clip. What was there stays.");
+  t[Key::roomDrop] = U("Remove this rig from the room.");
+  t[Key::roomLive] = U("Play the take through the rig as it is now.");
+  t[Key::roomSnapshot] = U("Play the take through a snapshot of the rig.");
+  t[Key::roomPreset] = U("Play the take through this preset. Your rig stays as it is.");
+  t[Key::roomClose] = U("Close the room. What was not kept is thrown away.");
   t[Key::trackAutomate] = U("Automate: draw the track's level or pan along the song.");
   t[Key::trackLaneLevel] = U("Level: draw the track's level.");
   t[Key::trackLanePan] = U("Pan: draw the track's place between left and right.");

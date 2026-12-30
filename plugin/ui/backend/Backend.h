@@ -175,6 +175,12 @@ public:
   // to one, as an undoable step.
   virtual juce::var captureRig(juce::String& error) = 0;
   virtual juce::Result applyRig(const juce::var& rig) = 0;
+  // The rig as a preset or a snapshot would have it. What is being played is
+  // not touched. Message thread; void, with `error` set, if it cannot be.
+  virtual juce::var presetRig(const juce::String& presetId, juce::String& error) = 0;
+  virtual juce::var snapshotRig(int index, juce::String& error) = 0;
+  // Where the files of kept rigs are: {"file": name} in a rig is one in here.
+  virtual juce::File rigFiles() = 0;
   // A second engine to play recordings through. Made here, on the message
   // thread; run and thrown away on any other.
   virtual std::unique_ptr<resoniq::RigRenderer> makeRigRenderer() = 0;

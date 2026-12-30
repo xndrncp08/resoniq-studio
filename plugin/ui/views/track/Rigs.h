@@ -2,7 +2,7 @@
 // on its bench. The rig itself is opaque to the session.
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 
 #include <vector>
 
@@ -17,5 +17,9 @@ struct Gear {
   bool on = true;
 };
 std::vector<Gear> gearOf(const juce::var& rig);  // in the order of the signal
+
+// The rig as it would stand in a room: the amplifier on its cabinet, the
+// pedals on the floor in front. Fits `area`, on its lower edge.
+void drawRig(juce::Graphics&, const std::vector<Gear>&, juce::Rectangle<float> area, float opacity);
 
 }  // namespace t3k::ui::track

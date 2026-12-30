@@ -1,6 +1,7 @@
 #include "ProcessorBackend.h"
 
 #include "LiveRig.h"
+#include "RigArchive.h"
 
 #include "T3kConfig.h"
 
@@ -401,6 +402,15 @@ juce::Result ProcessorBackend::recordingSource(resoniq::Workstation::Source& sou
 
 juce::var ProcessorBackend::captureRig(juce::String& error) { return processor_.captureRig(error); }
 juce::Result ProcessorBackend::applyRig(const juce::var& rig) { return processor_.applyRig(rig); }
+juce::var ProcessorBackend::presetRig(const juce::String& presetId, juce::String& error) {
+  const auto rig = processor_.captureRig(error);
+  return error.isNotEmpty() ? juce::var() : rigAfter(rig, [&](auto& engine) { return engine.loadPreset(presetId); }, error);
+}
+juce::var ProcessorBackend::snapshotRig(int index, juce::String& error) {
+  const auto rig = processor_.captureRig(error);
+  return error.isNotEmpty() ? juce::var() : rigAfter(rig, [&](auto& engine) { return engine.selectScene(index); }, error);
+}
+juce::File ProcessorBackend::rigFiles() { return t3k::rig_archive::defaultStore(); }
 std::unique_ptr<resoniq::RigRenderer> ProcessorBackend::makeRigRenderer() { return std::make_unique<LiveRig>(); }
 juce::var ProcessorBackend::getPerformanceMetrics() { return processor_.getPerformanceMetrics(); }
 

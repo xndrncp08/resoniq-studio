@@ -154,7 +154,12 @@ public:
   juce::Result recordingSource(resoniq::Workstation::Source&) override;
   juce::var captureRig(juce::String& error) override;
   juce::Result applyRig(const juce::var& rig) override;
+  juce::var presetRig(const juce::String& presetId, juce::String& error) override;
+  juce::var snapshotRig(int index, juce::String& error) override;
+  juce::File rigFiles() override { return sessionsFolder().getChildFile("Rig files"); }
   std::unique_ptr<resoniq::RigRenderer> makeRigRenderer() override;
+  // Rigs take this long to load, for a view that is closed meanwhile.
+  void slowRigs(int ms) { rigLoadMs_ = ms; }
   juce::var getPerformanceMetrics() override;
 
   // The workstation is the real one. This plays it `seconds` of a guitar at
@@ -205,6 +210,7 @@ private:
   juce::int64 played_{0};
   juce::File sessions_;
   std::vector<juce::var> appliedRigs_;
+  int rigLoadMs_ = 0;
 };
 
 }  // namespace t3k::ui::testbed

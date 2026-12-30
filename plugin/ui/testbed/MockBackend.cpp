@@ -220,6 +220,25 @@ juce::var MockBackend::captureRig(juce::String&) {
               {"scene", snapshots().getProperty("active")}, {"parts", juce::Array<juce::var>{snapshot}}});
 }
 
+juce::var MockBackend::presetRig(const juce::String& presetId, juce::String& error) {
+  auto rig = captureRig(error);
+  if (const auto* all = presets_.getArray())
+    for (const auto& p : *all)
+      if (p["id"].toString() == presetId) {
+        rig.getDynamicObject()->setProperty("activePresetId", p["id"]);
+        rig.getDynamicObject()->setProperty("activePresetName", p["name"]);
+        return rig;
+      }
+  error = "It could not be loaded.";
+  return {};
+}
+
+juce::var MockBackend::snapshotRig(int index, juce::String& error) {
+  auto rig = captureRig(error);
+  rig.getDynamicObject()->setProperty("scene", index);
+  return rig;
+}
+
 juce::Result MockBackend::applyRig(const juce::var& rig) {
   appliedRigs_.push_back(rig);
   return juce::Result::ok();
@@ -247,7 +266,15 @@ juce::var MockBackend::getPerformanceMetrics() {
 
 std::unique_ptr<resoniq::RigRenderer> MockBackend::makeRigRenderer() {
   struct Drive : resoniq::RigRenderer {
-    bool prepare(const juce::var& rig, double, int, juce::String&) override {
+    explicit Drive(int ms) : loadMs(ms) {}
+    bool prepare(const juce::var& rig, double, int, juce::String& error) override {
+      for (int waited = 0; waited < loadMs; waited += 5) {
+        if (cancelled) {
+          error = "Cancelled.";
+          return false;
+        }
+        juce::Thread::sleep(5);
+      }
       gain = 2.0f + static_cast<float>(juce::JSON::toString(rig, true).hashCode() & 7);
       return true;
     }
@@ -257,9 +284,12 @@ std::unique_ptr<resoniq::RigRenderer> MockBackend::makeRigRenderer() {
       for (int c = 0; c < block.getNumChannels(); ++c)
         for (int i = 0; i < block.getNumSamples(); ++i) block.setSample(c, i, 0.4f * std::tanh(gain * block.getSample(c, i)));
     }
+    void cancel() override { cancelled = true; }
+    const int loadMs;
+    std::atomic<bool> cancelled{false};
     float gain{1.0f};
   };
-  return std::make_unique<Drive>();
+  return std::make_unique<Drive>(rigLoadMs_);
 }
 
 juce::RangedAudioParameter* MockBackend::parameter(const juce::String& id) {

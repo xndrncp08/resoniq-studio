@@ -206,7 +206,7 @@ void Welcome::resized() {
   const int side = juce::jlimit(90, kReelMost, getHeight() - 60);
   const int gap = 26, key = juce::jlimit(56, 84, side * 2 / 5);
   const int block = side + gap + key;
-  const int x = any ? std::max(24, right.getX() - 60 - block - (getWidth() < 900 ? 0 : 20)) : (getWidth() - block - 150) / 2;
+  const int x = any ? std::max(24, right.getX() - 60 - block - (getWidth() < 900 ? 0 : 20)) : (getWidth() - block) / 2;
   const int y = (getHeight() - side) / 2;
   reel_.setBounds(x, y, side, side);
   record_->setBounds(x + side + gap, y + (side - key) / 2 - 10, key, key);

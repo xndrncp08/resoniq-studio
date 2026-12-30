@@ -243,3 +243,47 @@ TEST(LiveRigTest, ARigWhoseCaptureIsGoneSaysWhich) {
   EXPECT_FALSE(engine.prepare(rig, kRate, kBlock, error));
   EXPECT_TRUE(error.contains("not here any more")) << error;
 }
+
+TEST_F(WorkstationTest, TheRigOfASnapshotLeavesWhatIsPlayedAlone) {
+  ASSERT_TRUE(loaded);
+  const auto pedal = proc.addFxBlock("overdrive");
+  ASSERT_FALSE(pedal.empty());
+  ASSERT_TRUE(proc.selectScene(1));
+  ASSERT_TRUE(proc.setBlockParam(pedal, "enabled", 0.0));
+  ASSERT_TRUE(proc.selectScene(0));
+  juce::String error;
+  const auto rig = proc.captureRig(error);
+  const auto before = juce::JSON::toString(rig);
+  const auto began = juce::Time::getMillisecondCounterHiRes();
+  const auto other = rigAfter(rig, [](TONE3000Processor& engine) { return engine.selectScene(1); }, error);
+  std::cout << "a snapshot's rig took " << juce::Time::getMillisecondCounterHiRes() - began << " ms\n";
+  ASSERT_TRUE(other.isObject()) << error;
+  EXPECT_EQ(juce::JSON::toString(proc.captureRig(error)), before);
+  EXPECT_EQ(static_cast<int>(proc.getChainState(-1)["scenes"]["active"]), 0);
+
+  const auto pedalIsOn = [&](const juce::var& json) {
+    const auto tree = t3k::rig_archive::toTree(json, t3k::rig_archive::defaultStore());
+    const std::function<juce::ValueTree(const juce::ValueTree&)> find = [&](const juce::ValueTree& node) {
+      if (node.hasType("ChainBlock") && node["id"].toString() == juce::String(pedal)) return node;
+      for (const auto& child : node)
+        if (const auto hit = find(child); hit.isValid()) return hit;
+      return juce::ValueTree();
+    };
+    return static_cast<bool>(find(tree.getChildWithName("ChainSnapshot"))["enabled"]);
+  };
+  EXPECT_TRUE(pedalIsOn(rig));
+  EXPECT_FALSE(pedalIsOn(other));
+}
+
+TEST(LiveRigTest, LoadingCanBeGivenUp) {
+  auto snapshot = ampAndCab();
+  juce::ValueTree state("TONE3000State");
+  state.appendChild(snapshot, nullptr);
+  juce::String error;
+  TempFolder temp;
+  const auto rig = t3k::rig_archive::fromTree(state, t3k::rig_archive::defaultStore(), error);
+  LiveRig engine;
+  engine.cancel();
+  EXPECT_FALSE(engine.prepare(rig, kRate, kBlock, error));
+  EXPECT_EQ(error, "Cancelled.");
+}
