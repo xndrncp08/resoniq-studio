@@ -6429,6 +6429,12 @@ int runSelfTests() {
     for (auto* test : juce::UnitTest::getAllTests())
       if (test->getCategory() == "ui" && test->getName().containsIgnoreCase(filter)) selected.add(test);
     if (selected.isEmpty()) { std::cout << "No UI tests match the filter" << std::endl; return 1; }
+    // A check made before a class's first beginTest needs a test to count to.
+    struct Start : juce::UnitTest {
+      Start() : juce::UnitTest("Start", "runner") {}
+      void runTest() override { beginTest("start"); }
+    } start;
+    selected.insert(0, &start);
     runner.runTests(selected);
   }
   int failures = 0;
