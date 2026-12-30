@@ -5888,22 +5888,20 @@ struct AccessibilitySettingsTests : juce::UnitTest {
 
     root.openSettings(SettingsScreen::Tab::plugin);
     LiveScenario::pump(300);
+    beginTest("Show Info Bar is a named toggle for the hints; the strip they are on stays");
     auto* settings = root.settings();
     expect(settings != nullptr);
     if (settings == nullptr) return;
-
-    beginTest("Show Info Bar is a named toggle that hides and shows the hint bar");
     if (auto* infoBar = speech::titled(*settings, "Show Info Bar"); infoBar != nullptr) {
       expect(infoBar->getAccessibilityHandler()->getRole() == juce::AccessibilityRole::toggleButton);
       expect(checked(*infoBar));
       toggle(*infoBar);
       expect(!root.services().hints.enabled() && !checked(*infoBar), "off");
       auto* bar = drive::find(root, [](juce::Component& c) { return dynamic_cast<HintBar*>(&c) != nullptr; });
-      expect(bar != nullptr && !bar->isVisible(), "the hint bar hides");
+      expect(bar != nullptr && bar->isVisible(), "the strip stays, with the transport and the zoom");
       toggle(*infoBar);
       expect(root.services().hints.enabled() && checked(*infoBar), "back on");
-      expect(bar != nullptr && bar->isVisible(), "the hint bar returns");
-    } else {
+          } else {
       expect(false, "no Show Info Bar toggle");
     }
 
@@ -5911,7 +5909,8 @@ struct AccessibilitySettingsTests : juce::UnitTest {
     {
       const auto groups = walkGroups(live, *settings);
       int last = -1;
-      for (auto name : {"Settings pages", "Display", "NAM models", "Audio processing", "MIDI Mapping", "Diagnostics"}) {
+      // Tab lands on the page keys, so the walk comes back to them last.
+      for (auto name : {"Display", "NAM models", "Audio processing", "MIDI Mapping", "Diagnostics", "Settings pages"}) {
         const int at = groups.indexOf(name);
         expect(at > last, juce::String(name) + " in order: " + groups.joinIntoString(", "));
         last = juce::jmax(last, at);

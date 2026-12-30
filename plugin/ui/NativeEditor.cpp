@@ -3,6 +3,8 @@
 #include <cmath>
 
 #include "core/Fonts.h"
+#include "core/Theme.h"
+#include "core/WindowChrome.h"
 
 namespace t3k::ui {
 
@@ -207,6 +209,9 @@ void NativeEditor::parentHierarchyChanged() {
     // Plugin wrappers read usesWindowsMultiTouch(); the standalone's window
     // owns the peer instead, so opt it in here (see NativeEditor.h).
     window->setUsingWindowsMultiTouch(true);
+#if JUCE_MAC
+    if (auto* peer = window->getPeer()) tintTitleBar(*peer, theme::kSurfaceRaised);
+#endif
     setSize(w, h);
     juce::Component::SafePointer<NativeEditor> self(this);
     juce::MessageManager::callAsync([self] {
