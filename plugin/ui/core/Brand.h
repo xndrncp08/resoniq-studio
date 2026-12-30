@@ -16,8 +16,9 @@ struct Brand {
   // 17.5x20 viewBox. Drawn beside verified creators' names in the browser.
   static const juce::Drawable& verifiedBadge();
 
-  // Studio's mark (design/studio/mark.svg), in one colour.
-  static void drawStudioMark(juce::Graphics& g, juce::Rectangle<float> box, juce::Colour colour);
+  // Studio's mark (design/studio/mark.svg), in one colour. `apart` slides its
+  // two plates away from each other along their seam: 0 shut, 1 a half apart.
+  static void drawStudioMark(juce::Graphics& g, juce::Rectangle<float> box, juce::Colour colour, float apart = 0.0f);
   static void drawMark(juce::Graphics& g, juce::Rectangle<float> box);
   static void drawA2Mark(juce::Graphics& g, juce::Rectangle<float> box);
   static void drawVerifiedBadge(juce::Graphics& g, juce::Rectangle<float> box);

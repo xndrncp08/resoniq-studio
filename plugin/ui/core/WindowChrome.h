@@ -8,4 +8,7 @@ namespace t3k::ui {
 
 void tintTitleBar(juce::ComponentPeer& peer, juce::Colour colour);
 
+// The person asked macOS for less movement.
+bool reducedMotion();
+
 }  // namespace t3k::ui

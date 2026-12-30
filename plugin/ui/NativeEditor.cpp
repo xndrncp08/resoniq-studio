@@ -118,7 +118,10 @@ NativeEditor::NativeEditor(TONE3000Processor& owner)
   }
   setSize(start.x, start.y);
 #if JUCE_MAC
-  if (StandaloneAudioSettings::isAvailable()) menu_ = std::make_unique<AppMenu>(root_);
+  if (StandaloneAudioSettings::isAvailable()) {
+    menu_ = std::make_unique<AppMenu>(root_);
+    if (!reducedMotion()) addAndMakeVisible(*(opening_ = std::make_unique<Opening>()));
+  }
 #endif
   // Separates a crash inside PluginRoot's construction (log stops at "Fonts
   // ready") from one in the host's window attach (stops here).
@@ -160,6 +163,16 @@ void NativeEditor::paintOverChildren(juce::Graphics& g) {
   loggedFirstPaint_ = true;
   // The peer exists by now even if parentHierarchyChanged never saw it.
   logPeerAttached();
+#if JUCE_MAC
+  if (opening_ != nullptr) {
+    opening_->onDone = [this] {
+      juce::MessageManager::callAsync([self = juce::Component::SafePointer<NativeEditor>(this)] {
+        if (self != nullptr) self->opening_.reset();
+      });
+    };
+    opening_->start();
+  }
+#endif
   trace("First paint: " + juce::String(getWidth()) + "x" + juce::String(getHeight()) + " | clip " +
         g.getClipBounds().toString());
 }
@@ -171,6 +184,9 @@ void NativeEditor::resized() {
           formatScale(services_.zoom.factor()) + ")");
   }
   viewport_.setBounds(getLocalBounds());
+#if JUCE_MAC
+  if (opening_ != nullptr) opening_->setBounds(getLocalBounds());
+#endif
   // The chosen size, not the screen's while the window fills it.
   if (kiosk_ || restoringSize_) return;
   if (const auto* peer = getPeer(); peer != nullptr && peer->isFullScreen()) return;
