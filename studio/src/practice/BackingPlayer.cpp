@@ -144,7 +144,11 @@ private:
 
   bool startDeck() {
     // A deck that was offered and never taken can be had back.
-    if (const int back = player.offered.exchange(-1); back >= 0) player.decks[static_cast<size_t>(back)].busy.store(false);
+    if (const int back = player.offered.exchange(-1); back >= 0) {
+      const auto& never = player.decks[static_cast<size_t>(back)].map;
+      seeking = seeking || (!never.locked && !never.carriesOn);  // nor is the seek it was made for done
+      player.decks[static_cast<size_t>(back)].busy.store(false);
+    }
     const int free = !player.decks[0].busy.load() ? 0 : !player.decks[1].busy.load() ? 1 : -1;
     if (free < 0) return false;
     auto& d = player.decks[static_cast<size_t>(free)];
