@@ -61,6 +61,18 @@ enum class Key {
   // The workspace
   libraryToggle, inspectorToggle, inspectorClose, consoleFold, dividerLibrary, dividerInspector,
   zoomOut, zoomIn, zoomMenu, zoomActual, zoomFit,
+  // Track: the timeline
+  trackRuler, trackLoop, trackLane, trackSong, trackAdd, trackAddGuitar, trackAddAudio, trackAddBus,
+  trackArm, trackMute, trackSolo, trackLevel, trackPan, trackRename, trackRemove,
+  trackClip, trackClipEdge, trackClipFade, trackClipGain, trackTakes, trackReamp, trackUseRig, trackSplit,
+  trackFadeIn, trackFadeOut, trackCrossfade, trackLoopClip, trackDuplicate, trackDelete,
+  trackTakeLane, trackTakeChoose, trackTakeLoop, trackTakeDelete,
+  roomHear, roomKeep, roomDrop, roomLive, roomSnapshot, roomPreset, roomClose,
+  trackAutomate, trackLaneLevel, trackLanePan, trackLaneClose, trackLanePoints,
+  // Track: sessions
+  exportWhat, exportRange, exportType, exportBits, exportLevel, exportGo, exportShow, exportClose,
+  trackImport, sessionNew, sessionRename, sessionExport, sessionBackups, sessionBackup, sessionClose,
+  sessionMenu, sessionOpen, welcomeRecord, welcomeSession,
   // The practice tray
   practiceOpen,
   clickPendulum, clickBeat, clickMetre, clickSubdivision, clickCountIn, clickTap, clickLevel,

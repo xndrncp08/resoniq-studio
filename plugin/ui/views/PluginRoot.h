@@ -95,6 +95,8 @@ public:
   void showView(StudioView view);
   StudioView view() const { return stage_ != nullptr ? StudioView::stage : pageView_; }
   Page* page() { return page_.get(); }
+  // The same while nothing is over it.
+  Page* frontPage() const;
   PresetBar& presetBar() { return header_.presetBar(); }
   Page* tray() { return tray_.get(); }
   // The first-run set-up, over the whole window.
@@ -102,6 +104,7 @@ public:
   SetupView* setup() { return setup_.get(); }
   // The rig's history, or in Track the session's.
   void undo();
+  std::pair<bool, bool> history() const;  // whether there is a step to undo, and one to redo
   void redo();
 
   // Escape's close: the screen in front, by its Back / Close path. False

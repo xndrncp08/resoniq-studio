@@ -186,6 +186,11 @@ TEST(ReampRoom, MatchesTheRigsInLoudnessAndKeepsToItsWorkers) {
     EXPECT_LE(static_cast<double>(results[i].peakDb) + results[i].take.gainDb, -0.999);
   }
   EXPECT_NEAR(*results[1].lufs - *results[0].lufs, 20.0 * std::log10(0.9 / 0.05), 0.01);
+  // One at a time, as they come in, they end up no louder than the take.
+  std::vector<Reamped> one{results[0]};
+  const auto heard = matchLoudness(s.d, s.audio, s.clip, one);
+  ASSERT_TRUE(heard.has_value());
+  EXPECT_LE(*one[0].lufs + one[0].take.gainDb, *heard + 1e-9);
 
   const int files = s.audioFiles();
   const auto stopped = reampRoom(s.d, s.audio, s.clip, {{"A", 1.0}, {"B", 1.0}}, [] { return std::make_unique<FakeRig>(); }, 8, [](double p) { return p < 0.6; });

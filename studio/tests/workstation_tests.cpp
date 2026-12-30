@@ -179,3 +179,83 @@ TEST(Workstation, RefusesToRecordAtTheWrongRate) {
   EXPECT_TRUE(studio.record({}).failed());
   EXPECT_FALSE(studio.transport.isPlaying());
 }
+
+TEST(Workstation, ShowsARecordingAsItGrows) {
+  TempFolder temp;
+  Workstation studio;
+  Device device(studio);
+  EXPECT_TRUE(studio.recordingSoFar().tracks.empty());
+  ASSERT_TRUE(studio.create(temp / "Song").wasOk());
+  studio.setLoop({true, 0, 24000});
+  ASSERT_TRUE(studio.record({}).wasOk());
+  device.until([&] { return studio.recordingSoFar().passes.size() > 2; });
+  const auto now = studio.recordingSoFar();
+  ASSERT_EQ(now.tracks.size(), 1u);
+  EXPECT_EQ(now.tracks[0].trackId, studio.session()->data()->tracks.front().id);
+  EXPECT_TRUE(studio.session()->audioFolder().getChildFile(now.tracks[0].di).existsAsFile());
+  EXPECT_TRUE(studio.session()->audioFolder().getChildFile(now.tracks[0].wet).existsAsFile());
+  EXPECT_EQ(now.passes[0].length, 24000);
+  EXPECT_EQ(now.passes[1].position, 0);
+  EXPECT_EQ(now.passes[1].file, now.passes[0].file + 24000);
+  EXPECT_EQ(now.passes.back().length, -1);
+  studio.stop();
+  EXPECT_TRUE(studio.recordingSoFar().passes.empty());
+}
+
+TEST(Workstation, AuditionsAnotherVersionAndLeavesTheSessionAlone) {
+  TempFolder temp;
+  Workstation studio;
+  Device device(studio);
+  ASSERT_TRUE(studio.create(temp / "Song").wasOk());
+  ASSERT_TRUE(studio.record({}).wasOk());
+  device.until([&] { return studio.transport.position() > 48000; });
+  studio.stop();
+  const auto session = studio.session()->data();
+  auto muted = std::make_shared<SessionData>(*session);
+  muted->tracks[0].mute = true;
+  muted->loop = {true, 0, 24000};
+  const auto loudest = [&] {
+    studio.seek(0);
+    studio.play();
+    device.until([&] { return studio.transport.isPlaying() && studio.transport.position() > 4800; });
+    device.loudest.store(0.0f);
+    device.until([&] { return studio.transport.position() > 14400; });
+    return device.loudest.load();
+  };
+  EXPECT_GT(loudest(), 0.3f);  // the live rig alone peaks at 0.25
+  studio.audition(muted);
+  EXPECT_LT(loudest(), 0.26f) << "the session is still heard";
+  EXPECT_EQ(studio.session()->data(), session);
+  studio.audition(nullptr);
+  EXPECT_GT(loudest(), 0.3f);
+  EXPECT_FALSE(studio.session()->data()->loop.on);
+}
+
+TEST(Workstation, GoesBackToABackupAndKeepsWhatItReplaced) {
+  TempFolder temp;
+  Workstation studio;
+  ASSERT_TRUE(studio.create(temp / "Song").wasOk());
+  ASSERT_TRUE(studio.session()->perform("Track", [](SessionData& d) { return addTrack(d, TrackKind::guitar, "Guitar").isNotEmpty(); }));
+  const auto name = [&](const juce::String& now) {
+    ASSERT_TRUE(studio.session()->perform("Rename", [&](SessionData& d) {
+      d.tracks.front().name = now;
+      return true;
+    }));
+    ASSERT_TRUE(studio.session()->save().wasOk());
+  };
+  name("First");
+  name("Second");
+  const auto folder = temp / "Song";
+  juce::File first;
+  for (const auto& file : Session::backups(folder))
+    if (file.loadFileAsString().contains("First")) first = file;
+  ASSERT_TRUE(first.existsAsFile());
+  name("Third");
+  EXPECT_TRUE(studio.open(folder, temp / "none.json").failed());
+  ASSERT_TRUE(studio.open(folder, first).wasOk());
+  EXPECT_EQ(studio.session()->data()->tracks.front().name, "First");
+  ASSERT_TRUE(studio.session()->save().wasOk());
+  bool kept = false;
+  for (const auto& file : Session::backups(folder)) kept |= file.loadFileAsString().contains("Third");
+  EXPECT_TRUE(kept);
+}

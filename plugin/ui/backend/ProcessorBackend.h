@@ -123,6 +123,10 @@ public:
   juce::Result recordingSource(resoniq::Workstation::Source&) override;
   juce::var captureRig(juce::String& error) override;
   juce::Result applyRig(const juce::var& rig) override;
+  juce::var presetRig(const juce::String& presetId, juce::String& error) override;
+  juce::var snapshotRig(int index, juce::String& error) override;
+  juce::File rigFiles() override;
+  bool keepRigFile(const juce::File&) override;
   std::unique_ptr<resoniq::RigRenderer> makeRigRenderer() override;
   juce::var getPerformanceMetrics() override;
 

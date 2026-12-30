@@ -24,6 +24,8 @@ struct RigRenderer {
   virtual double tailSeconds() const = 0;
   // Two channels, the dry signal on both, replaced by what is heard.
   virtual void process(juce::AudioBuffer<float>&) = 0;
+  // From any thread: a prepare() that is waiting for something gives up.
+  virtual void cancel() {}
 };
 
 struct NamedRig {
@@ -57,6 +59,11 @@ Reamped reampRange(const SessionData&, const juce::File& audioFolder, const juce
 std::vector<Reamped> reampRoom(const SessionData&, const juce::File& audioFolder, const juce::String& clipId,
                                const std::vector<NamedRig>&, const std::function<std::unique_ptr<RigRenderer>()>& makeRenderer,
                                int workers, const Progress& = {});
+
+// Sets the gain of each result so that all are as loud as the take that is
+// heard now, over the same stretch, or lower if one would pass -1 dBFS. Gives
+// how loud that take is, if it can be measured. Reads its file.
+std::optional<double> matchLoudness(const SessionData&, const juce::File& audioFolder, const juce::String& clipId, std::vector<Reamped>&);
 
 // Edits. A clip that played its take to the end is opened up for the tail, as
 // far as the next clip.

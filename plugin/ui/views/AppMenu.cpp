@@ -24,7 +24,7 @@ AppMenu::~AppMenu() {
 
 juce::PopupMenu AppMenu::getMenuForIndex(int index, const juce::String&) {
   static const std::vector<std::vector<int>> kMenus[] = {
-      {{newRig, savePreset}},
+      {{newRig, savePreset}, {newSession, openSession, exportSession}},
       {{undo, redo}},
       {{rig, track, lab, stage, tuner}, {library, inspector, console, practice}, {zoomIn, zoomOut, actualSize, fitWindow}, {fullScreen}},
       {{play, record, toStart}, {loop, metronome}},
@@ -53,14 +53,18 @@ void AppMenu::getCommandInfo(juce::CommandID command, juce::ApplicationCommandIn
     info.setActive(enabled);
     if (key != 0) info.addDefaultKeypress(key, juce::ModifierKeys(mods));
   };
+  const auto [canUndo, canRedo] = root_.history();
   const auto panel = [&](Panels::Id id) { return services.panels.isOpen(id); };
   switch (command) {
     case settings: return describe(juce::String::fromUTF8("Settings\xe2\x80\xa6"), ',', cmd);
     case setUp: return describe(juce::String::fromUTF8("Plug In\xe2\x80\xa6"), 'u', cmd, root_.setup() != nullptr);
     case newRig: return describe("New Rig", 'n', cmd, false, !state.atDefault);
     case savePreset: return describe(juce::String::fromUTF8("Save Preset\xe2\x80\xa6"), 's', cmd);
-    case undo: return describe("Undo", 'z', cmd, false, state.canUndo);
-    case redo: return describe("Redo", 'z', cmd | shift, false, state.canRedo);
+    case newSession: return describe("New Session", 'n', cmd | shift);
+    case openSession: return describe(juce::String::fromUTF8("Open Session\xe2\x80\xa6"), 'o', cmd);
+    case exportSession: return describe(juce::String::fromUTF8("Export\xe2\x80\xa6"), 'e', cmd, false, services.studio.data() != nullptr);
+    case undo: return describe("Undo", 'z', cmd, false, canUndo);
+    case redo: return describe("Redo", 'z', cmd | shift, false, canRedo);
     case rig: return describe("Rig", '1', cmd, root_.view() == StudioView::rig && !root_.tunerShown());
     case track: return describe("Track", '2', cmd, root_.view() == StudioView::track);
     case lab: return describe("Lab", '3', cmd, root_.view() == StudioView::lab);
@@ -107,6 +111,15 @@ bool AppMenu::perform(const InvocationInfo& info) {
       root_.closeSettings();
       if (root_.view() == StudioView::stage) root_.showView(StudioView::rig);
       root_.presetBar().openSavePanel();
+      return true;
+    case newSession:
+    case openSession:
+    case exportSession:
+      root_.closeSettings();
+      root_.setTunerShown(false);
+      root_.showView(StudioView::track);
+      if (auto* page = root_.frontPage())
+        page->sessionCommand(info.commandID == newSession ? Page::Session::create : info.commandID == openSession ? Page::Session::open : Page::Session::exportIt);
       return true;
     case undo: root_.undo(); return true;
     case redo: root_.redo(); return true;

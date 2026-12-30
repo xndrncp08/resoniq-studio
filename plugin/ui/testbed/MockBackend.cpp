@@ -198,11 +198,46 @@ juce::File MockBackend::sessionsFolder() {
 }
 
 juce::Result MockBackend::recordingSource(resoniq::Workstation::Source& source) {
-  source.rig = chain_.clone();
+  juce::String error;
+  source.rig = captureRig(error);
   return juce::Result::ok();
 }
 
-juce::var MockBackend::captureRig(juce::String&) { return chain_.clone(); }
+// As the processor archives a rig, as far as anything here reads it.
+juce::var MockBackend::captureRig(juce::String&) {
+  juce::Array<juce::var> blocks;
+  if (const auto* chain = chain_["chain"].getArray())
+    for (const auto& item : *chain) {
+      const auto kind = item["fx"]["kind"].toString();
+      if (item["kind"].toString() == "insert") continue;
+      const auto type = kind.isNotEmpty() ? juce::String("fx") : item["tone"]["format"].toString();
+      blocks.add(obj({{"node", "ChainBlock"}, {"id", item["blockId"]}, {"type", type}, {"fx", kind},
+                      {"enabled", item["params"].getProperty("enabled", true)}, {"toneJson", juce::JSON::toString(item["tone"], true)}}));
+    }
+  const auto lane = obj({{"node", "ChainBlocks"}, {"parts", blocks}});
+  const auto snapshot = obj({{"node", "ChainSnapshot"}, {"parts", juce::Array<juce::var>{lane}}});
+  return obj({{"node", "TONE3000State"}, {"activePresetId", chain_["preset"]["id"]}, {"activePresetName", chain_["preset"]["name"]},
+              {"scene", snapshots().getProperty("active")}, {"parts", juce::Array<juce::var>{snapshot}}});
+}
+
+juce::var MockBackend::presetRig(const juce::String& presetId, juce::String& error) {
+  auto rig = captureRig(error);
+  if (const auto* all = presets_.getArray())
+    for (const auto& p : *all)
+      if (p["id"].toString() == presetId) {
+        rig.getDynamicObject()->setProperty("activePresetId", p["id"]);
+        rig.getDynamicObject()->setProperty("activePresetName", p["name"]);
+        return rig;
+      }
+  error = "It could not be loaded.";
+  return {};
+}
+
+juce::var MockBackend::snapshotRig(int index, juce::String& error) {
+  auto rig = captureRig(error);
+  rig.getDynamicObject()->setProperty("scene", index);
+  return rig;
+}
 
 juce::Result MockBackend::applyRig(const juce::var& rig) {
   appliedRigs_.push_back(rig);
@@ -231,7 +266,15 @@ juce::var MockBackend::getPerformanceMetrics() {
 
 std::unique_ptr<resoniq::RigRenderer> MockBackend::makeRigRenderer() {
   struct Drive : resoniq::RigRenderer {
-    bool prepare(const juce::var& rig, double, int, juce::String&) override {
+    explicit Drive(int ms) : loadMs(ms) {}
+    bool prepare(const juce::var& rig, double, int, juce::String& error) override {
+      for (int waited = 0; waited < loadMs; waited += 5) {
+        if (cancelled) {
+          error = "Cancelled.";
+          return false;
+        }
+        juce::Thread::sleep(5);
+      }
       gain = 2.0f + static_cast<float>(juce::JSON::toString(rig, true).hashCode() & 7);
       return true;
     }
@@ -241,9 +284,12 @@ std::unique_ptr<resoniq::RigRenderer> MockBackend::makeRigRenderer() {
       for (int c = 0; c < block.getNumChannels(); ++c)
         for (int i = 0; i < block.getNumSamples(); ++i) block.setSample(c, i, 0.4f * std::tanh(gain * block.getSample(c, i)));
     }
+    void cancel() override { cancelled = true; }
+    const int loadMs;
+    std::atomic<bool> cancelled{false};
     float gain{1.0f};
   };
-  return std::make_unique<Drive>();
+  return std::make_unique<Drive>(rigLoadMs_);
 }
 
 juce::RangedAudioParameter* MockBackend::parameter(const juce::String& id) {

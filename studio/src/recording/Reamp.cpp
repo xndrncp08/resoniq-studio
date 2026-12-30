@@ -212,9 +212,13 @@ std::vector<Reamped> reampRoom(const SessionData& d, const juce::File& audioFold
     return results;
   }
 
-  // As loud as what is heard now, measured over the same stretch, unless that
-  // would push one of them past -1 dBFS.
-  std::optional<double> target;
+  matchLoudness(d, audioFolder, clipId, results);
+  return results;
+}
+
+std::optional<double> matchLoudness(const SessionData& d, const juce::File& audioFolder, const juce::String& clipId,
+                                    std::vector<Reamped>& results) {
+  std::optional<double> heard;
   if (const auto* clip = findClip(d, clipId).second; clip != nullptr && clip->take() != nullptr && clip->take()->wet.file.isNotEmpty()) {
     const auto& take = *clip->take();
     rec::AudioFiles files(audioFolder, d.sampleRate);
@@ -226,8 +230,9 @@ std::vector<Reamped> reampRoom(const SessionData& d, const juce::File& audioFold
       files.read(take.wet.file, take.wet.start + at - take.at, n, l.data(), r.data());
       loudness.add(l.data(), r.data(), n);
     }
-    if (const auto lufs = loudness.lufs()) target = *lufs + take.gainDb;
+    if (const auto lufs = loudness.lufs()) heard = *lufs + take.gainDb;
   }
+  auto target = heard;
   for (const auto& r : results) {
     if (r.result.failed() || !r.lufs) continue;
     const double most = *r.lufs - 1.0 - static_cast<double>(r.peakDb);
@@ -235,7 +240,7 @@ std::vector<Reamped> reampRoom(const SessionData& d, const juce::File& audioFold
   }
   for (auto& r : results)
     if (r.result.wasOk() && r.lufs && target) r.take.gainDb = *target - *r.lufs;
-  return results;
+  return heard;
 }
 
 bool addReamped(SessionData& d, const juce::String& clipId, const Reamped& reamped, bool choose) {
