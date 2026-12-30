@@ -406,6 +406,7 @@ void MidiMapSection::rebuild() {
   std::vector<SelectField::Option> options;
   for (const auto& target : midi::mappableTargets()) {
     if (state->mappingFor(target.id) != nullptr) continue;
+    if (target.group == midi::kStudioGroup && !services_.studio.available()) continue;
     if (const auto block = midi::blockPowerTarget(target.id); block && block->index >= laneCount(block->right))
       continue;
     options.push_back({target.id, target.name, targetContext(target.id)});

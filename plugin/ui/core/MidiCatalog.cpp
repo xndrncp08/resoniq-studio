@@ -30,6 +30,14 @@ const std::vector<MappableTarget>& mappableTargets() {
         {"tapTempo", "Tap Tempo", "Global", K::trigger},
         // Virtual: opens / closes the tuner screen.
         {"tuner", "Tuner", "Global", K::toggle},
+        // Virtual: the ids are MidiMapper::kStudioTargets.
+        {"transportPlay", "Play", kStudioGroup, K::trigger},
+        {"transportRecord", "Record", kStudioGroup, K::trigger},
+        {"looperSwitch", "Looper Switch", kStudioGroup, K::trigger},
+        {"looperStop", "Looper Stop", kStudioGroup, K::trigger},
+        {"looperUndo", "Looper Undo", kStudioGroup, K::trigger},
+        {"looperClear", "Looper Clear", kStudioGroup, K::trigger},
+        {"backingPlay", "Backing Track Play", kStudioGroup, K::trigger},
         {"inputLevel", "Input Gain", "Global", K::continuous},
         {"outputLevel", "Output Level", "Global", K::continuous},
         {"outputBalance", "Output Balance", "Global", K::continuous},

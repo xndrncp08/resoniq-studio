@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
 #include <atomic>
 #include <functional>
 #include <vector>
@@ -18,7 +19,7 @@
  * in hosts (the DAW hands us the buffer). The map serializes with plugin
  * state (getStateInformation), so it travels with DAW sessions.
  *
- * Targets come in eight kinds:
+ * Targets come in nine kinds:
  *   - APVTS parameters ("gateThreshold").
  *   - Positional block powers ("block1Power" = the first tone block in the
  *     Left lane, "rightBlock1Power" = the first in the Right lane; stereo
@@ -35,6 +36,9 @@
  *   - Tap tempo ("tapTempo"): each press is a beat, timed as it arrives.
  *   - Tuner ("tuner"): opens / closes the tuner screen. The screen is the
  *     editor's, so this does nothing while the editor is closed.
+ *   - Studio controls (kStudioTargets: play, record, the looper's switch...):
+ *     triggers for the recorder and the practice tools. Theirs to act on, in
+ *     the editor, so like the tuner they need it open.
  *
  * Model: one source per target (mapping identity == targetId); one physical
  * control may drive any number of targets. A global channel filter (omni by
@@ -142,12 +146,18 @@ public:
   /** A mapped tuner control fired (net of parity coalescing). Set by the
       editor, which owns the tuner screen. */
   std::function<void()> onTunerToggle;
+  /** A mapped studio control was pressed: its target id. Set by the editor. */
+  std::function<void(const juce::String& targetId)> onStudioControl;
+
+  /** The studio controls (the UI catalog uses the same ids). */
+  static constexpr const char* kStudioTargets[] = {"transportPlay", "transportRecord", "looperSwitch", "looperStop",
+                                                   "looperUndo",    "looperClear",     "backingPlay"};
 
 private:
   enum class Source : int { cc = 0, note = 1 };
   enum class Mode : int { absolute = 0, toggle = 1, momentary = 2 };
   enum class Kind : int { parameter = 0, blockPower = 1, stereoMode = 2, presetStep = 3, tuner = 4, scene = 5,
-                            sceneStep = 6, tapTempo = 7 };
+                            sceneStep = 6, tapTempo = 7, studio = 8 };
 
   /** Virtual target id for the chain's stereo on/off (chain state, not an
       APVTS parameter; the UI catalog uses the same id). */
@@ -170,6 +180,7 @@ private:
     bool rightBlock = false;                      // Kind::blockPower only: Right lane
     int stepDelta = 0;                            // Kind::presetStep / sceneStep: +1 / -1
     int sceneIndex = -1;                          // Kind::scene only
+    int studioIndex = -1;                         // Kind::studio only, in kStudioTargets
     Source source = Source::cc;
     int number = 0;       // CC number or note number
     Mode mode = Mode::absolute;  // see defaultMode
@@ -183,7 +194,7 @@ private:
 
     bool isTrigger() const {
       return kind == Kind::presetStep || kind == Kind::scene || kind == Kind::sceneStep ||
-             kind == Kind::tapTempo;
+             kind == Kind::tapTempo || kind == Kind::studio;
     }
     // Where a control at `position` (0..1) puts the target.
     float shaped(float position) const {
@@ -214,10 +225,12 @@ private:
 
   /** "scene2" → 1; -1 for anything else. */
   static int sceneTargetFor(const juce::String& targetId);
+  /** Its place in kStudioTargets; -1 for anything else. */
+  static int studioTargetFor(const juce::String& targetId);
 
   bool isValidTarget(const juce::String& targetId) const {
     return blockPowerTargetFor(targetId).index >= 0 || targetId == kStereoTarget ||
-           sceneTargetFor(targetId) >= 0 ||
+           sceneTargetFor(targetId) >= 0 || studioTargetFor(targetId) >= 0 ||
            targetId == kPresetPrevTarget || targetId == kPresetNextTarget ||
            targetId == kScenePrevTarget || targetId == kSceneNextTarget ||
            targetId == kTapTarget ||
@@ -266,6 +279,7 @@ private:
   std::atomic<int> pendingScene{-1};         // last one wins
   std::atomic<int> pendingSceneSteps{0};     // signed sum of ±1 steps
   std::atomic<double> pendingTap{0.0};       // its time in ms; 0 = none
+  std::array<std::atomic<int>, std::size(kStudioTargets)> pendingStudio{};  // presses
   std::atomic<bool> mapDirty{false};                 // gate for onChanged
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MidiMapper)
