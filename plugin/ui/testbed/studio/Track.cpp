@@ -256,6 +256,13 @@ juce::File soundFile(const juce::File& folder, const juce::String& name, double 
   return file;
 }
 
+std::int64_t length(const juce::File& file) {
+  juce::AudioFormatManager formats;
+  formats.registerBasicFormats();
+  const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
+  return reader != nullptr ? static_cast<std::int64_t>(reader->lengthInSamples) : -1;
+}
+
 struct TrackTests : juce::UnitTest {
   TrackTests() : juce::UnitTest("Track", "ui") {}
 
@@ -374,6 +381,13 @@ struct TrackTests : juce::UnitTest {
     expectEquals(resoniq::findClip(d, id).second->takeId, silent);
     expect(removeTakeOfPieces(d, id, silent));
     expect(!removeTakeOfPieces(d, id, heard), "the last take stays");
+
+    auto cut = d;
+    expect(!crossfadeWithNext(cut, id), "there is a gap after it");
+    const auto right = resoniq::splitClip(cut, id, kBar);
+    expect(crossfadeWithNext(cut, id));
+    const auto *a = resoniq::findClip(cut, id).second, *b = resoniq::findClip(cut, right).second;
+    expect(a->end() > b->position && a->fadeOut.length == a->end() - b->position && b->fadeIn.length == a->fadeOut.length);
 
     juce::StringArray made;
     expect(duplicateClips(d, {id, other}, made));
@@ -741,12 +755,6 @@ struct TrackTests : juce::UnitTest {
       expect(unnamedFocusables(b.root).isEmpty(), unnamedFocusables(b.root).joinIntoString(", "));
       const auto out = b.backend.sessionsFolder().getChildFile("Out");
       out.createDirectory();
-      const auto length = [](const juce::File& file) {
-        juce::AudioFormatManager formats;
-        formats.registerBasicFormats();
-        const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
-        return reader != nullptr ? static_cast<std::int64_t>(reader->lengthInSamples) : std::int64_t{-1};
-      };
       const auto go = [&](const juce::File& to) {
         deck->exportTo(to);
         expect(waitFor([&] { return !deck->isRunning(); }, 15000));
@@ -793,14 +801,17 @@ struct TrackTests : juce::UnitTest {
 
     beginTest("the view can go while an export runs, and half a file does not stay");
     juce::File half;
+    std::int64_t whole = 0;
     with([&](Bench& b) {
       record(b.root, b.backend, 20.0);
+      whole = b.data().end();
       b.view.openExports();
       half = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("resoniq-ui-export", ".wav");
       b.view.exports()->exportTo(half);
       b.view.closeLower();
+      expect(b.view.exports() == nullptr);
     });
-    expect(!half.exists() || half.getSize() > 1000, "either all of it or nothing");
+    expect(!half.exists() || length(half) >= whole, "either all of it or nothing");
     half.deleteFile();
   }
 
