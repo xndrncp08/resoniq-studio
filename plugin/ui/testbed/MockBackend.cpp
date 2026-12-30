@@ -345,6 +345,11 @@ void MockBackend::setSpreadPre(bool pre) {
   bumpChain();
 }
 
+void MockBackend::setStereoMode(bool enabled) {
+  chain_.getDynamicObject()->setProperty("stereoEnabled", enabled);
+  bumpChain();
+}
+
 void MockBackend::setInputMode(const juce::String& mode) {
   auto* chain = chain_.getDynamicObject();
   chain->setProperty("inputMode", mode);

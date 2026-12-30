@@ -30,6 +30,11 @@ public:
     listeners.call([](Listener& l) { l.tunerToggleRequested(); });
   }
 
+  // As a MIDI control mapped to one of the studio's controls being pressed.
+  void pressStudioControl(const juce::String& targetId) {
+    listeners.call([&](Listener& l) { l.studioControlPressed(targetId); });
+  }
+
   juce::RangedAudioParameter* parameter(const juce::String& id) override;
 
   juce::var getChainState(int knownRevision) override;
@@ -68,7 +73,7 @@ public:
   bool clearChainBranch() override;
   bool setChainMerge(const juce::String& side, const std::string& after) override;
   bool clearChainMerge() override;
-  void setStereoMode(bool) override {}
+  void setStereoMode(bool enabled) override;
   void setInputMode(const juce::String& mode) override;
   void setSpreadPre(bool pre) override;
   void setActiveEditChain(const juce::String&) override {}

@@ -371,6 +371,20 @@ TEST(BackingPlayer, FreeModeHasItsOwnTransport) {
   EXPECT_NEAR(rig.player.positionSeconds(), 1.5 + 2000 / 48000.0, 0.001);
 }
 
+TEST(BackingPlayer, ASettingRightAfterASeekDoesNotUndoIt) {
+  const Song song(noise(48000 * 6));
+  Rig rig;
+  rig.player.setLocked(false);
+  rig.load(song);
+  // No callback in between: the place it went to is ready, but not taken yet.
+  rig.player.seek(4.0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  rig.player.setLoop(3.5, 5.0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  rig.settle();
+  EXPECT_NEAR(rig.player.positionSeconds(), 4.0, 1e-6);
+}
+
 TEST(BackingPlayer, ANewSpeedCarriesOnFromTheSamePlaceWhenFree) {
   const Song song(sine(110, 48000, 30));
   Rig rig;

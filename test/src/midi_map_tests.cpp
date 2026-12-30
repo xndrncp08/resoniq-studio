@@ -15,6 +15,7 @@
 //   - block-power targets deliver their position and lane (left / right),
 //   - preset prev/next virtual targets deliver coalesced step deltas,
 //   - the tuner target delivers one toggle per stomp,
+//   - studio controls (looper, play) deliver every press,
 //   - program changes deliver their program number unmapped,
 //   - options (range, inversion, curve, momentary, 14 bits) shape a mapping,
 //     are validated and saved, and leave older maps exactly as they were.
@@ -248,6 +249,34 @@ TEST(MidiMapperTest, TunerTargetTogglesOncePerStomp) {
   ASSERT_NE(mappings, nullptr);
   ASSERT_EQ(mappings->size(), 1);
   EXPECT_EQ((*mappings)[0]["targetId"].toString(), "tuner");
+}
+
+TEST(MidiMapperTest, StudioControlsArriveOncePerPressAndSurviveARoundTrip) {
+  TONE3000Processor proc;
+  learn(proc, "looperSwitch", ccEvent(80, 127));
+  ASSERT_TRUE(proc.midiMapper.setCcMapping("transportPlay", 81));
+  EXPECT_FALSE(proc.midiMapper.setCcMapping("looperNothing", 82));
+
+  juce::StringArray pressed;
+  proc.midiMapper.onStudioControl = [&](const juce::String& id) { pressed.add(id); };
+  proc.midiMapper.processMidi(ccEvent(80, 127));
+  proc.midiMapper.processMidi(ccEvent(80, 0));
+  pumpMessages();
+  EXPECT_EQ(pressed.joinIntoString(" "), juce::String("looperSwitch")) << "letting go is no press";
+
+  // Unlike the tuner's, two quick presses are two: overdub, then play again.
+  proc.midiMapper.processMidi(ccEvent(80, 127));
+  proc.midiMapper.processMidi(ccEvent(80, 0));
+  proc.midiMapper.processMidi(ccEvent(80, 127));
+  proc.midiMapper.processMidi(ccEvent(81, 127));
+  pumpMessages();
+  EXPECT_EQ(pressed.joinIntoString(" "), juce::String("looperSwitch transportPlay looperSwitch looperSwitch"));
+
+  TONE3000Processor restored;
+  restored.midiMapper.restoreFromValueTree(proc.midiMapper.toValueTree());
+  const juce::var state = restored.midiMapper.getState();
+  ASSERT_EQ(state["mappings"].size(), 2);
+  EXPECT_EQ(state["mappings"][0]["targetId"].toString(), "looperSwitch");
 }
 
 TEST(MidiMapperTest, ProgramChangeDeliversProgramNumber) {

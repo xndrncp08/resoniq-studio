@@ -27,6 +27,9 @@ ProcessorBackend::ProcessorBackend(TONE3000Processor& processor, juce::Component
   processor_.midiMapper.onTunerToggle = [this] {
     listeners.call([](Listener& l) { l.tunerToggleRequested(); });
   };
+  processor_.midiMapper.onStudioControl = [this](const juce::String& targetId) {
+    listeners.call([&](Listener& l) { l.studioControlPressed(targetId); });
+  };
 }
 
 ProcessorBackend::~ProcessorBackend() {
@@ -34,6 +37,7 @@ ProcessorBackend::~ProcessorBackend() {
   // The mapper outlives the editor (it's the processor's): detach our hooks.
   processor_.midiMapper.onChanged = nullptr;
   processor_.midiMapper.onTunerToggle = nullptr;
+  processor_.midiMapper.onStudioControl = nullptr;
   // Tear down the audio settings controller before the listeners it reports to.
   audioSettings_.reset();
   // The tuner and block spectrum analyzers are only useful while the UI is

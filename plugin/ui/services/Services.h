@@ -18,6 +18,7 @@
 #include "ModelLoads.h"
 #include "Panels.h"
 #include "Pointer.h"
+#include "Practice.h"
 #include "PresetStore.h"
 #include "Studio.h"
 #include "Toast.h"
@@ -72,7 +73,8 @@ public:
         updates(t, prefs, b.pluginVersion(), updateNotice),
         zoom(p),
         panels(p),
-        studio(b, clock, p, audioDevice, toast) {}
+        studio(b, clock, p, audioDevice, toast),
+        practice(studio, p, toast) {}
 
   Backend& backend;
   ToneSession& session;
@@ -102,6 +104,7 @@ public:
   Panels panels;
   Pointer pointer;
   Studio studio;
+  Practice practice;
 };
 
 }  // namespace t3k::ui
