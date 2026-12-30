@@ -563,6 +563,8 @@ void BlockCard::setShowEq(bool show) {
   }
   syncHeader();
   heightChanged();
+  // Opened from the keyboard: on to its first fader, or the power if it is bypassed.
+  if (showEq_ && eq_.hasKeyboardFocus(false) && a11y::focusFirst(*eqEditor_) == nullptr) eqPower_.grabKeyboardFocus();
 }
 
 void BlockCard::setShowInfo(bool show) {

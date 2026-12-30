@@ -163,7 +163,7 @@ private:
   // The screen in front's main scroller (the Settings page, a floating
   // panel, the bench), where the scroll keys go with nothing focused; none under a modal or on a screen that
   // does not scroll.
-  DragScroller* frontScroller();
+  bool scrollByKey(const juce::KeyPress& key);
   // Period and comma move between groups of controls
   // (widgets/AccessibleGroup.h) on the screen in front, once a control has
   // focus. With nothing focused they are the host's, like every other

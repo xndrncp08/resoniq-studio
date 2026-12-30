@@ -2851,22 +2851,20 @@ struct GroupNavigationTests : juce::UnitTest {
     expect(LiveScenario::focused() == nullptr, "and nothing takes focus");
     live.key(juce::KeyPress::tabKey);  // the keyboard user's way in
     expect(press(live, '.'));
-    expectEquals(groupOfFocus(root), juce::String("Presets"));
+    expectEquals(groupOfFocus(root), juce::String("Views"), "the first group");
     juce::StringArray visited{groupOfFocus(root)};
     for (int i = 0; i < 20; ++i) {
       expect(press(live, '.'));
-      if (groupOfFocus(root) == "Presets") break;
+      if (groupOfFocus(root) == "Views") break;
       visited.add(groupOfFocus(root));
     }
-    for (auto name : {"Toolbar", "Input", "Gate", "Tone stack", "Output"})
+    for (auto name : {"Presets", "Toolbar", "Input", "Gate", "Tone stack", "Output"})
       expect(visited.contains(name), juce::String("visits ") + name + ": " + visited.joinIntoString(", "));
     expect(visited.indexOf("Toolbar") < visited.indexOf("Input"));
     expect(visited.indexOf("Input") < visited.indexOf("Output"));
-    expectEquals(groupOfFocus(root), juce::String("Presets"), "wraps round to where it began");
+    expectEquals(groupOfFocus(root), juce::String("Views"), "wraps round to where it began");
     expect(press(live, ','));
-    expectEquals(groupOfFocus(root), juce::String("Views"), "the first group");
-    expect(press(live, ','));
-    expectEquals(groupOfFocus(root), juce::String("Output"), ", from the first group wraps to the last");
+    expectEquals(groupOfFocus(root), juce::String("Global controls"), ", from the first group wraps to the last: the key that folds the console");
 
     beginTest("Shift and Ctrl leave the keys to the host");
     {
@@ -3849,12 +3847,12 @@ struct ScrollSurfacesTests : juce::UnitTest {
     return scrollerWhere(root, [](DragScroller& s) { return inPopover(s); });
   }
 
-  // Eight blocks: the lane overflows the window with room to pan.
+  // Twenty blocks: past the size the bench shrinks its equipment to, so it pans.
   static void lengthenChain(LiveScenario& live) {
     auto chain = live.scenario->data["chain"].clone();
     auto* blocks = chain["chain"].getArray();
     const auto seed = *blocks;
-    for (int i = 0; blocks->size() < 8; ++i) {
+    for (int i = 0; blocks->size() < 20; ++i) {
       auto block = seed[i % seed.size()].clone();
       block.getDynamicObject()->setProperty("blockId", "blk-long-" + juce::String(i));
       blocks->add(block);
@@ -3889,12 +3887,11 @@ struct ScrollSurfacesTests : juce::UnitTest {
   }
 
   void runTest() override {
-    using KP = juce::KeyPress;
     const auto settingsPage = [](PluginRoot& root) {
       return root.settings() != nullptr ? &root.settings()->scroller() : nullptr;
     };
     const Surface surfaces[] = {
-        {"the chain lane", "main-mono", lengthenChain, nullptr, screenScroller(DragScroller::Axis::horizontal), true,
+        {"the chain lane", "main-mono", lengthenChain, nullptr, screenScroller(DragScroller::Axis::both), true,
          true, laneGap},
         {"a block's detail column with its info open", "main-detail-info", nullptr, nullptr,
          screenScroller(DragScroller::Axis::vertical), true, true},
@@ -3916,7 +3913,7 @@ struct ScrollSurfacesTests : juce::UnitTest {
       if (!live.ok) return;
       live.drive();
       lengthenChain(live);
-      auto* lane = screenScroller(DragScroller::Axis::horizontal)(live.root());
+      auto* lane = screenScroller(DragScroller::Axis::both)(live.root());
       auto* tile = dynamic_cast<GalleryTile*>(drive::find(live.root(), [](juce::Component& c) {
         return dynamic_cast<GalleryTile*>(&c) != nullptr && c.isShowing();
       }));

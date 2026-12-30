@@ -428,12 +428,11 @@ bool PluginRoot::FocusPolicy::keyPressed(const juce::KeyPress& key, juce::Compon
     (key.getModifiers().isShiftDown() ? order.back() : order.front())->grabKeyboardFocus();
     return true;
   }
-  // The scroll keys move the screen's main scroller, as a browser scrolls
+  // The scroll keys move what is on the screen, as a browser scrolls
   // its document with nothing focused. (With a control focused they bubble
   // up from it to the scroller around it instead, DragScroller::keyPressed,
   // so this is the only route they need here.)
-  auto* scroller = root_.frontScroller();
-  return root_.transportKey(key) || (scroller != nullptr && scroller->scrollByKey(key));
+  return root_.transportKey(key) || root_.scrollByKey(key);
 }
 
 bool PluginRoot::FocusPolicy::keyStateChanged(bool, juce::Component*) {
@@ -452,14 +451,18 @@ SettingsScreen* PluginRoot::settingsInFront() const {
   return settings_.get();
 }
 
-DragScroller* PluginRoot::frontScroller() {
-  if (frontModal() != nullptr) return nullptr;  // behind a scrim: nothing moves
-  if (settings_ != nullptr) return &settings_->scroller();
-  if (setup_ != nullptr || stage_ != nullptr || tunerShown() || signInShown()) return nullptr;  // none of them scrolls
-  if (page_ != nullptr) return page_->scroller();
-  if (library_ != nullptr && places_.libraryFloats) return &library_->scroller();
-  if (inspector_ != nullptr && places_.inspectorFloats) return &inspector_->scroller();
-  return &bench_.scroller();
+bool PluginRoot::scrollByKey(const juce::KeyPress& key) {
+  const auto take = [&](DragScroller* s) { return s != nullptr && s->scrollByKey(key); };
+  if (frontModal() != nullptr) return false;  // behind a scrim: nothing moves
+  if (settings_ != nullptr) return take(&settings_->scroller());
+  if (setup_ != nullptr || stage_ != nullptr || tunerShown() || signInShown()) return false;  // none of them scrolls
+  if (page_ != nullptr) return take(page_->scroller());
+  auto* library = library_ != nullptr ? &library_->scroller() : nullptr;
+  auto* inspector = inspector_ != nullptr ? &inspector_->scroller() : nullptr;
+  if (library != nullptr && places_.libraryFloats) return take(library);
+  if (inspector != nullptr && places_.inspectorFloats) return take(inspector);
+  // A docked panel gets the keys the bench has no use for: up and down.
+  return take(&bench_.scroller()) || take(inspector) || take(library);
 }
 
 void PluginRoot::FocusPolicy::mouseDown(const juce::MouseEvent& event) {
