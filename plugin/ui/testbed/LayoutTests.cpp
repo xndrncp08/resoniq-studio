@@ -394,6 +394,15 @@ struct WindowTests : juce::UnitTest {
     const int was = root.places().inspector.getWidth();
     expect(edge->keyPressed(juce::KeyPress(juce::KeyPress::leftKey)));
     expect(root.places().inspector.getWidth() > was, "left widens the panel at the right");
+    expect(root.getComponentAt(edge->getBounds().getCentre()) == edge, "the divider owns its hit area");
+    auto handler = edge->createAccessibilityHandler();
+    auto* value = handler->getValueInterface();
+    expect(value && !value->isReadOnly());
+    if (!value) return;
+    value->setValue(420);
+    expectEquals(root.places().inspector.getWidth(), 420);
+    value->setValue(5000);
+    expectEquals(root.places().inspector.getWidth(), workspace::kInspector.most);
     services.panels.setWidth(Panels::Id::inspector, 5000);
     expectEquals(root.places().inspector.getWidth(), workspace::kInspector.most);
     host.setSize(840, 600);

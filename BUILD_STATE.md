@@ -10,6 +10,17 @@ Compact working record. Read this first in a new session. Update it with every m
 - Actual USB probe detected GX-1 and GX-1 DAW CTRL as both sources and destinations. Both source connections returned success. During passive monitoring a separate silent-output CoreAudio probe received 1,126 callbacks over 12 s, 48 kHz, 512 frames, four channels, zero timestamp gaps. Channel peaks 0.1245 / 0.1262 / 0.00136 / 0.00136. No dry channel assignment inferred. No switch or expression messages observed yet. No GX-10 defaults, Bluetooth test, physical loopback or measured round trip.
 - Release build succeeded for standalone, AU, VST3, CLAP, testbed and benchmarks. 21 targeted MIDI tests passed, including direct ID selection, release filtering, PC fallback and map XML. Native MIDI UI suites passed. These are software checks only.
 
+- Local UI regression passed 25,724 assertions across 434 cases and 77 suites with no OS focus skips. Seven touch pans unavailable on macOS. Three offline tone lookups skipped. Panel dividers now expose a writable, bounded width to accessibility clients. Hit testing, keyboard increments, compressed layouts, direct width setting and clamping passed in Window layout.
+
+### What changed since Unbound
+
+- Preset loading stages the new chain before the swap and releases the output before old engines are disposed. Polling is 5 ms, the guard is 25 ms plus one buffer, and the two 6 ms fades are retained. The benchmark's mutedMs starts with the fade request. It includes fade-down and does not measure sample silence.
+- FFT scratch space is lazy and shared across slots on the analysis thread. Downloaded model data goes straight to a byte vector. The equipment cache is bounded at roughly 48 MiB, with clipping and decode reuse. Existing equipment licenses and presets are unchanged.
+- Shared workspace tabs and the adaptive Resoniq logo, Stage identification, Track recording stripe and CPU warnings distinguish the four workspaces. Inspected native testbed captures across rigs, Lab, Track, Stage and Practice. The prior installed build entered and exited native fullscreen (3420 × 2130 window, 3420 × 2146 fullscreen at 2×). Precision's installed build showed 75%, 100%, 175% and 200% and returned to 100%. No external-display test.
+- Verified existing signed-in TONE3000 session and a live authorized HTTP 200 model download (292,011 bytes) in the installed app. The model prepared at 48 kHz. Canceled the audition and verified the five original blocks and free slot. No fresh login. RigBench --offline renders an isolated, URL-stripped copy using embedded bytes, without writing the source preset. This does not test an expired session or a network outage in the live UI.
+- Run `swift script/monitor-gx1.swift` for an independent timestamped USB or paired MIDI trace. It opens matching sources read-only. Record the order of individual presses and releases, sweep heel to toe and back, then test the toe switch. Match packets to gestures before assigning any defaults. Absence of a packet without a confirmed gesture is inconclusive.
+- Original bundles saved in ~/Developer/Studio-before-Precision-3x3gkh56. The Unbound results and open items below describe the earlier baseline.
+
 ## Unbound handoff, 2026-12-30
 
 - Started at clean main 21c9e28. The checkout has no local CLAUDE.md or AGENTS.md. Read the home guidance, Claude's Studio handoff, build notes and both worktrees.

@@ -29,6 +29,8 @@ jobs:
           ref: v1.15.2
           path: libs/googletest
           persist-credentials: false
+      - name: Check the read-only CoreMIDI monitor
+        run: swiftc -typecheck script/monitor-gx1.swift
       - name: Build and test the standalone Studio modules
         run: |
           command -v ninja || brew install ninja
