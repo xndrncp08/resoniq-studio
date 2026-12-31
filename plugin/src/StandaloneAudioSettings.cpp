@@ -120,8 +120,16 @@ StandaloneAudioSettings::StandaloneAudioSettings(TONE3000Processor& p,
                                                  std::function<void()> onChange)
     : processor(p), onDeviceStateChanged(std::move(onChange)) {
   jassert(isAvailable());
-  if (auto* dm = deviceManager())
+  if (auto* dm = deviceManager()) {
     dm->addChangeListener(this);
+    dm->addMidiInputDeviceCallback({}, this);
+    if (auto* settings = props()) {
+      wantedInputs = juce::StringArray::fromLines(settings->getValue("midiWanted"));
+      disabledInputs = juce::StringArray::fromLines(settings->getValue("midiDisabled"));
+    }
+    reconnectMidi();
+    midiConnection = juce::MidiDeviceListConnection::make([this] { reconnectMidi(); });
+  }
   // iOS: Measurement mode, and no Bluetooth headset mic route (see
   // IosAudioRoute.h). No-op off iOS.
   applyRawInputMode();
@@ -130,8 +138,11 @@ StandaloneAudioSettings::StandaloneAudioSettings(TONE3000Processor& p,
 
 StandaloneAudioSettings::~StandaloneAudioSettings() {
   setInputMetering(false);
-  if (auto* dm = deviceManager())
+  midiConnection = {};
+  if (auto* dm = deviceManager()) {
+    dm->removeMidiInputDeviceCallback({}, this);
     dm->removeChangeListener(this);
+  }
 }
 
 bool StandaloneAudioSettings::isAvailable() {
@@ -560,12 +571,104 @@ juce::var StandaloneAudioSettings::setMidiInputEnabled(const juce::String& ident
   auto* dm = deviceManager();
   if (dm == nullptr)
     return makeResult("Audio settings are unavailable.");
-  dm->setMidiInputDeviceEnabled(identifier, enabled);  // broadcasts → UI re-pulls
+  dm->setMidiInputDeviceEnabled(identifier, enabled);
+  if (enabled != dm->isMidiInputDeviceEnabled(identifier))
+    return makeResult("Could not open this MIDI input.");
+  (enabled ? wantedInputs : disabledInputs).addIfNotAlreadyThere(identifier);
+  (enabled ? disabledInputs : wantedInputs).removeString(identifier);
+  if (auto* settings = props()) {
+    settings->setValue("midiWanted", wantedInputs.joinIntoString("\n"));
+    settings->setValue("midiDisabled", disabledInputs.joinIntoString("\n"));
+  }
   // Enablement rides the holder's audioSetup XML, which JUCE otherwise only
   // writes on clean shutdown; save eagerly so a crash can't lose the toggle.
   if (auto* h = holder())
     h->saveAudioDeviceState();
   return makeResult({});
+}
+
+void StandaloneAudioSettings::reconnectMidi() {
+  auto* dm = deviceManager();
+  if (!dm) return;
+  juce::StringArray present;
+  for (const auto& input : juce::MidiInput::getAvailableDevices()) {
+    present.add(input.identifier);
+    if (disabledInputs.contains(input.identifier))
+      dm->setMidiInputDeviceEnabled(input.identifier, false);
+    else if (dm->isMidiInputDeviceEnabled(input.identifier))
+      wantedInputs.addIfNotAlreadyThere(input.identifier);
+  }
+  // Close stale handles too, or a returning endpoint still looks enabled.
+  for (const auto& id : wantedInputs)
+    dm->setMidiInputDeviceEnabled(id, present.contains(id));
+}
+
+juce::var StandaloneAudioSettings::midiProfile(bool save) {
+  auto* dm = deviceManager();
+  auto* settings = props();
+  if (!dm || !settings) return makeResult("Controller settings unavailable.");
+  juce::StringArray ids;
+  for (const auto& input : juce::MidiInput::getAvailableDevices())
+    if (dm->isMidiInputDeviceEnabled(input.identifier)) ids.add(input.identifier);
+  if (ids.isEmpty()) return makeResult("Enable a MIDI input first.");
+  ids.sort(false);
+  const auto key = "midiProfile." + juce::URL::addEscapeChars(juce::JSON::toString(juce::var(ids), true), true);
+  if (save) {
+    const auto map = processor.midiMapper.toValueTree();
+    if (!map.getNumChildren()) return makeResult("Learn a control before saving.");
+    settings->setValue(key, map.toXmlString());
+    if (auto* file = dynamic_cast<juce::PropertiesFile*>(settings); file && !file->saveIfNeeded())
+      return makeResult("Could not write MIDI profile to disk.");
+  } else {
+    const auto map = juce::ValueTree::fromXml(settings->getValue(key));
+    if (!map.hasType("MidiMappings") || !map.getNumChildren())
+      return makeResult("No profile saved for these inputs.");
+    processor.midiMapper.cancelLearn();
+    processor.midiMapper.restoreFromValueTree(map);
+  }
+  return makeResult({});
+}
+
+void StandaloneAudioSettings::handleIncomingMidiMessage(juce::MidiInput* input, const juce::MidiMessage& m) {
+  if (!input || m.isMidiClock() || m.isActiveSense()) return;
+  const juce::SpinLock::ScopedTryLockType lock(monitorLock);
+  if (!lock.isLocked()) return;
+  auto& event = recent[cursor++ % recent.size()];
+  input->getName().copyToUTF8(event.device, sizeof(event.device));
+  event.size = m.getRawDataSize();
+  std::memcpy(event.bytes, m.getRawData(), std::min(sizeof(event.bytes), static_cast<size_t>(event.size)));
+  newEvents = true;
+}
+
+juce::String StandaloneAudioSettings::midiMonitor() {
+  decltype(recent) snapshot;
+  size_t start;
+  {
+    const juce::SpinLock::ScopedLockType lock(monitorLock);
+    if (!newEvents) return {};
+    newEvents = false;
+    snapshot = recent;
+    start = cursor;
+  }
+  juce::StringArray lines;
+  for (size_t i = 0; i < snapshot.size(); ++i) {
+    const auto& e = snapshot[(start + i) % snapshot.size()];
+    if (e.size <= 0) continue;
+    juce::String line = juce::String::fromUTF8(e.device) + "  ";
+    if (e.bytes[0] < 0xf0) line << "Ch " << (1 + (e.bytes[0] & 15)) << "  ";
+    if (e.size > 3 || e.bytes[0] == 0xf0) {
+      line << "SysEx  " << e.size << " bytes";
+    } else {
+      const juce::MidiMessage m(e.bytes, e.size);
+      if (m.isController()) line << "CC " << m.getControllerNumber() << " = " << m.getControllerValue();
+      else if (m.isProgramChange()) line << "PC " << m.getProgramChangeNumber();
+      else if (m.isNoteOnOrOff()) line << (m.isNoteOn() ? "Note on " : "Note off ") << m.getNoteNumber();
+      else if (m.isPitchWheel()) line << "Bend " << m.getPitchWheelValue();
+      line << "  " << juce::String::toHexString(e.bytes, e.size).toUpperCase();
+    }
+    lines.add(line);
+  }
+  return lines.joinIntoString("\n");
 }
 
 juce::var StandaloneAudioSettings::openBluetoothMidiPairing() {

@@ -125,6 +125,8 @@ public:
   juce::var restartAudioDevice() override;
   juce::var openMicSettings() override;
   juce::var setMidiInputEnabled(const juce::String& id, bool enabled) override;
+  juce::var midiProfile(bool save) override;
+  juce::String midiMonitor() override;
   juce::var openBluetoothMidiPairing() override;
   void setAudioInputMetering(bool enabled) override;
   juce::var getAudioInputLevels() override;

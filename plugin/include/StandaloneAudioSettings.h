@@ -39,7 +39,7 @@ class TONE3000Processor;
  * In hosted builds (or when the standalone holder doesn't exist) none of this
  * is instantiated; construct only when isAvailable() returns true.
  */
-class StandaloneAudioSettings : private juce::ChangeListener {
+class StandaloneAudioSettings : private juce::ChangeListener, private juce::MidiInputCallback {
 public:
   /** @param onDeviceStateChanged Fired (message thread) whenever the device
       manager broadcasts a change; the editor forwards it to the UI
@@ -91,6 +91,8 @@ public:
   juce::var setMidiInputEnabled(const juce::String& identifier, bool enabled);
   /** OS Bluetooth MIDI pairing dialog (macOS; unavailable elsewhere). */
   juce::var openBluetoothMidiPairing();
+  juce::String midiMonitor();
+  juce::var midiProfile(bool save);
 
   // Input channel meters for the picker. Metering registers a lightweight
   // audio callback with the device manager; enable only while the channel
@@ -161,6 +163,20 @@ private:
   juce::var getRememberedSetups() const;
 
   bool asioTypeHasDevices();
+
+  void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage&) override;
+  void reconnectMidi();
+  juce::MidiDeviceListConnection midiConnection;
+  juce::StringArray wantedInputs, disabledInputs;
+  struct Event {
+    char device[64]{};
+    juce::uint8 bytes[3]{};
+    int size = 0;
+  };
+  juce::SpinLock monitorLock;
+  std::array<Event, 4> recent{};
+  size_t cursor = 0;
+  bool newEvents = false;
 
   TONE3000Processor& processor;
   std::function<void()> onDeviceStateChanged;

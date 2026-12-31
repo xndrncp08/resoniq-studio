@@ -2,6 +2,14 @@
 
 Compact working record. Read this first in a new session. Update it with every milestone.
 
+## Precision and GX-1, 2026-12-31
+
+- Continued from a2ae1e5 on feat/unbound-studio. PR #1 targets main. The first Precision push 9fb1982 passed the macOS Studio modules workflow.
+- Studio → MIDI Mapping learns CC, note-on and program changes. Choose a preset by name to bind its ID. A learned PC takes priority over bank order. Existing previous/next, block bypass, tap, tuner, expression range, curves and 14-bit CC use the same mapper. Active channels and controls remain shared across enabled ports.
+- System → MIDI Inputs lists JUCE CoreMIDI sources including Bluetooth devices connected in macOS. Enable the port to see its last four non-clock messages with source, channel, raw bytes or SysEx length. Save profile stores the map and channel in local app settings keyed by the sorted enabled input IDs. Recall replaces the map explicitly. Hotplug reopens remembered IDs without discarding unsaved edits. A changed endpoint ID may require re-enabling and saving again.
+- Actual USB probe detected GX-1 and GX-1 DAW CTRL as both sources and destinations. Both source connections returned success. During passive monitoring a separate silent-output CoreAudio probe received 1,126 callbacks over 12 s, 48 kHz, 512 frames, four channels, zero timestamp gaps. Channel peaks 0.1245 / 0.1262 / 0.00136 / 0.00136. No dry channel assignment inferred. No switch or expression messages observed yet. No GX-10 defaults, Bluetooth test, physical loopback or measured round trip.
+- Release build succeeded for standalone, AU, VST3, CLAP, testbed and benchmarks. 21 targeted MIDI tests passed, including direct ID selection, release filtering, PC fallback and map XML. Native MIDI UI suites passed. These are software checks only.
+
 ## Unbound handoff, 2026-12-30
 
 - Started at clean main 21c9e28. The checkout has no local CLAUDE.md or AGENTS.md. Read the home guidance, Claude's Studio handoff, build notes and both worktrees.

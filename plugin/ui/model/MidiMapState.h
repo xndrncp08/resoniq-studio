@@ -7,7 +7,7 @@
 
 namespace t3k::ui {
 
-enum class MidiSource { cc, note };
+enum class MidiSource { cc, note, program };
 
 struct MidiMapping {
   juce::String targetId;

@@ -113,20 +113,21 @@ juce::String noteName(int note) {
 }
 
 juce::String sourceLabel(const MidiMapping& mapping) {
+  if (mapping.source == MidiSource::program) return "PC " + juce::String(mapping.number);
   return mapping.source == MidiSource::cc ? "CC " + juce::String(mapping.number)
                                           : "Note " + noteName(mapping.number);
 }
 
 MappingChoices choicesFor(const MidiMapping& mapping) {
   const auto* target = targetById(mapping.targetId);
-  if (target == nullptr || target->kind == TargetKind::trigger) return {};
+  if (mapping.source == MidiSource::program || target == nullptr || target->kind == TargetKind::trigger) return {};
   const bool continuous = target->kind == TargetKind::continuous, cc = mapping.source == MidiSource::cc;
   return {true, continuous && cc, continuous, continuous && cc && mapping.number < 32};
 }
 
 juce::String modeOf(const MidiMapping& mapping) {
   const auto* target = targetById(mapping.targetId);
-  if (target != nullptr && target->kind == TargetKind::trigger) return "trigger";
+  if (mapping.targetId.startsWith("preset:") || (target != nullptr && target->kind == TargetKind::trigger)) return "trigger";
   const bool switches = (target != nullptr && target->kind == TargetKind::toggle) || mapping.source == MidiSource::note;
   return switches && mapping.mode == "absolute" ? juce::String("toggle") : mapping.mode;
 }

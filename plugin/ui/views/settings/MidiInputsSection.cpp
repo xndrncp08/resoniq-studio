@@ -152,6 +152,21 @@ MidiInputsSection::MidiInputsSection(Services& services)
   bluetooth_.onClick = [this] { services_.audioDevice.openBluetoothMidiPairing(); };
   content().setGap(form::kControlGap);
   content().add(*card_);
+  monitor_.setTitle("Live MIDI monitor");
+  monitor_.setFont(Fonts::mono(12));
+  monitor_.setColour(juce::Label::textColourId, theme::kWhite);
+  monitor_.setColour(juce::Label::backgroundColourId, theme::kSurface);
+  monitor_.setText("Listening for MIDI on enabled inputs", juce::dontSendNotification);
+  status_.setFont(Fonts::sans(12));
+  status_.setColour(juce::Label::textColourId, theme::kTitanium);
+  status_.setText("One map per set of enabled inputs. Recall replaces the current map.", juce::dontSendNotification);
+  actions_.addAndMakeVisible(save_);
+  actions_.addAndMakeVisible(recall_);
+  save_.onClick = [this] { profile(true); };
+  recall_.onClick = [this] { profile(false); };
+  content().add(monitorBox_);
+  content().add(actionsBox_);
+  content().add(statusBox_);
   content().add(bluetoothBox_);
 }
 
@@ -176,9 +191,26 @@ void MidiInputsSection::update(const AudioDeviceState& state) {
   content().setShown(bluetoothBox_, state.btMidiAvailable);
 }
 
+void MidiInputsSection::profile(bool save) {
+  const auto result = services_.backend.midiProfile(save);
+  const juce::String text = result["ok"] ? (save ? "Profile saved for enabled inputs." : "Profile recalled.")
+                                         : result["error"].toString();
+  status_.setText(text, juce::dontSendNotification);
+  juce::AccessibilityHandler::postAnnouncement(text, juce::AccessibilityHandler::AnnouncementPriority::medium);
+}
+
+void MidiInputsSection::timerCallback() {
+  const auto lines = services_.backend.midiMonitor();
+  if (lines.isNotEmpty()) monitor_.setText(lines, juce::dontSendNotification);
+  if (++refreshTicks_ >= kHotplugPollMs / 100) {
+    refreshTicks_ = 0;
+    services_.audioDevice.refresh();
+  }
+}
+
 void MidiInputsSection::syncPolling() {
   if (isShowing()) {
-    if (!isTimerRunning()) startTimer(kHotplugPollMs);
+    if (!isTimerRunning()) startTimer(100);
   } else {
     stopTimer();
   }

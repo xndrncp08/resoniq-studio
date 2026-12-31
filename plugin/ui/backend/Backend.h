@@ -194,6 +194,8 @@ public:
   virtual juce::var restartAudioDevice() = 0;
   virtual juce::var openMicSettings() = 0;
   virtual juce::var setMidiInputEnabled(const juce::String& id, bool enabled) = 0;
+  virtual juce::var midiProfile(bool) { return {}; }
+  virtual juce::String midiMonitor() { return {}; }
   virtual juce::var openBluetoothMidiPairing() = 0;
   virtual void setAudioInputMetering(bool enabled) = 0;
   virtual juce::var getAudioInputLevels() = 0;

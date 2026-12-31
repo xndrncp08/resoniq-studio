@@ -117,6 +117,7 @@ TONE3000Processor::TONE3000Processor()
   // MidiMapper): program changes and prev/next steps walk the preset list,
   // mapped block-power and stereo stomps route through the normal undoable
   // chain edit paths.
+  midiMapper.onPresetSelect = [this](const juce::String& id) { loadPreset(id); };
   midiMapper.onProgramChange = [this](int program) { loadPresetAtIndex(program); };
   midiMapper.onPresetStep = [this](int delta) { stepPreset(delta); };
   midiMapper.onSceneSelect = [this](int index) { selectScene(index); };

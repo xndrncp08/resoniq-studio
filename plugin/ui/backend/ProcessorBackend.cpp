@@ -293,6 +293,12 @@ juce::var ProcessorBackend::openMicSettings() {
 juce::var ProcessorBackend::setMidiInputEnabled(const juce::String& id, bool enabled) {
   return withAudioSettings([&](auto& s) { return s.setMidiInputEnabled(id, enabled); });
 }
+juce::var ProcessorBackend::midiProfile(bool save) {
+  return withAudioSettings([&](auto& s) { return s.midiProfile(save); });
+}
+juce::String ProcessorBackend::midiMonitor() {
+  return audioSettings_ ? audioSettings_->midiMonitor() : juce::String();
+}
 juce::var ProcessorBackend::openBluetoothMidiPairing() {
   return withAudioSettings([](auto& s) { return s.openBluetoothMidiPairing(); });
 }
