@@ -14,13 +14,14 @@
 #include "BlockCard.h"
 #include "services/ChainStore.h"
 #include "services/Services.h"
+#include "views/rig/TroubleStrip.h"
 #include "widgets/AccessibleGroup.h"
 #include "widgets/DragScroller.h"
 #include "widgets/IconButton.h"
 
 namespace t3k::ui {
 
-class Inspector : public juce::Component, private ChainStore::Listener {
+class Inspector : public juce::Component, private ChainStore::Listener, private BlockHealth::Listener {
 public:
   static constexpr int kHeader = 40;
 
@@ -45,6 +46,8 @@ public:
 
 private:
   void chainChanged(const ChainState&) override { sync(); }
+  void blockHealthChanged(const std::string& blockId) override { if (blockId == blockId_) syncTrouble(); }
+  void syncTrouble();
   void sync();
   void layOut();
 
@@ -55,6 +58,7 @@ private:
   DragScroller scroller_{DragScroller::Axis::vertical};
   juce::Component column_;
   std::unique_ptr<BlockCard> card_;
+  TroubleStrip trouble_;  // at the foot, while the block is unwell
 };
 
 }  // namespace t3k::ui

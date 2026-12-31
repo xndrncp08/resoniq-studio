@@ -40,6 +40,7 @@
 #include "modals/AudioSearchModal.h"
 #include "modals/ConnectionModal.h"
 #include "modals/UpdateNotice.h"
+#include "rig/MacroStrip.h"
 #include "settings/SettingsScreen.h"
 #include "services/Services.h"
 #include "widgets/Accessible.h"
@@ -131,8 +132,8 @@ private:
   void tunerToggleRequested() override;
   void panelsChanged() override;
   void libraryChanged();
-  // A pedal in the hand, on its way from the shelf to the bench.
-  void carryPedal(const FxSpec& pedal, const juce::MouseEvent& e);
+  // A pedal or a group in the hand, on its way from the shelf to the bench.
+  void carryGear(const std::vector<ChainItem>& gear, const juce::MouseEvent& e);
   void inspectorChanged();
   // Space, R and Enter, for the app's own transport.
   bool transportKey(const juce::KeyPress& key);
@@ -191,6 +192,7 @@ private:
   ChainView bench_;
   std::unique_ptr<Inspector> inspector_;
   Divider libraryEdge_{"Library width", 1}, inspectorEdge_{"Inspector width", -1};
+  std::unique_ptr<MacroStrip> macros_;  // along the foot of the bench
   std::unique_ptr<Library> library_;
   std::unique_ptr<SignInScreen> signIn_;
   std::unique_ptr<TunerView> tuner_;
@@ -210,6 +212,7 @@ private:
   PointerTracker pointerTracker_;
   workspace::Places places_;
   Panels::Id lastOpened_ = Panels::Id::inspector;
+  Panels::Id lastRow_ = Panels::Id::macros;  // or the tray: the two that take from the bench's height
   equipment::Hold equipment_;
   DelayedCall settle_;  // the window has stopped changing size
 

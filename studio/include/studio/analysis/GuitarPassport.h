@@ -66,6 +66,10 @@ public:
   // Filled in as the stages pass, complete at `done`.
   const Instrument& result() const noexcept { return instrument; }
   juce::StringArray remainingStrings() const;
+  // The open strings as they come in, by their place in the tuning: how much
+  // of what it takes is heard, 0 to 1, and the one that rings now, or -1.
+  float heardOf(std::size_t string) const noexcept;
+  int ringing() const noexcept { return ringingNow; }
 
 private:
   void enter(Stage stage);
@@ -88,7 +92,7 @@ private:
   std::unique_ptr<PowerSpectrum> spectrum;
   std::vector<float> power, scratch;
   float lastHz{0.0f};
-  int steady{0};
+  int steady{0}, ringingNow{-1};
   struct Heard { std::vector<float> hz, stretch; };
   std::vector<Heard> heard;                 // one for each string of the tuning
 };

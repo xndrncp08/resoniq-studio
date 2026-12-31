@@ -6,11 +6,41 @@
 #include "RigArchive.h"
 #include "chain_test_helpers.h"
 #include "studio/Workstation.h"
+#include "studio/analysis/EqModel.h"
 
 namespace {
 
 constexpr double kRate = 48000.0;
 constexpr int kBlock = 256;
+
+// A correction auditioned in Lab must survive being applied to the actual rig.
+// Compare the double precision preview with the float filters after preparation.
+TEST(LabEqTest, PreviewMatchesBlockImpulseResponse) {
+  for (double rate : {48000.0, 96000.0, 192000.0, 384000.0}) {
+    for (bool cuts : {false, true}) {
+      auto bands = resoniq::defaultEq();
+      if (cuts) {
+        bands.front().type = resoniq::EqBand::Type::lowCut;
+        bands.back().type = resoniq::EqBand::Type::highCut;
+      }
+      BlockEq eq;
+      for (int i = 0; i < BlockEq::kNumBands; ++i) {
+        auto& b = bands[static_cast<size_t>(i)];
+        if (!b.isCut()) b.gainDb = i % 2 == 0 ? 6.0f : -4.0f;
+        ASSERT_TRUE(eq.setBand(i, {static_cast<BlockEq::BandType>(b.type), b.hz, b.gainDb, b.q}));
+      }
+      eq.prepare(rate);
+      juce::AudioBuffer<float> live(1, 8192);
+      live.clear();
+      live.setSample(0, 0, 1.0f);
+      auto preview = live;
+      resoniq::applyEq(bands, preview, rate);
+      eq.process(live);
+      live.addFrom(0, 0, preview, 0, 0, live.getNumSamples(), -1.0f);
+      EXPECT_LT(live.getMagnitude(0, live.getNumSamples()), 1.0e-4f) << rate << " Hz, cuts=" << cuts;
+    }
+  }
+}
 
 struct TempFolder {
   juce::File folder{juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("resoniq-test", {})};
@@ -244,35 +274,136 @@ TEST(LiveRigTest, ARigWhoseCaptureIsGoneSaysWhich) {
   EXPECT_TRUE(error.contains("not here any more")) << error;
 }
 
-TEST_F(WorkstationTest, TheRigOfASnapshotLeavesWhatIsPlayedAlone) {
+// What Blind plays: the same playing through each snapshot and preset, without
+// touching the rig in use.
+TEST_F(WorkstationTest, SnapshotsAndPresetsCanBePlayedWithoutLoadingThem) {
   ASSERT_TRUE(loaded);
+  proc.setPresetStoreForTesting(temp.folder);
+  ASSERT_TRUE(proc.selectScene(1));
+  ASSERT_TRUE(proc.setBlockParam("cab", "outputGain", 0.25));  // 12 dB down
+  ASSERT_TRUE(proc.selectScene(0));
+  auto* level = proc.parameters.getParameter("outputLevel");
+  const float before = level->getValue();
+  level->setValueNotifyingHost(0.375f);  // 6 dB down
+  const auto id = proc.savePreset("Quiet")["id"].toString();
+  ASSERT_TRUE(id.isNotEmpty());
+  level->setValueNotifyingHost(before);
+
+  juce::Thread::sleep(600);  // for the last edit to settle
+  const auto revision = proc.getCurrentChainRevision();
+  juce::String error;
+  const auto guitar = plucks(48000);
+  const auto loudness = [&](const juce::var& rig) {
+    LiveRig engine;
+    EXPECT_TRUE(error.isEmpty()) << error;
+    EXPECT_TRUE(engine.prepare(juce::JSON::parse(juce::JSON::toString(rig)), kRate, kBlock, error)) << error;
+    juce::AudioBuffer<float> block(2, kBlock);
+    std::vector<float> out;
+    for (size_t at = 0; at + kBlock <= guitar.size(); at += kBlock) {
+      for (int c = 0; c < 2; ++c) block.copyFrom(c, 0, guitar.data() + at, kBlock);
+      engine.process(block);
+      out.insert(out.end(), block.getReadPointer(0), block.getReadPointer(0) + kBlock);
+    }
+    return juce::Decibels::gainToDecibels(rms(out, 12000, out.size()));
+  };
+  const double now = loudness(proc.captureRig(error));
+  EXPECT_NEAR(loudness(proc.captureSceneRig(0, error)), now, 0.1);
+  EXPECT_NEAR(loudness(proc.captureSceneRig(1, error)), now - 12.0, 0.2);
+  EXPECT_NEAR(loudness(proc.capturePresetRig(id, error)), now - 6.0, 0.2);
+  EXPECT_EQ(proc.getCurrentChainRevision(), revision);
+  EXPECT_TRUE(proc.capturePresetRig("user:none", error).isVoid());
+  EXPECT_TRUE(error.isNotEmpty());
+}
+
+TEST_F(WorkstationTest, AGroupOfEditsIsOneStepToUndo) {
+  ASSERT_TRUE(loaded);
+  const auto cab = [&] {
+    const auto state = proc.getChainState(-1);
+    for (const auto& item : *state["chain"].getArray())
+      if (item["blockId"].toString() == "cab") return item["params"];
+    return juce::var();
+  };
+  const auto band = [](double gain) {
+    return juce::JSON::parse(R"({"type":"peak","freqHz":800,"q":1.2,"gainDb":)" + juce::String(gain) + "}");
+  };
+  ASSERT_TRUE(proc.setBlockEqEnabled("cab", false));
+  ASSERT_TRUE(proc.setBlockParam("cab", "mix", 0.9));
+  const auto before = proc.getCurrentChainRevision();
+  proc.asOneEdit([&] {
+    EXPECT_TRUE(proc.setBlockEqBand("cab", 2, band(4.0)));
+    EXPECT_TRUE(proc.setBlockEqBand("cab", 3, band(-3.0)));
+    EXPECT_TRUE(proc.setBlockEqEnabled("cab", true));
+    EXPECT_TRUE(proc.setBlockParam("cab", "outputGain", 0.4));
+  });
+  EXPECT_GT(proc.getCurrentChainRevision(), before) << "seen at once";
+  const auto settled = proc.getCurrentChainRevision();
+  juce::Thread::sleep(600);
+  EXPECT_EQ(proc.getCurrentChainRevision(), settled) << "and only once";
+  EXPECT_NEAR(static_cast<double>(cab()["eq"]["bands"][2]["gainDb"]), 4.0, 1.0e-4);
+
+  ASSERT_TRUE(proc.undoChain());
+  EXPECT_FALSE(static_cast<bool>(cab()["eq"]["enabled"]));
+  EXPECT_NEAR(static_cast<double>(cab()["eq"]["bands"][3]["gainDb"]), 0.0, 1.0e-4);
+  EXPECT_NEAR(static_cast<double>(cab()["outputGain"]), 0.5, 1.0e-4);
+  EXPECT_NEAR(static_cast<double>(cab()["mix"]), 0.9, 1.0e-4) << "what came before stays";
+  ASSERT_TRUE(proc.redoChain());
+  EXPECT_NEAR(static_cast<double>(cab()["eq"]["bands"][2]["gainDb"]), 4.0, 1.0e-4);
+  EXPECT_NEAR(static_cast<double>(cab()["outputGain"]), 0.4, 1.0e-4);
+}
+
+// The state worked out for another snapshot is the one an engine that goes
+// there has, and what is being played stays as it is.
+TEST_F(WorkstationTest, TheRigOfASnapshotIsTheOneSelectingItMakes) {
+  ASSERT_TRUE(loaded);
+  proc.setPresetStoreForTesting(temp.folder);
   const auto pedal = proc.addFxBlock("overdrive");
   ASSERT_FALSE(pedal.empty());
+  juce::String error;
+  const auto same = [&](const juce::var& rig, int scene) {
+    TONE3000Processor engine;
+    EXPECT_TRUE(engine.becomeRig(rig).wasOk());
+    EXPECT_TRUE(engine.selectScene(scene));
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(100);  // the knobs follow
+    const auto store = t3k::rig_archive::defaultStore();
+    const auto worked = t3k::rig_archive::toTree(proc.captureSceneRig(scene, error), store), gone = t3k::rig_archive::toTree(engine.captureRig(error), store);
+    for (const char* part : {"ChainSnapshot", "PARAMETERS"})
+      EXPECT_TRUE(worked.getChildWithName(part).isEquivalentTo(gone.getChildWithName(part)))
+          << "snapshot " << scene << "\n" << worked.getChildWithName(part).toXmlString().substring(0, 6000) << "\n" << gone.getChildWithName(part).toXmlString().substring(0, 6000);
+  };
+  same(proc.captureRig(error), 0);
+  same(proc.captureRig(error), 2);  // never visited
+  ASSERT_TRUE(proc.renameScene(1, "Verse"));
   ASSERT_TRUE(proc.selectScene(1));
   ASSERT_TRUE(proc.setBlockParam(pedal, "enabled", 0.0));
+  ASSERT_TRUE(proc.setBlockParam("cab", "outputGain", 0.25));
   ASSERT_TRUE(proc.selectScene(0));
-  juce::String error;
   const auto rig = proc.captureRig(error);
   const auto before = juce::JSON::toString(rig);
-  const auto began = juce::Time::getMillisecondCounterHiRes();
-  const auto other = rigAfter(rig, [](TONE3000Processor& engine) { return engine.selectScene(1); }, error);
-  std::cout << "a snapshot's rig took " << juce::Time::getMillisecondCounterHiRes() - began << " ms\n";
-  ASSERT_TRUE(other.isObject()) << error;
+  for (int scene = 0; scene < TONE3000Processor::kNumScenes; ++scene) same(rig, scene);
   EXPECT_EQ(juce::JSON::toString(proc.captureRig(error)), before);
   EXPECT_EQ(static_cast<int>(proc.getChainState(-1)["scenes"]["active"]), 0);
+  EXPECT_TRUE(proc.captureSceneRig(TONE3000Processor::kNumScenes, error).isVoid());
+  EXPECT_TRUE(error.isNotEmpty());
 
-  const auto pedalIsOn = [&](const juce::var& json) {
-    const auto tree = t3k::rig_archive::toTree(json, t3k::rig_archive::defaultStore());
-    const std::function<juce::ValueTree(const juce::ValueTree&)> find = [&](const juce::ValueTree& node) {
-      if (node.hasType("ChainBlock") && node["id"].toString() == juce::String(pedal)) return node;
-      for (const auto& child : node)
-        if (const auto hit = find(child); hit.isValid()) return hit;
-      return juce::ValueTree();
-    };
-    return static_cast<bool>(find(tree.getChildWithName("ChainSnapshot"))["enabled"]);
+  // Put to use, it is that snapshot with the others still behind it.
+  const auto pedalIsOn = [&] {
+    const auto chain = proc.getChainState(-1)["chain"];
+    for (const auto& block : *chain.getArray())
+      if (block["blockId"].toString() == juce::String(pedal)) return static_cast<bool>(block["params"]["enabled"]);
+    return false;
   };
-  EXPECT_TRUE(pedalIsOn(rig));
-  EXPECT_FALSE(pedalIsOn(other));
+  error = {};
+  ASSERT_TRUE(pedalIsOn());
+  ASSERT_TRUE(proc.applyRig(proc.captureSceneRig(1, error)).wasOk()) << error;
+  EXPECT_EQ(static_cast<int>(proc.getChainState(-1)["scenes"]["active"]), 1);
+  EXPECT_FALSE(pedalIsOn());
+  ASSERT_TRUE(proc.selectScene(0));
+  EXPECT_TRUE(pedalIsOn());
+
+  const auto id = proc.savePreset("Quiet")["id"].toString();
+  const auto preset = proc.capturePresetRig(id, error);
+  EXPECT_EQ(preset["activePresetId"].toString(), id);
+  EXPECT_EQ(preset["activePresetName"].toString(), "Quiet");
 }
 
 TEST(LiveRigTest, LoadingCanBeGivenUp) {

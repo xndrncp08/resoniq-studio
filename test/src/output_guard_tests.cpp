@@ -262,6 +262,10 @@ TEST(OutputSafetyTest, CaptureThatNeverRecoversIsTakenOut) {
     processStereo(proc, in, kBlock);
   EXPECT_FALSE(static_cast<bool>(proc.getChainState(-1)["chain"][0]["loaded"]));
   EXPECT_NEAR(peakOf(processStereo(proc, in, kBlock).first, 12000), 0.1f, 0.01f);
+  // Asked for again, it is on its way like any other load.
+  EXPECT_TRUE(proc.retryModelLoad("amp"));
+  EXPECT_TRUE(static_cast<bool>(proc.getChainState(-1)["chain"][0]["modelLoading"]));
+  EXPECT_FALSE(proc.retryModelLoad("amp"));
 }
 
 TEST(OutputSafetyTest, RunawayIsShownAndCleared) {

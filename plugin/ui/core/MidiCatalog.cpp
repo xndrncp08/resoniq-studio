@@ -117,12 +117,30 @@ juce::String sourceLabel(const MidiMapping& mapping) {
                                           : "Note " + noteName(mapping.number);
 }
 
-juce::String behaviorLabel(const MidiMapping& mapping) {
+MappingChoices choicesFor(const MidiMapping& mapping) {
   const auto* target = targetById(mapping.targetId);
-  const auto kind = target != nullptr ? std::optional(target->kind) : std::nullopt;
-  if (kind == TargetKind::trigger) return "Trigger";
-  if (kind == TargetKind::toggle || mapping.source == MidiSource::note) return "Toggle";
-  return "Absolute";
+  if (target == nullptr || target->kind == TargetKind::trigger) return {};
+  const bool continuous = target->kind == TargetKind::continuous, cc = mapping.source == MidiSource::cc;
+  return {true, continuous && cc, continuous, continuous && cc && mapping.number < 32};
+}
+
+juce::String modeOf(const MidiMapping& mapping) {
+  const auto* target = targetById(mapping.targetId);
+  if (target != nullptr && target->kind == TargetKind::trigger) return "trigger";
+  const bool switches = (target != nullptr && target->kind == TargetKind::toggle) || mapping.source == MidiSource::note;
+  return switches && mapping.mode == "absolute" ? juce::String("toggle") : mapping.mode;
+}
+
+juce::String behaviorLabel(const MidiMapping& mapping) {
+  const auto mode = modeOf(mapping);
+  juce::String label = mode.substring(0, 1).toUpperCase() + mode.substring(1);
+  if (!choicesFor(mapping).any) return label;
+  const auto percent = [](double v) { return juce::String(juce::roundToInt(v * 100.0)); };
+  const auto dot = juce::String::fromUTF8(" \xc2\xb7 ");
+  if (choicesFor(mapping).range && (mapping.min > 0.0 || mapping.max < 1.0))
+    label << dot << percent(mapping.min) << " to " << percent(mapping.max) << "%";
+  if (mapping.invert) label << dot << "Inverted";
+  return label;
 }
 
 }  // namespace t3k::ui::midi

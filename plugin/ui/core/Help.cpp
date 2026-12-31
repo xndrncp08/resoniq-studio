@@ -38,6 +38,12 @@ String knobDesktop(const char* name, const char* desc) {
   return U(name) + ": " + U(desc) + " " + knobKeys();
 }
 
+// The same for a fader lying on its side.
+String slideHint(const char* name, const char* desc) {
+  return U(name) + ": " + U(desc) + " " +
+         (kTouch ? String("Double tap: reset.") : shift("drag") + U(": fine · ") + alt("click") + ": reset");
+}
+
 // Desktop pointer vocabulary rewritten for touch. `Right-click` first, since
 // it contains `click`; everything a right-click reaches answers a touch and
 // hold on a touch screen.
@@ -381,6 +387,133 @@ std::map<Key, String> buildTable() {
   t[Key::zoomActual] = U("Actual Size: 100%.");
   t[Key::zoomFit] = U("Fit to Window: the zoom follows the window's size.");
 
+  // The Lab
+  t[Key::labMatch] = U("Match: bring your tone closer to a recording.");
+  t[Key::labScope] = U("Scope: the sound as it is right now.");
+  t[Key::labCheck] = U("Check: whether the rig is well, and what it costs to run.");
+  t[Key::labPassport] = U("Passport: let Studio get to know your guitar.");
+  t[Key::labBlind] = U("Blind: choose between tones without knowing which is which.");
+  t[Key::labAtlas] = U("Atlas: your amps and cabinets on a map. Neighbours sound alike.");
+  t[Key::labBreed] = U("Breed: new settings that take after the ones you have.");
+  t[Key::scopeOutput] = U("Output: what the rig puts out.");
+  t[Key::scopeInput] = U("Input: the guitar as it comes in, before the rig.");
+  t[Key::scopeFreeze] = U("Freeze: keep this picture, in ivory, to compare with. Again: let it go.");
+  t[Key::scopeSpectrum] = U("Spectrum: how much there is at every frequency.");
+  t[Key::scopeChange] = U("Change: what the rig raises and cuts, against what you play.");
+  t[Key::scopeCompare] = U("Compare: the sound now against the frozen picture.");
+  t[Key::scopeReset] = U("Reset: start the held peaks and the average loudness over.");
+  t[Key::checkAgain] = U("Check again: forget what was measured and start over. Then play for a while.");
+  t[Key::checkRemedy] = U("Does it for you. Undo takes it back.");
+  t[Key::matchChoose] = U("Choose: the recording to compare with. A guitar on its own works best.");
+  t[Key::matchPart] = U("Part: drag over the stretch to compare with, or drag its ends. A minute at most.");
+  t[Key::matchClear] = U("Remove: put the recording away. The file stays where it is.");
+  t[Key::matchRecord] = U("Record: play something like the reference. It starts with your first note.");
+  t[Key::matchTakes] = U("Takes: use the guitar of a take in this session.");
+  t[Key::matchListen] = U("Listen: the two are played equally loud.");
+  t[Key::matchApply] = U("Apply: make the moves that are lit, as one step to undo.");
+  t[Key::matchBefore] = U("Before: hear the rig without the moves.");
+  t[Key::matchAfter] = U("After: hear the rig with the moves.");
+  t[Key::passportName] = U("Name: what you call this guitar.");
+  t[Key::passportTuning] = U("Tuning: how it is tuned while it is measured.");
+  t[Key::passportGuitars] = U("Guitars: those Studio has met. Pick up another one.");
+  t[Key::passportStart] = U("Start: be quiet, play softly, play hard, ring the open strings. Under a minute.");
+  t[Key::passportStop] = U("Stop: leave it. What Studio knew before stays.");
+  t[Key::passportAgain] = U("Again: play this part once more.");
+  t[Key::passportFinish] = U("Finish: leave out the strings that are not lit.");
+  t[Key::passportUse] = U("Use: set the input gain and the gate for this guitar.");
+  t[Key::passportBack] = U("Put back: the input gain and the gate as they were.");
+  t[Key::blindSnapshots] = U("Snapshots: choose between A, B, C and D.");
+  t[Key::blindPresets] = U("Presets: choose between presets and the rig as it is.");
+  t[Key::blindTakes] = U("Takes: choose between recordings of this session.");
+  t[Key::blindCandidate] = U("In or out. Two at least, eight at most.");
+  t[Key::blindRecord] = U("Record: play the phrase every one of them will be heard with. It starts with your first note.");
+  t[Key::blindListen] = U("Listen: the phrase as it left the guitar.");
+  t[Key::blindStart] = U("Start: make them equally loud, hide their names and shuffle them.");
+  t[Key::blindSlot] = U("Hear this one. The number keys do it too.");
+  t[Key::blindVote] = U("This one: the best of this round. They are shuffled again for the next.");
+  t[Key::blindReveal] = U("Reveal: which was which. A few rounds first say more.");
+  t[Key::blindResult] = U("Hear this one again. On the right: how much louder it is in the rig than the quietest.");
+  t[Key::blindUse] = U("Use: put the one you hear into the rig.");
+  t[Key::blindAgain] = U("Again: a new test.");
+  t[Key::atlasMap] = U("Pick one to see what it is like. Double-click to hear it.");
+  t[Key::atlasCaptures] = U("Captures: amps and pedals.");
+  t[Key::atlasCabinets] = U("Cabinets: how a cabinet and its microphone colour the sound.");
+  t[Key::atlasStop] = U("Measuring: each is played through once, in the background, and never again.");
+  t[Key::atlasFolders] = U("Folders: put captures and cabinets from a folder of yours on the map.");
+  t[Key::atlasNear] = U("Go to this one. The figure says how many clear differences lie between.");
+  t[Key::atlasWith] = U("Hear this cabinet behind the amp.");
+  t[Key::atlasHear] = U("Hear: try the picked one in the rig, in place of the one that is there.");
+  t[Key::atlasBack] = U("Back: the rig as it was.");
+  t[Key::breedAmount] = U("Change: how far the settings may move from where they are.");
+  t[Key::breedMate] = U("Cross with: another snapshot. Every block takes after one of the two.");
+  t[Key::breedMay] = U("Lit: this may change. Dark: it stays as it is.");
+  t[Key::breedParent] = U("Hear the rig as it is.");
+  t[Key::breedChild] = U("Hear this one while you play. The number keys do it too, 0 is the rig as it is.");
+  t[Key::breedGo] = U("Breed four: new settings that take after the one you hear. The amps and cabinets stay.");
+  t[Key::breedKeep] = U("Keep: put the one you hear into a snapshot. Undo takes it back.");
+  t[Key::matchKeep] = U("Keep: leave the rig as you hear it now and work out what is left.");
+
+  // The rig in depth: a cabinet's microphones
+  t[Key::cabMics] = U("Mics: the microphones in front of this cabinet, and what they add up to.");
+  t[Key::cabAlign] = U("Align: delay and flip the microphones so none of them cancels another.");
+  t[Key::cabAdd] = U("Add a microphone, up to four. A .wav file dropped here adds one too.");
+  t[Key::cabFromTone] = U("From a tone: pick another cabinet or IR in the library.");
+  t[Key::cabFromSame] = U("Same cabinet: another recording of this tone.");
+  t[Key::cabFromFile] = U("From a file: an impulse response of your own, as a .wav.");
+  t[Key::cabMicOn] = U("On: whether this microphone is heard.");
+  t[Key::cabMicSolo] = U("Solo: hear this microphone alone, or with others that are soloed.");
+  t[Key::cabMicInvert] = U("Invert: flips the polarity. The setting that sounds fuller is the right one.");
+  t[Key::cabMicLevel] = slideHint("Level", "how much of this microphone is in the blend.");
+  t[Key::cabMicPan] = knobDesktop("Pan", "where this microphone sits, left to right.");
+  t[Key::cabMicDelay] = knobDesktop("Delay", "holds this microphone back, as distance would.");
+  t[Key::cabMicLowCut] = knobDesktop("Low cut", "takes the lows out of this microphone.");
+  t[Key::cabMicHighCut] = knobDesktop("High cut", "takes the highs out of this microphone.");
+  t[Key::cabMicPlace] = U("Place: where the recording was made. A note for you and the picture, it does not change the sound.");
+  t[Key::cabMicSwap] = U("Replace: another recording for this microphone. Its settings stay.");
+  t[Key::cabMicRemove] = U("Remove this microphone.");
+  t[Key::branchKey] = U("Branch: what each chain hears. Click to choose; split, drag sideways to move the crossover.");
+  t[Key::branchFull] = U("Full: both chains hear everything.");
+  t[Key::branchSplit] = U("Split: the left chain hears what is below the crossover, the right chain what is above it.");
+  t[Key::branchCrossover] = slideHint("Crossover", "where the lows end and the highs begin, 60 Hz to 6 kHz.");
+  t[Key::macroStrip] = U("Macros: eight knobs that each move several controls, and a slide between two snapshots.");
+  t[Key::macroKnob] = knobDesktop("Macro", "moves everything it holds. Right-click to see what that is.");
+  t[Key::macroLearn] = U("Learn: then move a control. The macro takes it from where it is to where you leave it.");
+  t[Key::macroName] = U("What this macro holds, with its name, ranges and curves.");
+  t[Key::macroAdd] = U("Add control: from a list of everything on the rig.");
+  t[Key::macroBack] = U("Back to what this macro holds.");
+  t[Key::macroChoice] = U("Add this control, from where it is now.");
+  t[Key::macroClear] = U("Clear macro: lets go of everything and forgets its name. Undo brings it back.");
+  t[Key::macroFrom] = slideHint("Start", "where this control is with the macro all the way down.");
+  t[Key::macroTo] = slideHint("End", "where this control is with the macro all the way up. Lower than the start turns it over.");
+  t[Key::macroTurn] = U("Which way the macro switches this. Click to turn it over.");
+  t[Key::macroCurve] = U("Curve: even, logarithmic or with soft ends. Click for the next.");
+  t[Key::macroLetGo] = U("Let go: the macro no longer moves this control.");
+  t[Key::morph] = slideHint("Morph", "blends one snapshot into another.");
+  t[Key::morphFrom] = U("Morph from: the snapshot at the left end.");
+  t[Key::morphTo] = U("Morph to: the snapshot at the right end.");
+  t[Key::morphKeep] = U("Keep: ends the morph and leaves this sound as an edit of the nearer snapshot.");
+  t[Key::libraryGroups] = U("Groups: runs of blocks you saved, to drop into any rig.");
+  t[Key::groupSave] = U("Save group: keeps the marked blocks and their settings in the library.");
+  t[Key::groupKeep] = U("Save: puts it in the library under this name.");
+  t[Key::groupRename] = U("Rename this group.");
+  t[Key::groupDelete] = U("Delete this group. It can be had back until you delete another or close Studio.");
+  t[Key::groupRestore] = U("Undo: puts the group back on the shelf.");
+  t[Key::midiOptions] = U("How it plays: follow, toggle or momentary, its range and its curve.");
+  t[Key::midiAbsolute] = U("Absolute: the control follows the pedal or knob.");
+  t[Key::midiToggle] = U("Toggle: each press changes it over.");
+  t[Key::midiMomentary] = U("Momentary: on while the switch is held.");
+  t[Key::midiFrom] = slideHint("From", "where the control is with the pedal all the way back.");
+  t[Key::midiTo] = slideHint("To", "where the control is with the pedal all the way down.");
+  t[Key::midiInvert] = U("Invert: turns the pedal or switch the other way round.");
+  t[Key::midiFine] = U("14-bit: reads a second CC, 32 above this one, for a smoother sweep. Only if your controller sends both.");
+  t[Key::troubleHotIn] = U("Too hot going in. Turn In down.");
+  t[Key::troubleHotOut] = U("Clipping at its output. Turn Out down.");
+  t[Key::troubleFault] = U("It sent a broken signal, so it was silenced for a moment.");
+  t[Key::troubleOff] = U("Switched off: this capture kept failing. Load it again, or swap it.");
+  t[Key::troubleClear] = U("Clear: quiet until it happens again.");
+  t[Key::troubleRetry] = U("Load again: starts this capture afresh.");
+  t[Key::reduction] = U("Reduction: how far this pedal is turning the level down, in dB.");
+  t[Key::morphReport] = U("Switches and choices have nothing in between, so they change over halfway. Click for the list.");
   // Track: the timeline
   t[Key::trackRuler] = U("Ruler: click or drag to move the play head. Pinch or ") + command("scroll") + " to zoom, F shows everything.";
   t[Key::trackLoop] = U("Loop: drag to mark a stretch, click it to turn it on or off.");
@@ -443,6 +576,9 @@ std::map<Key, String> buildTable() {
   t[Key::sessionNew] = U("New Session: the open one is saved and closed.");
   t[Key::sessionRename] = U("Rename: give the session and its folder another name.");
   t[Key::sessionExport] = U("Export: the mix, its tracks, or the whole session as one file.");
+  t[Key::rigTimeline] = U("Rig Timeline: the rigs saved in this session, newest first.");
+  t[Key::rigCheckpoint] = U("Save current rig: keep its models and settings in this session's history.");
+  t[Key::rigRestore] = U("Restore this rig. Studio saves the one you are playing first.");
   t[Key::sessionBackups] = U("Backups: go back to how the session was when it was saved earlier.");
   t[Key::sessionBackup] = U("Go back to this one. The session as it is now becomes a backup too.");
   t[Key::sessionClose] = U("Close: the session is saved first.");
@@ -473,11 +609,15 @@ const String& text(Key key) {
 String toneTile(const String& title) {
   return kTouch ? title + U(". Tap: open · drag: reorder · touch and hold: menu.")
                 : title + U(". Click: open · drag: reorder · ") + alt("drag") +
-                      ": duplicate · right-click: copy / load file.";
+                      ": duplicate · shift-click: mark a run · right-click: menu.";
 }
 
 String shelfPedal(const String& name, const String& sound) {
   return name + ": " + sound + (kTouch ? " Tap to add it." : " Click to add it, or drag it onto the bench.");
+}
+
+String shelfGroup(const String& name) {
+  return name + (kTouch ? ": tap to add it." : ": click to add it, or drag it onto the bench.");
 }
 
 String bandType(const String& label) { return label + ": band curve shape."; }

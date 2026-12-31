@@ -217,8 +217,7 @@ juce::var stashLocalBytes(const juce::String& filename, juce::MemoryOutputStream
   // own block (cache key, activeModelId), so collisions across different
   // files would be harmless anyway.
   juce::DynamicObject::Ptr model = new juce::DynamicObject();
-  model->setProperty("id", static_cast<int>(t3k::appdata::contentHash(decoded.getData(), decoded.getDataSize()) %
-                                            0x7ffffffe) + 1);
+  model->setProperty("id", TONE3000Processor::localModelId(decoded.getData(), decoded.getDataSize()));
   model->setProperty("name", filename.upToLastOccurrenceOf(".", false, false));
   model->setProperty("model_url", juce::URL(stash).toString(false));
   if (gear.isNotEmpty())
@@ -370,18 +369,34 @@ juce::var localToneError(const juce::String& title, const juce::String& message)
 
 }  // namespace
 
-juce::String TONE3000Processor::localIrTone(const juce::File& file, juce::String& error) {
-  if (!file.hasFileExtension("wav"))
-    error = "Only .wav files are impulse responses";
-  else if (file.getSize() > kMaxLocalFileBytes)
+int TONE3000Processor::localModelId(const void* data, size_t size) {
+  return static_cast<int>(t3k::appdata::contentHash(data, size) % 0x7ffffffe) + 1;
+}
+
+juce::String TONE3000Processor::localTone(const juce::File& file, juce::MemoryOutputStream& bytes, juce::String& error) {
+  if (bytes.getDataSize() > static_cast<size_t>(kMaxLocalFileBytes)) {
     error = "File is too large";
-  if (error.isNotEmpty())
     return {};
-  const juce::var model = stashLocalFileFromDisk(file, error);
+  }
+  const juce::var model = stashLocalBytes(file.getFileName(), bytes, error);
   if (!model.isObject())
     return {};
-  return juce::JSON::toString(
-      juce::var(makeLocalTone(file.getFileNameWithoutExtension(), false, {model}).get()));
+  return juce::JSON::toString(juce::var(
+      makeLocalTone(file.getFileNameWithoutExtension(), file.hasFileExtension("nam"), {model}).get()));
+}
+
+juce::String TONE3000Processor::localIrTone(const juce::File& file, juce::String& error) {
+  if (!file.hasFileExtension("wav")) {
+    error = "Only .wav files are impulse responses";
+    return {};
+  }
+  juce::FileInputStream in(file);
+  juce::MemoryOutputStream bytes;
+  if (!in.openedOk() || bytes.writeFromInputStream(in, kMaxLocalFileBytes + 1) <= 0) {
+    error = "Couldn't read the file";
+    return {};
+  }
+  return localTone(file, bytes, error);
 }
 
 float TONE3000Processor::computeIrNormalizationGain(const juce::File& irFile,

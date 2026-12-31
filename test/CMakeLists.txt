@@ -69,6 +69,7 @@ target_sources(DspTests PRIVATE
     src/scene_tests.cpp
     src/spread_pre_tests.cpp
     src/spread_tests.cpp
+    src/tone_shelf_tests.cpp
     src/state_cache_tests.cpp
     src/swap_fade_tests.cpp
     src/tone_refresh_tests.cpp
@@ -115,6 +116,7 @@ target_sources(DspTests PRIVATE
     ../plugin/src/ProcessorStudio.cpp
     ../plugin/src/LiveRig.cpp
     ../plugin/src/RigArchive.cpp
+    ../plugin/src/ToneShelf.cpp
     ../plugin/src/Spread.cpp
     # Processor.cpp's constructor calls StandaloneStateAutosave::install().
     # Always the portable no-op stub here, never the .mm: the real observer

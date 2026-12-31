@@ -61,6 +61,28 @@ enum class Key {
   // The workspace
   libraryToggle, inspectorToggle, inspectorClose, consoleFold, dividerLibrary, dividerInspector,
   zoomOut, zoomIn, zoomMenu, zoomActual, zoomFit,
+  // The Lab
+  labMatch, labScope, labCheck, labPassport, labBlind, labAtlas, labBreed,
+  scopeOutput, scopeInput, scopeFreeze, scopeSpectrum, scopeChange, scopeCompare, scopeReset,
+  checkAgain, checkRemedy,
+  matchChoose, matchPart, matchClear, matchRecord, matchTakes, matchListen, matchApply, matchBefore, matchAfter, matchKeep,
+  atlasMap, atlasCaptures, atlasCabinets, atlasStop, atlasFolders, atlasNear, atlasWith, atlasHear, atlasBack,
+  passportName, passportTuning, passportGuitars, passportStart, passportStop, passportAgain, passportFinish, passportUse, passportBack,
+  blindSnapshots, blindPresets, blindTakes, blindCandidate, blindRecord, blindListen, blindStart, blindSlot, blindVote, blindReveal, blindResult, blindUse, blindAgain,
+  breedAmount, breedMate, breedMay, breedParent, breedChild, breedGo, breedKeep,
+  // The rig in depth: a cabinet's microphones
+  cabMics, cabAlign, cabAdd, cabFromTone, cabFromSame, cabFromFile, cabMicOn, cabMicSolo, cabMicInvert, cabMicLevel,
+  cabMicPan, cabMicDelay, cabMicLowCut, cabMicHighCut, cabMicPlace, cabMicSwap, cabMicRemove,
+  // the branch's split
+  branchKey, branchFull, branchSplit, branchCrossover,
+  // macros and morph
+  macroStrip, macroKnob, macroLearn, macroName, macroAdd, macroBack, macroChoice, macroClear, macroFrom, macroTo,
+  macroTurn, macroCurve, macroLetGo, morph, morphFrom, morphTo, morphKeep, morphReport,
+  // groups
+  libraryGroups, groupSave, groupKeep, groupRename, groupDelete, groupRestore,
+  // how a MIDI control plays, and health
+  midiOptions, midiAbsolute, midiToggle, midiMomentary, midiFrom, midiTo, midiInvert, midiFine,
+  troubleHotIn, troubleHotOut, troubleFault, troubleOff, troubleClear, troubleRetry, reduction,
   // Track: the timeline
   trackRuler, trackLoop, trackLane, trackSong, trackAdd, trackAddGuitar, trackAddAudio, trackAddBus,
   trackArm, trackMute, trackSolo, trackLevel, trackPan, trackRename, trackRemove,
@@ -71,7 +93,7 @@ enum class Key {
   trackAutomate, trackLaneLevel, trackLanePan, trackLaneClose, trackLanePoints,
   // Track: sessions
   exportWhat, exportRange, exportType, exportBits, exportLevel, exportGo, exportShow, exportClose,
-  trackImport, sessionNew, sessionRename, sessionExport, sessionBackups, sessionBackup, sessionClose,
+  trackImport, sessionNew, sessionRename, sessionExport, sessionBackups, sessionBackup, sessionClose, rigTimeline, rigCheckpoint, rigRestore,
   sessionMenu, sessionOpen, welcomeRecord, welcomeSession,
   // The practice tray
   practiceOpen,
@@ -93,6 +115,8 @@ const juce::String& text(Key key);
 juce::String toneTile(const juce::String& title);
 // A pedal on the library's shelf: its name and what it sounds like.
 juce::String shelfPedal(const juce::String& name, const juce::String& sound);
+// A group on its shelf.
+juce::String shelfGroup(const juce::String& name);
 // Curve-type selector buttons in the EQ editor.
 juce::String bandType(const juce::String& label);
 

@@ -28,6 +28,10 @@ public:
   virtual void tileDragStart(GalleryTile& tile, const juce::MouseEvent& e) = 0;
   virtual void tileDragMove(const juce::MouseEvent& e) = 0;
   virtual void tileDragEnd(const juce::MouseEvent& e) = 0;
+  // Shift-click: the run of blocks marked to save as a group ends here. And
+  // saving the marked run, or the one block if it is not in it.
+  virtual void tileExtend(GalleryTile& tile) = 0;
+  virtual void tileSaveGroup(GalleryTile& tile) = 0;
   // Space picks up; Space/Enter drops; arrows move; Escape cancels. Returns
   // whether the key was consumed.
   virtual bool tileKey(GalleryTile& tile, const juce::KeyPress& key) = 0;
@@ -74,6 +78,9 @@ protected:
   virtual void dropArmedChanged(bool /*armed*/) {}
   virtual void travellingChanged(bool /*travelling*/) {}
 
+  void saveAsGroup() {
+    if (auto* h = host()) h->tileSaveGroup(*this);
+  }
   bool dropArmed() const { return dropArmed_; }
   bool menuOpen() const { return menu_ != nullptr && menu_->isOpen(); }
   Services& services() { return services_; }

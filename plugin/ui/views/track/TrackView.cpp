@@ -5,6 +5,7 @@
 #include "Exchange.h"
 #include "ExportDeck.h"
 #include "Room.h"
+#include "studio/recording/RigTimeline.h"
 #include "Ruler.h"
 #include "Sessions.h"
 #include "Task.h"
@@ -194,6 +195,11 @@ void TrackView::openSessionMenu() {
   items.push_back({"New", std::nullopt, help::Key::sessionNew, [this] { sessionCommand(Session::create); }});
   items.push_back({juce::String::fromUTF8("Open\xe2\x80\xa6"), std::nullopt, help::Key::sessionOpen, [this] { chooseSession(); }});
   items.push_back({"Rename", std::nullopt, help::Key::sessionRename, [this] { parts_->session.rename(); }});
+  items.push_back({"Rig Timeline", std::nullopt, help::Key::rigTimeline, [this] {
+                     juce::MessageManager::callAsync([self = juce::Component::SafePointer<TrackView>(this)] {
+                       if (self != nullptr) self->openRigTimeline();
+                     });
+                   }});
   items.push_back({"Export", std::nullopt, help::Key::sessionExport, [this] { openExports(); }});
   if (!resoniq::Session::backups(services_.studio.workstation().session()->folder()).isEmpty())
     items.push_back({"Backups", std::nullopt, help::Key::sessionBackups, [this] {
@@ -204,6 +210,64 @@ void TrackView::openSessionMenu() {
   items.push_back({"Close", std::nullopt, help::Key::sessionClose, [this] { services_.studio.close(); }});
   parts_->menu = std::make_unique<ContextMenu>(std::move(items));
   parts_->menu->openAtPoint(parts_->session, {4, parts_->session.getHeight() - 4});
+}
+
+void TrackView::openRigTimeline(int offset) {
+  auto* session = services_.studio.workstation().session();
+  if (session == nullptr) return;
+  const auto file = session->folder().getChildFile("rig-history.json");
+  std::unique_ptr<resoniq::RigTimeline> history;
+  if (auto r = resoniq::RigTimeline::open(file, history); r.failed()) return services_.toast.show(r.getErrorMessage());
+
+  std::vector<ContextMenu::Item> items;
+  items.push_back({"Save current rig", std::nullopt, help::Key::rigCheckpoint, [this, file] { saveOrRestoreRig(file, {}); }});
+  const auto& versions = history->versions();
+  const int count = static_cast<int>(versions.size());
+  constexpr int page = 6;
+  for (int i = offset; i < std::min(count, offset + page); ++i) {
+    const auto& v = versions[static_cast<size_t>(count - 1 - i)];
+    auto label = v.label.isNotEmpty() ? v.label : v.rig["activePresetName"].toString();
+    if (label.isEmpty()) label = "Untitled";
+    items.push_back({"Restore " + juce::String(count - i) + "    " + label + "    " + v.time.formatted("%d %b %H:%M:%S"),
+                     std::nullopt, help::Key::rigRestore, [this, file, id = v.id] { saveOrRestoreRig(file, id); },
+                     services_.studio.isRecording() || services_.studio.isStarting()});
+  }
+  const auto more = [&](const char* label, int start) {
+    items.push_back({label, std::nullopt, help::Key::rigTimeline, [this, start] {
+                       juce::MessageManager::callAsync([self = juce::Component::SafePointer<TrackView>(this), start] {
+                         if (self != nullptr) self->openRigTimeline(start);
+                       });
+                     }});
+  };
+  if (offset > 0) more("Newer", offset - page);
+  if (offset + page < count) more("Older", offset + page);
+  parts_->menu = std::make_unique<ContextMenu>(std::move(items));
+  parts_->menu->setSize(368, parts_->menu->getHeight());
+  parts_->menu->openAtPoint(parts_->session, {4, parts_->session.getHeight() - 4});
+}
+
+void TrackView::saveOrRestoreRig(const juce::File& file, const juce::String& id) {
+  auto& studio = services_.studio;
+  auto* session = studio.workstation().session();
+  if (session == nullptr || session->folder() != file.getParentDirectory()) return;
+  if (id.isNotEmpty() && (studio.isRecording() || studio.isStarting())) return services_.toast.show("Stop recording to restore a rig.");
+  std::unique_ptr<resoniq::RigTimeline> history;
+  if (auto r = resoniq::RigTimeline::open(file, history); r.failed()) return services_.toast.show(r.getErrorMessage());
+  juce::String error;
+  const auto current = studio.backend().captureRig(error);
+  if (!current.isObject()) return services_.toast.show(error);
+  juce::var chosen;
+  if (id.isEmpty()) {
+    const auto name = current["activePresetName"].toString();
+    history->add(current, name.isEmpty() ? juce::String("Rig") : name);
+  } else {
+    chosen = history->restore(id, current);
+    if (!chosen.isObject()) return services_.toast.show("This rig is no longer available.");
+  }
+  if (auto r = history->save(); r.failed()) return services_.toast.show(r.getErrorMessage());
+  if (id.isEmpty()) return services_.toast.show("Rig saved to the timeline.");
+  if (auto r = studio.backend().applyRig(chosen); r.failed()) return services_.toast.show(r.getErrorMessage());
+  services_.toast.show("Rig restored. The previous rig is on the timeline.");
 }
 
 void TrackView::openBackups() {

@@ -128,10 +128,16 @@ TEST(GuitarPassport, AsksAgainWhenAReadingCannotBeTrue) {
   // One string, a fretted note between strings, then the player stops
   feed(p, join(pluck(110.0, 0.4, rate, 2.5), pluck(130.8, 0.4, rate, 2.0)));
   EXPECT_EQ(p.remainingStrings().size(), 5);
+  EXPECT_EQ(p.heardOf(1), 1.0f);
+  EXPECT_EQ(p.heardOf(0), 0.0f);
+  EXPECT_EQ(p.heardOf(9), 0.0f);
+  EXPECT_EQ(p.ringing(), -1);  // the fretted note is no open string
+  feed(p, pluck(82.41, 0.4, rate, 1.0));
+  EXPECT_EQ(p.ringing(), 0);
   p.finishStrings();
   ASSERT_EQ(p.stage(), Stage::done);
-  ASSERT_EQ(p.result().strings.size(), 1u);
-  EXPECT_NEAR(p.result().strings[0].cents, 0.0f, 1.0f);
+  ASSERT_GE(p.result().strings.size(), 1u);
+  EXPECT_NEAR(p.result().strings.back().cents, 0.0f, 1.0f);
 }
 
 TEST(GuitarPassport, BrokenInputNeverPasses) {

@@ -689,8 +689,8 @@ std::unique_ptr<ChainBlock> TONE3000Processor::detachCommittedTone(ChainBlock& b
   return committed;
 }
 
-bool TONE3000Processor::beginAudition(const juce::String& toneJsonString,
-                                      const std::string& targetId) {
+bool TONE3000Processor::beginAudition(const juce::String& toneJsonString, const std::string& targetId,
+                                      std::vector<uint8_t> contents) {
   juce::ScopedLock lock(chainMutex);
 
   const ParsedTone parsed = parseToneForLoading(toneJsonString);
@@ -714,7 +714,12 @@ bool TONE3000Processor::beginAudition(const juce::String& toneJsonString,
   }
 
   bumpChainRevision();
-  queueToneLoad(block->id, parsed.firstModelId, parsed.modelUrl, parsed.modelName, parsed.type);
+  if (contents.empty()) {
+    queueToneLoad(block->id, parsed.firstModelId, parsed.modelUrl, parsed.modelName, parsed.type);
+  } else {
+    block->modelCache[parsed.firstModelId] = std::move(contents);
+    queueActiveModelLoad(*block);
+  }
   return true;
 }
 
@@ -1094,7 +1099,9 @@ bool TONE3000Processor::retryModelLoad(const std::string& blockId) {
   bool micFailed = false;
   for (auto& mic : block->cab.mics)
     micFailed = std::exchange(mic.failed, false) || micFailed;
-  if (!block->loadFailed && !micFailed)
+  // Neither loaded nor on its way: the audio thread took it out.
+  const bool takenOut = !block->loaded && !block->modelLoading;
+  if (!block->loadFailed && !micFailed && !takenOut)
     return false;
 
   block->loadFailed = false;

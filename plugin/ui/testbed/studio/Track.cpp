@@ -10,6 +10,7 @@
 #include "../MockBackend.h"
 #include "../Scenarios.h"
 #include "views/AppMenu.h"
+#include "studio/recording/RigTimeline.h"
 #include "views/track/ClipView.h"
 #include "views/track/Deck.h"
 #include "views/track/Edits.h"
@@ -849,6 +850,37 @@ struct TrackTests : juce::UnitTest {
   }
 
   void sessions() {
+    beginTest("Rig Timeline saves the outgoing rig before restoring an earlier version");
+    with([&](Bench& b) {
+      expect(b.studio.create("History"));
+      wait(60);
+      if (!b.studio.data()) return;
+      const auto file = b.studio.workstation().session()->folder().getChildFile("rig-history.json");
+      const auto choose = [&](const juce::String& action) {
+        for (const auto& label : {juce::String("Session"), juce::String("Rig Timeline"), action}) {
+          auto* control = find(b.root, [&](juce::Component& c) {
+            return label == "Session" ? dynamic_cast<SessionKey*>(&c) != nullptr
+                                      : dynamic_cast<MenuRow*>(&c) != nullptr && c.getName().startsWith(label);
+          });
+          expect(control != nullptr, label);
+          if (control == nullptr) return;
+          click(b.root, *control);
+          wait(60);
+        }
+      };
+      b.backend.selectSnapshot(0);
+      choose("Save current rig");
+      expect(file.existsAsFile());
+      b.backend.selectSnapshot(1);
+      choose("Restore 1");
+      expectEquals(static_cast<int>(b.backend.appliedRigs().size()), 1);
+      if (!b.backend.appliedRigs().empty()) expectEquals(static_cast<int>(b.backend.appliedRigs().back()["scene"]), 0);
+      std::unique_ptr<resoniq::RigTimeline> history;
+      expect(resoniq::RigTimeline::open(file, history).wasOk());
+      if (!history) return;
+      expectEquals(static_cast<int>(history->versions().size()), 2);
+      if (!history->versions().empty()) expectEquals(static_cast<int>(history->versions().back().rig["scene"]), 1);
+    });
     beginTest("with no session there is one thing to press; sessions are made, named, closed and gone back to");
     with([&](Bench& b) {
       expect(find(b.root, [](juce::Component& c) { return dynamic_cast<Welcome*>(&c) != nullptr && c.isVisible(); }) != nullptr);

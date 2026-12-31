@@ -7,8 +7,12 @@
 #include "core/MidiCatalog.h"
 #include "core/Paint.h"
 #include "core/Theme.h"
+#include "core/CustomIcons.h"
+#include "views/rig/CurveKey.h"
+#include "views/rig/WordKey.h"
 #include "widgets/AccessibleGroup.h"
 #include "widgets/IconButton.h"
+#include "widgets/Slide.h"
 #include "widgets/TextField.h"
 
 namespace t3k::ui {
@@ -64,7 +68,7 @@ public:
   static int targetCellHeight() { return lineHeight(kTitlePx) + kSubtitleGap + lineHeight(kSubtitlePx); }
   // The row's content height (flex align center) before padding.
   virtual int contentHeight() const { return juce::jmax(targetCellHeight(), kIconButton); }
-  int height() const { return 2 * kRowPadY + contentHeight() + (first_ ? 0 : 1); }
+  int height() const { return 2 * kRowPadY + contentHeight() + belowHeight() + (first_ ? 0 : 1); }
 
   void paint(juce::Graphics& g) override {
     if (!first_) {
@@ -81,9 +85,11 @@ public:
   }
 
 protected:
+  // Something under the row's one line, with the gap before it.
+  virtual int belowHeight() const { return 0; }
   // Content box: inside the padding and the top hairline.
   juce::Rectangle<int> contentBox() const {
-    return getLocalBounds().withTrimmedTop(first_ ? 0 : 1).reduced(kRowPadX, kRowPadY);
+    return getLocalBounds().withTrimmedTop(first_ ? 0 : 1).reduced(kRowPadX, kRowPadY).withTrimmedBottom(belowHeight());
   }
   // Width taken by the right-hand controls (including the gaps before them).
   virtual int trailingWidth() const = 0;
@@ -94,38 +100,162 @@ protected:
   }
 
 private:
-  juce::String targetId_, title_, context_;
+  juce::String targetId_, title_;
+
+protected:
+  juce::String context_;
+
+private:
   bool first_ = true;
 };
 
+// Options
+// How a mapping plays, under its row: what a press or a move does, and the
+// part of the control's travel it covers. It offers what the engine takes for
+// this source and target, and nothing else.
+class MidiMapSection::Options : public juce::Component {
+public:
+  static constexpr int kLine = 24, kLineGap = 10;
+
+  std::function<void(const juce::String& option, const juce::var& value)> onOption;
+
+  Options() {
+    for (auto* key : {&follow_, &toggle_, &hold_, &invert_, &fine_}) addChildComponent(key);
+    follow_.onClick = [this] { set("mode", "absolute"); };
+    toggle_.onClick = [this] { set("mode", "toggle"); };
+    hold_.onClick = [this] { set("mode", "momentary"); };
+    invert_.onClick = [this] { set("invert", !mapping_.invert); };
+    fine_.onClick = [this] { set("highRes", !mapping_.highRes); };
+    curve_.onCurve = [this](const juce::String& curve) { set("curve", curve); };
+    addChildComponent(curve_);
+    for (auto* slide : {&from_, &to_}) {
+      slide->onChange = [this, slide](float v) {
+        (slide == &from_ ? mapping_.min : mapping_.max) = static_cast<double>(v);
+        repaint();
+      };
+      slide->onDragStateChange = [this, slide](bool in) {
+        if (!in) set(slide == &from_ ? "min" : "max", slide == &from_ ? mapping_.min : mapping_.max);
+      };
+      addChildComponent(slide);
+    }
+  }
+
+  void show(const MidiMapping& mapping) {
+    mapping_ = mapping;
+    choices_ = midi::choicesFor(mapping);
+    const auto mode = midi::modeOf(mapping);
+    follow_.setVisible(choices_.follows);
+    follow_.setLit(mode == "absolute");
+    toggle_.setLit(mode == "toggle");
+    hold_.setLit(mode == "momentary");
+    invert_.setLit(mapping.invert);
+    fine_.setVisible(choices_.highRes);
+    fine_.setLit(mapping.highRes);
+    for (auto* key : {&toggle_, &hold_, &invert_}) key->setVisible(true);
+    for (juce::Component* c : std::initializer_list<juce::Component*>{&from_, &to_}) c->setVisible(choices_.range);
+    // A switch goes from one end to the other; only a pedal has a way between.
+    curve_.setVisible(choices_.range && mode == "absolute");
+    curve_.set(mapping.curve);
+    from_.setValue(static_cast<float>(mapping.min));
+    to_.setValue(static_cast<float>(mapping.max));
+    resized();
+    repaint();
+  }
+  int height() const { return choices_.range ? 2 * kLine + kLineGap : kLine; }
+
+  void resized() override {
+    auto top = getLocalBounds().removeFromTop(kLine);
+    for (auto* key : {&follow_, &toggle_, &hold_}) {
+      if (!key->isVisible()) continue;
+      key->setBounds(top.removeFromLeft(key->widthFor()));
+      top.removeFromLeft(4);
+    }
+    for (auto* key : {&invert_, &fine_}) {
+      if (!key->isVisible()) continue;
+      key->setBounds(top.removeFromRight(key->widthFor()));
+      top.removeFromRight(4);
+    }
+    auto line = travel().reduced(kReading, 0);
+    const auto middle = line.withSizeKeepingCentre(curve_.isVisible() ? 38 : 14, 20);
+    curve_.setBounds(middle.withSizeKeepingCentre(30, 20));
+    from_.setBounds(line.withRight(middle.getX()));
+    to_.setBounds(line.withLeft(middle.getRight()));
+  }
+
+  void paint(juce::Graphics& g) override {
+    if (!choices_.range) return;
+    const auto reading = [](double v) { return juce::String(juce::roundToInt(v * 100.0)) + "%"; };
+    const auto font = Fonts::mono(11.0f);
+    paint::text(g, reading(mapping_.min), travel().withWidth(kReading), font, theme::kWhite);
+    paint::text(g, reading(mapping_.max), travel().withLeft(travel().getRight() - kReading), font, theme::kWhite, juce::Justification::centredRight);
+  }
+
+private:
+  static constexpr int kReading = 44;
+  juce::Rectangle<int> travel() const { return getLocalBounds().withTrimmedTop(kLine + kLineGap).withHeight(kLine); }
+  void set(const juce::String& option, const juce::var& value) {
+    if (onOption) onOption(option, value);
+  }
+
+  MidiMapping mapping_;
+  midi::MappingChoices choices_;
+  WordKey follow_{"ABSOLUTE", help::Key::midiAbsolute}, toggle_{"TOGGLE", help::Key::midiToggle}, hold_{"MOMENTARY", help::Key::midiMomentary},
+      invert_{"INVERT", help::Key::midiInvert}, fine_{"14-BIT", help::Key::midiFine};
+  Slide from_{{"From", &scales::percent(), 0.0f, help::Key::midiFrom, 0.0f}}, to_{{"To", &scales::percent(), 1.0f, help::Key::midiTo, 0.0f}};
+  CurveKey curve_;
+};
+
 // MappingRow
-// Source + behaviour on the right, then the borderless re-learn / remove
-// icon buttons (muted at rest, white on hover).
+// Source + behaviour on the right, then the borderless icon buttons: how it
+// plays, re-learn and remove (muted at rest, white on hover).
 class MidiMapSection::MappingRow : public Row {
 public:
-  MappingRow(const MidiMapping& mapping, juce::String context, std::function<void()> onRelearn,
-             std::function<void()> onRemove)
-      : Row(mapping.targetId, std::move(context)),
-        source_(midi::sourceLabel(mapping)),
-        behaviour_(midi::behaviorLabel(mapping)),
+  MappingRow(const MidiMapping& mapping, const juce::String& context)
+      : Row(mapping.targetId, context),
+        adjust_(custom_icons::kEqSliders, kIconButton, 14),
         relearn_(Icon::RotateCcw, kIconButton, 14),
         remove_(Icon::X, kIconButton, 15) {
-    for (auto* b : {&relearn_, &remove_}) {
+    for (auto* b : {&adjust_, &relearn_, &remove_}) {
       b->setActive(false);
       addAndMakeVisible(*b);
     }
+    adjust_.setName("Options");
     relearn_.setName("Re-learn");
     remove_.setName("Remove");
     // Spoken: which mapping each button acts on, and what it maps from.
+    adjust_.setTitle("Options for " + targetTitle());
+    adjust_.setHelpText(help::text(help::Key::midiOptions));
     relearn_.setTitle("Re-learn " + targetTitle());
     remove_.setTitle("Remove " + targetTitle());
+    options_.onOption = [this](const juce::String& option, const juce::var& value) { if (onOption) onOption(option, value); };
+    addChildComponent(options_);
+    show(mapping, context, false);
+  }
+
+  void setActions(std::function<void()> adjust, std::function<void()> relearn, std::function<void()> remove) {
+    adjust_.onClick = std::move(adjust);
+    relearn_.onClick = std::move(relearn);
+    remove_.onClick = std::move(remove);
+  }
+  std::function<void(const juce::String& option, const juce::var& value)> onOption;
+
+  // Also a later state of the same mapping: the row, and what in it has the
+  // keyboard, stay.
+  void show(const MidiMapping& mapping, const juce::String& context, bool open) {
+    context_ = context;
+    source_ = midi::sourceLabel(mapping);
+    behaviour_ = midi::behaviorLabel(mapping);
+    const bool any = midi::choicesFor(mapping).any;
+    adjust_.setVisible(any);
+    adjust_.setActive(any && open);
+    options_.setVisible(any && open);
+    options_.show(mapping);
     const auto spoken = source_ + ", " + behaviour_;
-    relearn_.setDescription(spoken);
-    remove_.setDescription(spoken);
-    auto groupDescription = spokenContext(Row::context());
-    setDescription(groupDescription.isNotEmpty() ? groupDescription + ", " + spoken : spoken);
-    relearn_.onClick = std::move(onRelearn);
-    remove_.onClick = std::move(onRemove);
+    for (auto* b : {&adjust_, &relearn_, &remove_}) b->setDescription(spoken);
+    const auto where = spokenContext(context);
+    setDescription(where.isNotEmpty() ? where + ", " + spoken : spoken);
+    resized();
+    repaint();
   }
 
   int contentHeight() const override { return juce::jmax(Row::contentHeight(), sourceCellHeight()); }
@@ -148,19 +278,27 @@ public:
     const int y = box.getY() + (box.getHeight() - kIconButton) / 2;
     remove_.setBounds(box.getRight() - kIconButton, y, kIconButton, kIconButton);
     relearn_.setBounds(remove_.getX() - kIconGap - kIconButton, y, kIconButton, kIconButton);
+    adjust_.setBounds(relearn_.getX() - kIconGap - kIconButton, y, kIconButton, kIconButton);
+    options_.setBounds(box.getX(), box.getBottom() + kOptionsGap, box.getWidth(), options_.height());
   }
 
+protected:
+  int belowHeight() const override { return options_.isVisible() ? kOptionsGap + options_.height() : 0; }
+
 private:
-  static int iconsWidth() { return 2 * kIconButton + kIconGap; }
+  static constexpr int kOptionsGap = 12;
+  static int iconsWidth() { return 3 * kIconButton + 2 * kIconGap; }
   int sourceCellWidth() const {
-    return juce::roundToInt(juce::jmax(Fonts::width(Fonts::mono(kSourcePx), source_),
-                                       Fonts::width(Fonts::sans(kSubtitlePx), behaviour_)));
+    // Up, not to the nearest: a hair too narrow and the number reads as dots.
+    return static_cast<int>(std::ceil(juce::jmax(Fonts::width(Fonts::mono(kSourcePx), source_),
+                                                 Fonts::width(Fonts::sans(kSubtitlePx), behaviour_)))) + 1;
   }
   static int sourceCellHeight() { return monoLineHeight(kSourcePx) + kSubtitleGap + lineHeight(kSubtitlePx); }
   int trailingWidth() const override { return kRowGap + sourceCellWidth() + kRowGap + iconsWidth(); }
 
   juce::String source_, behaviour_;
-  IconButton relearn_, remove_;
+  IconButton adjust_, relearn_, remove_;
+  Options options_;
 };
 
 // LearningRow
@@ -262,6 +400,22 @@ public:
     // The host only re-lays out when the card's height changes; a learning
     // row committing to a mapping row of the same height still needs the new
     // rows placed, or they sit at 0×0 and the card paints empty.
+    resized();
+  }
+
+  // The rows as they are, where they are the ones for these mappings.
+  std::vector<MappingRow*> rowsFor(const std::vector<MidiMapping>& mappings) const {
+    std::vector<MappingRow*> found;
+    if (rows_.size() != mappings.size()) return {};
+    for (size_t i = 0; i < rows_.size(); ++i) {
+      auto* row = dynamic_cast<MappingRow*>(rows_[i].get());
+      if (row == nullptr || row->targetId() != mappings[i].targetId) return {};
+      found.push_back(row);
+    }
+    return found;
+  }
+  void rowsChanged() {
+    heightChanged();
     resized();
   }
 
@@ -376,23 +530,41 @@ void MidiMapSection::rebuild() {
         [this] { defer([this] { services_.midiMap.cancelLearn(); }); });
   };
 
+  if (state->mappingFor(open_) == nullptr) open_.clear();
   std::vector<std::unique_ptr<Row>> rows;
   bool pending = learn.isNotEmpty();
+  // An option set on a row leaves the rows standing: one of their controls
+  // has the keyboard.
+  const auto standing = pending ? std::vector<MappingRow*>() : list_->rowsFor(state->mappings);
+  for (size_t i = 0; i < standing.size(); ++i)
+    standing[i]->show(state->mappings[i], targetContext(state->mappings[i].targetId), state->mappings[i].targetId == open_);
   for (const auto& mapping : state->mappings) {
+    if (!standing.empty()) break;
     if (mapping.targetId == learn) {
       rows.push_back(makeLearning(mapping.targetId));
       pending = false;
     } else {
       const auto id = mapping.targetId;
-      rows.push_back(std::make_unique<MappingRow>(
-          mapping, targetContext(id), [this, id] { defer([this, id] { services_.midiMap.startLearn(id); }); },
-          [this, id] { defer([this, id] { services_.midiMap.removeMapping(id); }); }));
+      auto row = std::make_unique<MappingRow>(mapping, targetContext(id));
+      row->setActions(
+          [this, id] {
+            open_ = open_ == id ? juce::String() : id;
+            rebuild();
+          },
+          [this, id] { defer([this, id] { services_.midiMap.startLearn(id); }); },
+          [this, id] { defer([this, id] { services_.midiMap.removeMapping(id); }); });
+      row->onOption = [this, id](const juce::String& option, const juce::var& value) {
+        defer([this, id, option, value] { services_.midiMap.setOption(id, option, value); });
+      };
+      row->show(mapping, targetContext(id), id == open_);
+      rows.push_back(std::move(row));
     }
   }
   // A learn armed for a not-yet-mapped target renders as a pending row at
   // the end of the list.
   if (pending) rows.push_back(makeLearning(learn));
-  list_->setRows(std::move(rows));
+  if (standing.empty()) list_->setRows(std::move(rows));
+  else list_->rowsChanged();
 
   // Picker: still-unmapped targets; block powers only for blocks that exist.
   const auto& chain = services_.chain.state();

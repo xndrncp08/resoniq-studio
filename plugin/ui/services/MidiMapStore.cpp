@@ -43,4 +43,12 @@ void MidiMapStore::setCcMapping(const juce::String& targetId, int number) {
   refresh();
 }
 
+bool MidiMapStore::setOption(const juce::String& targetId, const juce::String& option, const juce::var& value) {
+  auto* options = new juce::DynamicObject();
+  options->setProperty(option, value);
+  const bool set = backend_.setMidiMappingOptions(targetId, juce::var(options));
+  refresh();
+  return set;
+}
+
 }  // namespace t3k::ui

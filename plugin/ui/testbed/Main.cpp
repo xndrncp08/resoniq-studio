@@ -187,6 +187,8 @@ public:
       return;
     }
     if (args.size() >= 1 && args[0] == "--selftest") {
+      // Offscreen tests depend on the same timer cadence as the visible editor.
+      const juce::ScopedLowPowerModeDisabler keepAwake;
       setApplicationReturnValue(runSelfTests());
       quit();
       return;

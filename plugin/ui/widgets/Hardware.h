@@ -75,6 +75,8 @@ public:
 
   void setValues(const FxValues& values);
   void setOn(bool on);
+  // Which macros hold a parameter, and whether one is waiting to.
+  void setMacroMarks(const std::function<juce::String(const char* param)>& numbers, bool wanted);
 
   std::function<void(const char* param, float value)> onChange;
   std::function<void()> onToggle;

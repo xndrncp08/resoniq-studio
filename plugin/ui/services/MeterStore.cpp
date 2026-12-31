@@ -50,6 +50,11 @@ float MeterStore::level(const juce::String& id) const {
   return it == levels_.end() ? kFloorDb : it->second;
 }
 
+float MeterStore::reduction(const std::string& blockId) const {
+  const auto it = reductions_.find(blockId);
+  return it == reductions_.end() ? 0.0f : it->second;
+}
+
 void MeterStore::clearClip(const juce::String& id) {
   for (const auto& groupId : clipGroup(id)) {
     if (clips_.erase(groupId) == 0) continue;
@@ -87,6 +92,15 @@ void MeterStore::apply(const MeterLevels& m) {
     update(blockOutId(b.id), b.out);
     update(blockOutId(b.id, Channel::left), b.outLR[0]);
     update(blockOutId(b.id, Channel::right), b.outLR[1]);
+    const float reduction = std::isfinite(b.reduction) ? std::round(std::max(0.0f, b.reduction) * kQuantize) / kQuantize : 0.0f;
+    if (auto& held = reductions_[b.id]; !juce::exactlyEqual(held, reduction)) {
+      held = reduction;
+      listeners.call([&](Listener& l) { l.reductionChanged(b.id); });
+    }
+  }
+  if (runaway_ != m.runaway) {
+    runaway_ = m.runaway;
+    listeners.call([](Listener& l) { l.runawayChanged(); });
   }
   applyCpu(m.cpu);
   applyCorrelation(m.correlation);

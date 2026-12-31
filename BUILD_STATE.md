@@ -2,6 +2,16 @@
 
 Compact working record. Read this first in a new session. Update it with every milestone.
 
+## Unbound handoff, 2026-12-30
+
+- Started at clean main 21c9e28. The checkout has no local CLAUDE.md or AGENTS.md. Read the home guidance, Claude's Studio handoff, build notes and both worktrees.
+- Integrated the working files of ui/lab (f98abe4 plus its unfinished merge of 836f7a5) and ui/rig (a8e3986) on feat/unbound-studio. The original Lab index is still mid-merge. Do not apply those branches again.
+- Track > session name > Rig Timeline saves versions to rig-history.json beside session.json. Restore saves the outgoing rig first and refuses to switch while recording. Session capsules continue to include takes and their permitted assets only.
+- Fixed panel drag origins after compression, fit indicator state at equal zoom, keyboard reveal at high zoom, and device-pixel cache keys for equipment. Only the standalone window can enter fullscreen.
+- First integration run exposed an app-only Scope crash with a plugin fixture. Guarded the page boundary and corrected the fixture. Lab also exposed a mock reorder that returned success without moving a block, and reference reads that did not report busy.
+- Lab jobs can cancel a model load when leaving a comparison. Block health polls by elapsed time. The UI copies counters under the chain lock and formats the metrics after releasing it.
+- Local renders use the project's original Blender meshes and CC0 lighting and surfaces. See plugin/ui/assets/ATTRIBUTION.md. No new third-party equipment images were added.
+
 ## What this is
 
 A personal native macOS guitar and bass workstation (standalone, AU, VST3, CLAP),
@@ -86,26 +96,22 @@ A box is ticked only when the feature works in the app and has tests.
 
 - [x] Baseline: upstream built, 376 tests passed, screens captured
 - [x] Identity: name, IDs, data folder, icon, typefaces, strings, installer, README
-- [ ] 1 Engine
-  - [x] A1, A2 Full, A2 Lite, LSTM from disk; ten pedals; four snapshots
-  - [x] frequency-split routing, multi-mic cabinets, per-block metrics, runaway mute (engine and tests; no controls yet)
-- [ ] (engine done and tested, screens open) 2 Sound design: larger effects library, Signal Lab (effect groups), Cabinet Lab, macros, Tone Morph
-- [ ] (analysis done and tested, screens open) 3 Tone intelligence: ToneMatch, Microscope, Atlas, Smart Pairing, Genetics, Blind Audition, Passport, Diagnostics
-- [ ] 4 Recording
-  - [x] timeline, DI and wet, takes, loop recording, comping, automation, fades, export, Reamp Room, Session Capsule,
-    backing player, looper, metronome, drums
-  - [ ] Rig Timeline: `RigTimeline.h` is a tested history of one rig's versions, with no screen yet. Rig changes along a
-    song are not in the session format; splitting a clip and reamping the second half does that job today
-- [ ] 5 Integration: offline library, MIDI and expression, GX-1 check, all formats, optional interop
+- [x] 1 Engine. A1, A2 Full, A2 Lite and LSTM from disk, four snapshots, frequency splits, multi-mic cabinets, block health and runaway mute.
+- [x] 2 Sound design. Twenty pedals, saved groups, Cabinet Lab, macros and morph between snapshots.
+- [x] 3 Tone intelligence. Lab includes Match, Scope, Check, Passport, Blind, Atlas with pairing, and Breed.
+- [x] 4 Recording. DI and wet, takes, loop recording, comping, automation, fades, export, Reamp Room, Session Capsule, backing player, looper, metronome and drums.
+  - [x] Rig Timeline saves and restores local versions. Split and reamp a clip for a change within a song. There is no live rig automation lane.
+- [ ] 5 Integration
+  - [x] Local NAM and IR library, Atlas, MIDI mapping and expression, standalone, AU, VST3 and CLAP. Interchange via rendered audio and Studio capsules.
+  - [ ] Confirm GX-1 signal path, expression and switching while playing. Live account and download testing remains open.
 - [ ] Interface
-  - [x] rendered equipment, lit cables, playable pedals, snapshots, Stage (performance view)
-  - [x] adaptive window, zoom, panels, inspector, library, pedal shelf, menus, transport strip
-  - [x] launch, first-run set-up, Settings, tone browser
-  - [x] Track, Practice tray
-  - [ ] Lab, rig depth (Cabinet Lab, macros, morph, groups)
-- [ ] Release: before and after benchmarks, validators, install to /Applications, launch, report
+  - [x] Rendered equipment, lit cables, playable pedals, snapshots, Stage, inspector, library and transport
+  - [x] Setup, Settings, browser, Track, Practice, Lab and rig controls
+  - [x] Adaptive layout, resizable panels, 75–200% zoom and Retina captures in UiTestbed
+  - [ ] Confirm fullscreen transitions and input on the installed app
+- [x] Local Release build, before and after benchmarks, validators, install and launch. Manual verification remains below.
 
-## Workstreams
+## Original workstreams (historical)
 
 One branch and worktree each, under `~/Developer/resoniq-studio-worktrees/`. Only the lead merges to `main`.
 
@@ -134,9 +140,36 @@ before believing it. On 2026-12-29 the untouched upstream build failed 10 scroll
 
 ## Needs the physical guitar or GX-1
 
-- GX-1 was not connected on 2026-12-28. Its channels, sample rates and MIDI ports are unverified.
+- On 2026-12-30 CoreAudio enumerated BOSS GX-1 with 4 inputs and 4 outputs, 44.1/48/96 kHz available, 48 kHz and 512 frames selected on the device. CoreMIDI reported GX-1 and GX-1 DAW CTRL in both directions. No routing changes. Actual channel assignments, MIDI messages and audio through the unit still need a playing test.
 - Real playing feel, round-trip latency and input calibration.
 
 ## Measured results
 
-None yet.
+- StudioTests passed 275 tests across 41 suites. Final DspTests passed 783 tests across 96 suites in isolation. A concurrent run missed the NAM maximum-block CPU limit. The isolated rerun kept the original threshold. Added an impulse comparison between Lab EQ preview and BlockEq with cuts and shelves from 48 to 384 kHz. All results here are local.
+- Final UiTestbed run passed 25,714 assertions in 434 cases across 77 classes, with no skipped OS focus tests. Seven finger pans were unavailable on macOS. Earlier failures in focus and drag passed both in isolation and in this full rerun. See docs/images for three 2x captures with the mock backend.
+- Rebuilt Release standalone, AU, VST3 and CLAP on Apple Silicon. Installed to /Applications and the user's Audio/Plug-Ins folders and verified all four ad-hoc signatures. The old app and AU are in ~/Developer/Studio-before-Unbound-h1224gu3. No notarization.
+- Launched the installed standalone. Its log recorded two displays and a 2x primary, existing preset restore, two cached NAM models prepared at 48 kHz, 95 ms startup mute while loading, and a CoreGraphics first paint at 1280 x 800. Direct desktop inspection was denied. Visual checks used the native testbed, and both pluginval runs exercised editor automation and opening during processing.
+- Installed AU passed auval. AU and VST3 passed pluginval at strictness 10, with an AU current-program warning (-1). CLAP validation had 34 passes, zero failures, nine skips and one state-invalid-random warning. The JUCE wrapper reports success after a void state load. The processor rejects invalid input before restoring, tested in ProcessorTest.IgnoresGarbageLegacyAndNewerSchemaState.
+
+### Audio benchmark
+
+RigBench, Apple M4, 48 kHz, real-time thread. Ten rigs, 32/64/128/256 samples, three 0.33 s passes per combination, separate from tests and builds. All ten loaded in both runs. Each load figure below is the largest across 40 measurements.
+
+| Measurement | Before integration (21c9e28) | Unbound |
+| --- | ---: | ---: |
+| Late callbacks / measured | 0 / 27,870 | 0 / 27,870 |
+| Median callback load | 29.38% | 27.78% |
+| 99th percentile load | 47.22% | 45.67% |
+| Worst callback | 68.82% | 65.19% |
+| Largest reported DSP latency in these rigs | 0 samples | 0 samples |
+| Peak sampled resident memory | 67.73 MiB | 67.63 MiB |
+| Median preset ready time (six switches) | 39.17 ms | 40.84 ms |
+| Median muted time during switch | 25 ms | 24 ms |
+
+Short processor runs exclude the editor and physical I/O. These are observations, insufficient to claim a speedup, glitch-free switching or measured hardware latency. The largest p99 was A1 Standard in both runs. Raw logs, JSON and screenshots are in the local ignored output/unbound folder.
+
+### Remaining acceptance
+
+- Verify the opening animation, fullscreen enter and exit, external display scaling and resizing while playing on the installed app. Verify account-backed TONE3000 browsing and downloads separately.
+- Preset changes still briefly mute. Microphone settings are outside morph and macros. Measure cabinet rebuilds under continuous dragging before promising live automation.
+- The GX-1 checks above cover enumeration. No input was unmuted for a listening test.

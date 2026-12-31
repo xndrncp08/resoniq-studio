@@ -53,10 +53,24 @@ Inspector::Inspector(Services& services) : services_(services) {
   scroller_.setViewedComponent(&column_, false);
   scroller_.setFocusMargin(16);
   addAndMakeVisible(scroller_);
+  addChildComponent(trouble_);
+  trouble_.onClear = [this] { services_.health.clear(blockId_); };
+  trouble_.onRetry = [this] { services_.modelLoads.retry(blockId_); };
   services_.chain.addListener(this);
+  services_.health.addListener(this);
 }
 
-Inspector::~Inspector() { services_.chain.removeListener(this); }
+Inspector::~Inspector() {
+  services_.health.removeListener(this);
+  services_.chain.removeListener(this);
+}
+
+void Inspector::syncTrouble() {
+  const auto trouble = services_.health.of(blockId_);
+  if (trouble == trouble_.trouble()) return;
+  trouble_.show(trouble);
+  resized();
+}
 
 void Inspector::show(const std::string& blockId) {
   const auto wanted = blockId.empty() ? services_.prefs.session[UiPrefs::kDetailBlockId].toStdString() : blockId;
@@ -96,6 +110,7 @@ void Inspector::sync() {
       card_->setBlock(*item, downstream);
     }
   }
+  syncTrouble();
   layOut();
   repaint();
 }
@@ -104,6 +119,7 @@ void Inspector::resized() {
   auto area = getLocalBounds().withTrimmedLeft(1);
   const auto head = area.removeFromTop(kHeader);
   close_.setTopLeftPosition(head.getRight() - close_.getWidth() - 10, head.getCentreY() - close_.getHeight() / 2);
+  if (trouble_.isVisible()) trouble_.setBounds(area.removeFromBottom(TroubleStrip::kHeight));
   scroller_.setBounds(area);
   layOut();
 }

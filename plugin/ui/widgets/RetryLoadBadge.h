@@ -14,6 +14,9 @@ public:
   RetryLoadBadge();
 
   std::function<void()> onRetry;
+  // The engine switched the block off, which its gear says already;
+  // otherwise its download failed.
+  void setSwitchedOff(bool off);
 
   void paint(juce::Graphics& g) override;
   void resized() override;
@@ -23,6 +26,7 @@ private:
   static constexpr int kGap = 8;
 
   PillButton retry_;
+  juce::String reason_{"Download failed"};
 };
 
 }  // namespace t3k::ui

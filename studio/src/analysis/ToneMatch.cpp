@@ -18,7 +18,8 @@ T median(std::vector<T> v) {
   return *middle;
 }
 
-juce::String text(double value, int decimals = 1) { return juce::String(value, decimals); }
+// juce::String(v, 0) writes every decimal there is.
+juce::String text(double value, int decimals = 1) { return decimals > 0 ? juce::String(value, decimals) : juce::String(juce::roundToInt(value)); }
 
 juce::AudioBuffer<float> clean(const juce::AudioBuffer<float>& in) {
   juce::AudioBuffer<float> out(std::clamp(in.getNumChannels(), 1, 2), in.getNumSamples());

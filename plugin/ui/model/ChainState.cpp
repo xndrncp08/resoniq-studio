@@ -172,6 +172,25 @@ ChainItem parseItem(const juce::var& v) {
   item.inputLevelDbu = optNum(v, "inputLevelDbu");
   item.outputLevelDbu = optNum(v, "outputLevelDbu");
   item.params = parseParams(v["params"]);
+  item.mics = list<CabMicState>(v, "mics", [](const juce::var& m) {
+    CabMicState mic;
+    mic.tone = parseTone(m["tone"]);
+    mic.loaded = boolean(m, "loaded");
+    mic.loading = boolean(m, "loading");
+    mic.failed = boolean(m, "failed");
+    mic.name = str(m, "name");
+    mic.position = str(m, "position");
+    mic.level = num(m, "level");
+    mic.pan = num(m, "pan", 0.5);
+    mic.delay = num(m, "delay");
+    mic.lowCut = num(m, "lowCut");
+    mic.highCut = num(m, "highCut");
+    mic.invert = boolean(m, "invert");
+    mic.on = boolean(m, "on", true);
+    mic.solo = boolean(m, "solo");
+    return mic;
+  });
+  item.micsBuilding = boolean(v, "micsBuilding");
   if (const auto kind = fxKindFromId(str(v["fx"], "kind"))) {
     FxControls fx{&fxSpec(*kind), fxSpec(*kind).defaults()};
     for (int i = 0; i < fx.spec->numParams; ++i) {
@@ -203,6 +222,24 @@ ChainState ChainState::parse(const juce::var& v) {
   if (const auto* names = v["scenes"]["names"].getArray())
     for (int i = 0; i < juce::jmin(kNumSnapshots, names->size()); ++i)
       s.snapshotNames[static_cast<size_t>(i)] = (*names)[i].toString();
+  const auto lineage = [](const juce::var& l) {
+    return Lineage{integer(l, "seed"), integer(l, "index"), num(l, "amount", 0), str(l, "parentA"), str(l, "parentB")};
+  };
+  if (const auto* bred = v["scenes"]["lineage"].getArray())
+    for (int i = 0; i < juce::jmin(kNumSnapshots, bred->size()); ++i)
+      if ((*bred)[i].isObject()) s.snapshotLineage[static_cast<size_t>(i)] = lineage((*bred)[i]);
+  if (const auto* items = v["variations"]["items"].getArray()) {
+    for (const auto& item : *items) s.variations.push_back(lineage(item));
+    s.variationHeard = juce::jlimit(-1, items->size() - 1, integer(v["variations"], "auditioning"));
+  }
+  const auto macros = list<MacroKnob>(v, "macros", [](const juce::var& m) {
+    return MacroKnob{str(m, "name"), list<MacroAssignment>(m, "assignments", [](const juce::var& a) {
+                       return MacroAssignment{str(a, "blockId").toStdString(), str(a, "target"), num(a, "min"), num(a, "max", 1),
+                                              str(a, "curve", "linear")};
+                     })};
+  });
+  std::copy_n(macros.begin(), std::min(macros.size(), s.macros.size()), s.macros.begin());
+  if (v["morph"].isObject()) s.morph = ChainMorph{integer(v["morph"], "from"), integer(v["morph"], "to")};
   s.stereoEnabled = boolean(v, "stereoEnabled");
   s.activeSide = chainSideFromString(str(v, "activeSide", "left"));
   s.stereoInput = boolean(v, "stereoInput");
@@ -219,7 +256,7 @@ ChainState ChainState::parse(const juce::var& v) {
   if (v["chainRight"].isArray())
     s.chainRight = list<ChainItem>(v, "chainRight", parseItem);
   if (v["branch"].isObject()) {
-    s.branch = ChainBranch{};
+    s.branch = ChainBranch{str(v["branch"], "mode") == "split", num(v["branch"], "crossoverHz", 500)};
     s.chainHead = list<ChainItem>(v, "chainHead", parseItem);
   }
   if (v["merge"].isObject()) {
@@ -309,6 +346,7 @@ MeterLevels MeterLevels::parse(const juce::var& v) {
   }
   m.cpu = static_cast<float>(num(v, "cpu", 0));
   m.correlation = static_cast<float>(num(v, "correlation", 1));
+  m.runaway = boolean(v, "runaway");
   return m;
 }
 

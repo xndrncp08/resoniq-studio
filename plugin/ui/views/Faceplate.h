@@ -43,7 +43,8 @@ namespace t3k::ui {
 class Faceplate : public juce::Component,
                   private ChainStore::Listener,
                   private AutoMeasure::Listener,
-                  private UiPrefs::Listener {
+                  private UiPrefs::Listener,
+                  private MacroLearn::Listener {
 public:
   std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override { return a11y::groupHandler(*this); }
   explicit Faceplate(Services& services);
@@ -65,6 +66,7 @@ private:
   };
 
   void chainChanged(const ChainState&) override { syncFlags(); }
+  void macroLearnChanged() override;
   void autoMeasureChanged() override;
   void prefChanged(const juce::String& key) override;
   void syncFlags();

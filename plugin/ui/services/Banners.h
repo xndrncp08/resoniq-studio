@@ -6,6 +6,9 @@
 // "Ignore" hides a banner for 24h (persisted per machine), after which the
 // rule may resurface. Errors and the auto-mute warning are not ignorable:
 // they describe a state where the plugin can't be heard at all.
+//
+// One notice is about the sound itself, in any host and before the rest: the
+// output was cut because its level ran away.
 #pragma once
 
 #include <juce_core/juce_core.h>
@@ -15,6 +18,7 @@
 #include <vector>
 
 #include "AudioDeviceStore.h"
+#include "MeterStore.h"
 #include "UiPrefs.h"
 #include "core/Alerts.h"
 #include "core/RichText.h"
@@ -22,7 +26,7 @@
 
 namespace t3k::ui {
 
-enum class BannerAction { openSettings, switchToAsio, openMicSettings };
+enum class BannerAction { openSettings, switchToAsio, openMicSettings, resumeOutput };
 
 struct BannerRule {
   juce::String id;
@@ -49,7 +53,7 @@ struct BannerSpec {
   bool dismissable;
 };
 
-class BannerStore : private AudioDeviceStore::Listener {
+class BannerStore : private AudioDeviceStore::Listener, private MeterStore::Listener {
 public:
   struct Listener {
     virtual ~Listener() = default;
@@ -57,7 +61,7 @@ public:
   };
   static constexpr juce::int64 kIgnoreMs = 24LL * 60 * 60 * 1000;
 
-  BannerStore(AudioDeviceStore& devices, UiPrefs& prefs);
+  BannerStore(AudioDeviceStore& devices, MeterStore& meters, UiPrefs& prefs);
   ~BannerStore() override;
 
   const std::optional<BannerSpec>& active() const { return active_; }
@@ -69,10 +73,12 @@ public:
 
 private:
   void audioDeviceChanged() override { evaluate(); }
+  void runawayChanged() override { evaluate(); }
   void evaluate();
   bool ignored(const juce::String& id) const;
 
   AudioDeviceStore& devices_;
+  MeterStore& meters_;
   UiPrefs& prefs_;
   std::optional<BannerSpec> active_;
   juce::ListenerList<Listener> listeners_;

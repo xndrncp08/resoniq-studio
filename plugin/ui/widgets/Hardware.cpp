@@ -264,6 +264,11 @@ void PedalPanel::setValues(const FxValues& values) {
   repaint();
 }
 
+void PedalPanel::setMacroMarks(const std::function<juce::String(const char*)>& numbers, bool wanted) {
+  for (size_t i = 0; i < controls_.size(); ++i)
+    if (auto* knob = dynamic_cast<Knob*>(controls_[i].get())) knob->setMacroMark(numbers(spec_.params[i].id), wanted);
+}
+
 void PedalPanel::setOn(bool on) {
   on_ = on;
   footswitch_->setToggleState(on, juce::dontSendNotification);

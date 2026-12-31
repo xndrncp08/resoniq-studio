@@ -24,6 +24,10 @@ public:
     virtual void meterChanged(const juce::String& /*id*/) {}
     virtual void cpuChanged() {}
     virtual void correlationChanged() {}
+    // A compressor's or limiter's gain reduction changed.
+    virtual void reductionChanged(const std::string& /*blockId*/) {}
+    // The output was cut for running away, or is heard again.
+    virtual void runawayChanged() {}
   };
 
   static constexpr float kFloorDb = -60;
@@ -49,6 +53,9 @@ public:
   float cpuPercent() const { return cpuPercent_; }
   // Spread output correlation, -1..1 (1 when idle), 0.05 steps.
   float correlation() const { return correlation_; }
+  // Gain reduction in dB, 0 upwards; half dB steps.
+  float reduction(const std::string& blockId) const;
+  bool runaway() const { return runaway_; }
 
   void addListener(Listener* l);
   void removeListener(Listener* l);
@@ -68,6 +75,8 @@ private:
   bool cpuSeeded_ = false;
   juce::int64 lastCpuPublishMs_ = 0;
   float correlation_ = 1;
+  std::map<std::string, float> reductions_;
+  bool runaway_ = false;
   juce::ListenerList<Listener> listeners;
 };
 

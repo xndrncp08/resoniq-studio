@@ -85,7 +85,7 @@ namespace {
 const juce::Image* fetch(const juce::String& name, int w, int h) {
   Hold cache;
   auto& entries = cache->entries;
-  auto it = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.width == w && e.name == name; });
+  auto it = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.width == w && e.height == h && e.name == name; });
   if (it == entries.end() && cache->moving) {
     const auto off = [&](const Cache::Entry& e) { return e.name == name ? std::abs(e.width - w) : std::numeric_limits<int>::max(); };
     const auto near = std::min_element(entries.begin(), entries.end(), [&](const auto& a, const auto& b) { return off(a) < off(b); });
@@ -94,12 +94,13 @@ const juce::Image* fetch(const juce::String& name, int w, int h) {
   if (it == entries.end()) {
     auto image = decode(name);
     if (!image.isValid()) return nullptr;
+    const int requestedHeight = h;
     if (h == 0) h = juce::roundToInt(static_cast<float>(w) * image.getHeight() / image.getWidth());
     if (image.getWidth() > w) image = bitmap::cover(image, w, std::max(1, h), 1.0f);
     if (entries.size() >= kMaxEntries)
       entries.erase(std::min_element(entries.begin(), entries.end(),
                                      [](const auto& a, const auto& b) { return a.lastUse < b.lastUse; }));
-    entries.push_back({name, w, std::move(image)});
+    entries.push_back({name, w, requestedHeight, std::move(image)});
     it = std::prev(entries.end());
   }
   it->lastUse = ++cache->uses;

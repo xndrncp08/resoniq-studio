@@ -423,6 +423,7 @@ target_sources(${PROJECT_NAME}
         src/ProcessorStudio.cpp
         src/LiveRig.cpp
         src/RigArchive.cpp
+        src/ToneShelf.cpp
         src/ProcessorModelLoader.cpp
         include/ChainDomain.h
         include/NamEngine.h

@@ -36,6 +36,7 @@ public:
 private:
   class ListCard;
   class Row;
+  class Options;
   class MappingRow;
   class LearningRow;
 
@@ -59,6 +60,7 @@ private:
   // Digits-only draft of a typed CC number for the listening row; one learn
   // is armed at a time, so one draft suffices.
   juce::String ccDraft_;
+  juce::String open_;  // the target whose options are out
   DelayedCall learnTimeout_;
 
   // What the last rebuild saw, so screen readers hear what changed: a learn

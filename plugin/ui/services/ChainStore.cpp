@@ -34,6 +34,10 @@ juce::String ChainStore::loadingFeedback(const ChainState& before, const ChainSt
       const auto& item = items[i];
       if (!item.isTone()) continue;
       const auto* old = before.findBlock(item.blockId);
+      if (old != nullptr && old->loaded && item.switchedOff()) {
+        failures.add("Switched off " + item.tone.title + ", " + where + "position " + juce::String(static_cast<int>(i) + 1) + ": it kept failing.");
+        continue;
+      }
       const bool changedModel = old != nullptr &&
           (old->activeModelId != item.activeModelId || old->tone.id != item.tone.id || old->tone.title != item.tone.title);
       if (old != nullptr && old->isTone() && status(*old) == status(item) && !changedModel) continue;
@@ -138,8 +142,8 @@ void ChainStore::removeBlock(const std::string& blockId) {
   run([&] { return backend_.removeChainBlock(blockId); });
 }
 
-void ChainStore::reorderBlocks(const std::vector<std::string>& orderedIds) {
-  run([&] { return backend_.reorderChainBlocks(orderedIds); });
+bool ChainStore::reorderBlocks(const std::vector<std::string>& orderedIds) {
+  return run([&] { return backend_.reorderChainBlocks(orderedIds); });
 }
 
 bool ChainStore::moveBlockToChain(const std::string& blockId, ChainSide side, int index) {
@@ -229,14 +233,21 @@ bool ChainStore::clearMerge() {
 }
 
 void ChainStore::setBlockParam(const std::string& blockId, const juce::String& param, double value) {
+  if (onTouched) onTouched(blockId, param);
   backend_.setBlockParam(blockId, param, value);
 }
 
 void ChainStore::setPedalParam(const std::string& blockId, const juce::String& param, double value) {
+  if (onTouched) onTouched(blockId, "fx." + param);
   backend_.setBlockFxParam(blockId, param, value);
 }
 
 void ChainStore::setBlockEqBand(const std::string& blockId, int bandIndex, const EqBand& band) {
+  if (onTouched)
+    if (const auto* block = state_.findBlock(blockId); block != nullptr && juce::isPositiveAndBelow(bandIndex, static_cast<int>(block->params.eq.bands.size()))) {
+      const bool gain = !juce::approximatelyEqual(block->params.eq.bands[static_cast<size_t>(bandIndex)].gainDb, band.gainDb);
+      onTouched(blockId, "eq" + juce::String(bandIndex) + (gain ? ".gain" : ".freq"));
+    }
   backend_.setBlockEqBand(blockId, bandIndex, band.toVar());
 }
 
@@ -250,6 +261,63 @@ bool ChainStore::setBlockEqPre(const std::string& blockId, bool pre) {
 
 bool ChainStore::resetBlockEq(const std::string& blockId) {
   return run([&] { return backend_.resetBlockEq(blockId); });
+}
+
+bool ChainStore::setBranchSplit(bool split) {
+  return route([&] { return backend_.setBranchMode(split ? "split" : "full"); },
+               split ? "Split by frequency. The left chain has the lows, the right chain the highs."
+                     : "Both chains hear the whole signal.",
+               "Could not change the branch.");
+}
+
+void ChainStore::setBranchCrossover(double hz) { backend_.setBranchCrossover(hz); }
+
+juce::String ChainStore::loadCabMic(const std::string& blockId, int slot, const juce::String& toneJson) {
+  return run([&] { return backend_.loadCabMic(blockId, slot, toneJson); }).getProperty("error", "").toString();
+}
+
+juce::String ChainStore::loadCabMicFile(const std::string& blockId, int slot, const juce::File& file) {
+  return run([&] { return backend_.loadCabMicFile(blockId, slot, file); }).getProperty("error", "").toString();
+}
+
+bool ChainStore::removeCabMic(const std::string& blockId, int slot) {
+  return run([&] { return backend_.removeCabMic(blockId, slot); });
+}
+
+bool ChainStore::setCabMicTimings(const std::string& blockId, const std::vector<std::pair<double, bool>>& delayMsAndInvert) {
+  return run([&] { return backend_.setCabMicTimings(blockId, delayMsAndInvert); });
+}
+
+void ChainStore::setCabMicParam(const std::string& blockId, int slot, const juce::String& param, const juce::var& value) {
+  backend_.setCabMicParam(blockId, slot, param, value);
+}
+
+bool ChainStore::renameMacro(int index, const juce::String& name) {
+  return run([&] { return backend_.renameMacro(index, name); });
+}
+
+bool ChainStore::setMacroAssignment(int index, const MacroAssignment& a) {
+  return run([&] { return backend_.setMacroAssignment(index, a.blockId, a.target, a.min, a.max, a.curve); });
+}
+
+bool ChainStore::removeMacroAssignment(int index, const std::string& blockId, const juce::String& target) {
+  return run([&] { return backend_.removeMacroAssignment(index, blockId, target); });
+}
+
+bool ChainStore::clearMacro(int index) {
+  return run([&] { return backend_.clearMacro(index); });
+}
+
+bool ChainStore::startMorph(int from, int to) {
+  return run([&] { return backend_.startMorph(from, to); });
+}
+
+bool ChainStore::stopMorph() {
+  return run([&] { return backend_.stopMorph(); });
+}
+
+bool ChainStore::insertGroup(const juce::String& groupId, ChainSide side, int index) {
+  return run([&] { return backend_.insertGroup(groupId, toString(side), index); });
 }
 
 bool ChainStore::undo() {

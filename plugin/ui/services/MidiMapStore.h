@@ -34,6 +34,8 @@ public:
   void removeMapping(const juce::String& targetId);
   // Assign a CC number directly, the typed alternative to learn.
   void setCcMapping(const juce::String& targetId, int number);
+  // One of a mapping's options (MidiMapping); false where it can't have it.
+  bool setOption(const juce::String& targetId, const juce::String& option, const juce::var& value);
 
 private:
   void midiMapChanged() override { refresh(); }

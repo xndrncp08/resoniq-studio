@@ -147,6 +147,22 @@ struct ZoomTests : juce::UnitTest {
       expect(!zoom.fitsWindow(), "a step leaves fitting");
     }
 
+    beginTest("fitting at actual size still updates the zoom indicator");
+    {
+      struct Observer : Zoom::Listener {
+        void zoomChanged() override { ++changes; }
+        int changes = 0;
+      } observer;
+      Zoom zoom(prefs);
+      zoom.actualSize();
+      zoom.setWindow(workspace::kFitWidth, workspace::kFitHeight);
+      zoom.addListener(&observer);
+      zoom.fitWindow();
+      zoom.actualSize();
+      zoom.removeListener(&observer);
+      expectEquals(observer.changes, 2);
+    }
+
     beginTest("panels remember whether they are open and how wide");
     {
       Panels panels(prefs);
@@ -270,6 +286,18 @@ struct WindowTests : juce::UnitTest {
     expectEquals(host.getWidth(), 2560);
     services.zoom.actualSize();
 
+    beginTest("at 200% the keyboard can reach both corners of a small window");
+    host.setSize(720, 440);
+    services.zoom.set(2.0);
+    if (auto* viewport = root.findParentComponentOfClass<RootViewport>()) {
+      auto* strip = findView<HintBar>(root);
+      viewport->reveal(*strip, 0);
+      expect(viewport->getViewPositionY() > 0);
+      viewport->reveal(*rail, 0);
+      expectEquals(viewport->getViewPositionY(), 0);
+    } else expect(false);
+    services.zoom.actualSize();
+
     beginTest("the gear stays between its least and most size and keeps its shape");
     for (const auto& size : {juce::Point<int>(720, 440), {1280, 800}, {3840, 2100}}) {
       host.setSize(size.x, size.y);
@@ -279,6 +307,12 @@ struct WindowTests : juce::UnitTest {
       expect(tile->getWidth() >= gallery::kTileLeast && tile->getWidth() <= gallery::kTileMost,
              "a tile of " + juce::String(tile->getWidth()) + " in " + juce::String(size.x));
     }
+
+    beginTest("a plugin cannot enter a page that needs a workstation");
+    root.showView(StudioView::lab);
+    expect(root.view() == StudioView::rig);
+    root.showView(StudioView::track);
+    expect(root.view() == StudioView::rig);
 
     beginTest("the zoom keys");
     host.setSize(1280, 800);
@@ -362,6 +396,11 @@ struct WindowTests : juce::UnitTest {
     expect(root.places().inspector.getWidth() > was, "left widens the panel at the right");
     services.panels.setWidth(Panels::Id::inspector, 5000);
     expectEquals(root.places().inspector.getWidth(), workspace::kInspector.most);
+    host.setSize(840, 600);
+    const int squeezed = root.places().inspector.getWidth();
+    expect(squeezed < workspace::kInspector.most);
+    expect(edge->keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
+    expectEquals(root.places().inspector.getWidth(), squeezed - Divider::kStep);
     services.panels.resetWidth(Panels::Id::inspector);
 
     beginTest("a narrow window floats the panel over the bench, and Escape puts it away");

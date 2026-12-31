@@ -10,11 +10,13 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "studio/Workstation.h"
+#include "../../include/ToneShelf.h"
 #include "studio/recording/Reamp.h"
 
 namespace t3k::ui {
@@ -48,6 +50,8 @@ public:
   virtual bool undoChain() = 0;
   virtual bool redoChain() = 0;
   virtual bool resetToDefault() = 0;
+  // The edits made in `edits` as one step to undo.
+  virtual void asOneEdit(const std::function<void()>& edits) = 0;
 
   // Chain mutations
   // Returns the new block id, "" on failure.
@@ -63,12 +67,56 @@ public:
   virtual std::string addFxBlock(const juce::String& kind, const juce::String& side, int index) = 0;
   // One of a pedal's controls, in its own unit.
   virtual bool setBlockFxParam(const std::string& blockId, const juce::String& param, double value) = 0;
+  // The microphones of a cabinet block, and each one's settings (Processor.h
+  // has the parameters and their units). Loading gives { slot } or { error }.
+  virtual juce::var loadCabMic(const std::string& blockId, int slot, const juce::String& toneJson) = 0;
+  virtual juce::var loadCabMicFile(const std::string& blockId, int slot, const juce::File& file) = 0;
+  virtual bool removeCabMic(const std::string& blockId, int slot) = 0;
+  virtual bool setCabMicTimings(const std::string& blockId, const std::vector<std::pair<double, bool>>& delayMsAndInvert) = 0;
+  virtual bool setCabMicParam(const std::string& blockId, int slot, const juce::String& param, const juce::var& value) = 0;
+  // Reads files: when a microphone's recording changes, never from a repaint.
+  virtual std::vector<juce::AudioBuffer<float>> getCabMicIrs(const std::string& blockId) = 0;
+  // Groups of neighbouring blocks, saved to use again: { id, name }.
+  virtual juce::var getGroups() = 0;
+  virtual juce::var saveGroup(const juce::String& name, const std::string& firstBlockId, const std::string& lastBlockId) = 0;
+  virtual bool insertGroup(const juce::String& groupId, const juce::String& side, int index) = 0;
+  virtual bool renameGroup(const juce::String& groupId, const juce::String& newName) = 0;
+  virtual bool deleteGroup(const juce::String& groupId) = 0;
+  // Macro knobs. Their positions are the parameters "macro1" to "macro8".
+  virtual bool renameMacro(int index, const juce::String& name) = 0;
+  virtual bool setMacroAssignment(int index, const std::string& blockId, const juce::String& target, double min, double max,
+                                  const juce::String& curve) = 0;
+  virtual bool removeMacroAssignment(int index, const std::string& blockId, const juce::String& target) = 0;
+  virtual bool clearMacro(int index) = 0;
+  virtual juce::var getMacroTargets() = 0;
+  // Between two snapshots, at the parameter "morph".
+  virtual bool startMorph(int from, int to) = 0;
+  virtual bool stopMorph() = 0;
+  virtual juce::var getMorphReport() = 0;
   virtual bool selectSnapshot(int index) = 0;
   virtual bool renameSnapshot(int index, const juce::String& name) = 0;
+  // Tone Genetics (Processor.h has the rules): breed new settings for the rig
+  // from one or two parents, hear them, and keep one as a snapshot.
+  static constexpr int kMaxVariations = 8;
+  static constexpr int kParentLive = -1, kParentNone = -2, kParentVariation = 100;
+  struct VariationRequest {
+    int seed = 0;
+    float amount = 0.3f;
+    int count = 4;
+    int parentA = kParentLive, parentB = kParentNone;
+    std::vector<std::string> lockedBlocks;
+    bool lockGains = false, lockEq = false, lockEffects = false;
+  };
+  virtual bool generateVariations(const VariationRequest& request) = 0;
+  virtual bool auditionVariation(int index) = 0;  // -1: the rig as it is
+  virtual bool keepVariation(int index, int snapshot) = 0;
+  virtual void discardVariations() = 0;
   // Audition (see ToneAudition): play a tone at `targetId` (an insert slot
   // or a tone block) without making it part of the chain, then keep it or
   // put the chain back. Each says whether it applied.
   virtual bool beginAudition(const juce::String& toneJson, const std::string& targetId) = 0;
+  // The same for one off the shelf, which needs no network.
+  virtual bool beginAudition(const ToneShelf::Contents& contents, const std::string& targetId) = 0;
   virtual bool commitAudition() = 0;
   virtual bool cancelAudition() = 0;
   virtual bool refreshToneMetadata(const juce::String& toneJson) = 0;
@@ -84,6 +132,10 @@ public:
   virtual bool swapChains() = 0;
   virtual bool setChainBranch(const juce::String& side, const std::string& afterBlockId) = 0;
   virtual bool clearChainBranch() = 0;
+  // "full": both chains hear everything; "split": Left below the crossover,
+  // Right above it.
+  virtual bool setBranchMode(const juce::String& mode) = 0;
+  virtual bool setBranchCrossover(double hz) = 0;
   virtual bool setChainMerge(const juce::String& side, const std::string& afterBlockId) = 0;
   virtual bool clearChainMerge() = 0;
   virtual void setStereoMode(bool enabled) = 0;
@@ -153,6 +205,8 @@ public:
   virtual void cancelMidiLearn() = 0;
   virtual bool removeMidiMapping(const juce::String& targetId) = 0;
   virtual bool setMidiCcMapping(const juce::String& targetId, int cc) = 0;
+  // Any of { min, max, invert, curve, mode, highRes } (MidiMapper::setMappingOptions).
+  virtual bool setMidiMappingOptions(const juce::String& targetId, const juce::var& options) = 0;
 
   // Meters / tuner / auto-measure
   virtual juce::var getMeterLevels() = 0;
@@ -171,6 +225,8 @@ public:
   virtual resoniq::Workstation* workstation() = 0;
   // Where new sessions go.
   virtual juce::File sessionsFolder() = 0;
+  // Where the Lab keeps the guitars it knows and what it measured of tones.
+  virtual juce::File labFolder() = 0;
   // What a recording starting now keeps about the signal: the interface's
   // round trip, the rig's delay, and the rig itself.
   virtual juce::Result recordingSource(resoniq::Workstation::Source&) = 0;
@@ -178,10 +234,10 @@ public:
   // to one, as an undoable step.
   virtual juce::var captureRig(juce::String& error) = 0;
   virtual juce::Result applyRig(const juce::var& rig) = 0;
-  // The rig as a preset or a snapshot would have it. What is being played is
-  // not touched. Message thread; void, with `error` set, if it cannot be.
-  virtual juce::var presetRig(const juce::String& presetId, juce::String& error) = 0;
-  virtual juce::var snapshotRig(int index, juce::String& error) = 0;
+  // The rig as another snapshot or a preset would have it. What is being played
+  // is not touched. Message thread; void, with `error` set, if it cannot be.
+  virtual juce::var captureSnapshotRig(int index, juce::String& error) = 0;
+  virtual juce::var capturePresetRig(const juce::String& presetId, juce::String& error) = 0;
   // Where the files of kept rigs are: {"file": name} in a rig is one in here.
   virtual juce::File rigFiles() = 0;
   // Takes in one that came with someone's session. False if it is not what its
@@ -191,9 +247,16 @@ public:
   // thread; run and thrown away on any other.
   virtual std::unique_ptr<resoniq::RigRenderer> makeRigRenderer() = 0;
 
+  // The captures and cabinets the app holds itself, for the Lab's map.
+  virtual std::unique_ptr<ToneShelf> toneShelf() = 0;
+
+  // Count what getPerformanceMetrics tells afresh.
+  virtual void resetPerformanceMetrics() = 0;
   // What each block costs and clips, and whether the output was cut for running
   // away (Processor::getPerformanceMetrics has the shape).
   virtual juce::var getPerformanceMetrics() = 0;
+  // Hear the output again after it was cut.
+  virtual void clearOutputRunaway() = 0;
 
   // Misc
   virtual juce::String pluginVersion() = 0;

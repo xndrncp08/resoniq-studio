@@ -14,6 +14,8 @@ namespace t3k::ui {
 namespace {
 constexpr const char* kSetUpPref = "studio.setUp";
 constexpr int kToastGap = 24;    // over the console
+constexpr int kLowWindow = 560;  // the console folds to make room for the macros
+constexpr int kBenchOverMacros = 120;
 constexpr int kSettleMs = 160;   // after the last change of size
 
 bool envFlag(const char* name) { return juce::SystemStats::getEnvironmentVariable(name, "") == "1"; }
@@ -76,6 +78,7 @@ PluginRoot::PluginRoot(Services& services)
     if (places_.libraryFloats) setBrowserShown(false);
     if (inspectorShown() && !blockId.empty()) inspect(blockId);
   };
+  services_.loadFlow.onRefused = [this](const juce::String& problem) { services_.toast.show(problem); };
   // A browse-intent login (a sign-in CTA inside the browser) comes back to
   // the browser.
   services_.session.onAuthenticated = [this] {
@@ -84,6 +87,7 @@ PluginRoot::PluginRoot(Services& services)
   };
 
   header_.onOpenSettings = [this] { openSettings(); };
+  services_.openSettings = [this] { openSettings(); };
   // Both belong to the rig: from another view they lead there.
   const auto togglePanel = [this](Panels::Id id) {
     const bool away = pageView_ != StudioView::rig;
@@ -95,7 +99,12 @@ PluginRoot::PluginRoot(Services& services)
     togglePanel(Panels::Id::library);
   };
   header_.onToggleInspector = [togglePanel] { togglePanel(Panels::Id::inspector); };
-  faceplate_.onFold = [this] { services_.panels.toggle(Panels::Id::console); };
+  hintBar_.onToggleMacros = [togglePanel] { togglePanel(Panels::Id::macros); };
+  faceplate_.onFold = [this] {
+    // Folded to make room for the macros: they give it back.
+    if (places_.consoleFolded && macros_ != nullptr && services_.panels.isOpen(Panels::Id::console)) services_.panels.setOpen(Panels::Id::macros, false);
+    else services_.panels.toggle(Panels::Id::console);
+  };
 
   addAndMakeVisible(header_);
   addAndMakeVisible(bench_);
@@ -104,7 +113,9 @@ PluginRoot::PluginRoot(Services& services)
   addChildComponent(banner_);
   const auto divide = [this](Divider& edge, Panels::Id id, help::Key hint) {
     edge.setHelpText(help::text(hint));
-    edge.width = [this, id] { return services_.panels.width(id); };
+    edge.width = [this, id] {
+      return (id == Panels::Id::library ? places_.library : places_.inspector).getWidth();
+    };
     edge.onDrag = [this, id](int width) { services_.panels.setWidth(id, width); };
     edge.onDone = [this, id] { services_.panels.keepWidth(id); };
     edge.onReset = [this, id] { services_.panels.resetWidth(id); };
@@ -155,6 +166,7 @@ PluginRoot::~PluginRoot() {
   services_.session.onAuthenticated = nullptr;
   services_.loadFlow.onBrowse = nullptr;
   services_.loadFlow.onLanded = nullptr;
+  services_.loadFlow.onRefused = nullptr;
   services_.panels.removeListener(this);
   services_.backend.removeListener(this);
   services_.session.removeListener(this);
@@ -583,6 +595,9 @@ void PluginRoot::handleBannerAction(BannerAction action) {
     case BannerAction::openMicSettings:
       services_.audioDevice.openMicSettings();
       break;
+    case BannerAction::resumeOutput:
+      services_.backend.clearOutputRunaway();
+      break;
   }
 }
 
@@ -666,6 +681,7 @@ bool PluginRoot::transportKey(const juce::KeyPress& key) {
 }
 
 void PluginRoot::showView(StudioView view) {
+  if ((view == StudioView::track || view == StudioView::lab) && !services_.studio.available()) return;
   if (setup_ != nullptr) setSetupShown(false);
   if (view == this->view()) return;
   if (view == StudioView::stage) {
@@ -718,7 +734,17 @@ void PluginRoot::panelsChanged() {
     inspectorChanged();
     lastOpened_ = Panels::Id::inspector;
   }
+  if (panels.isOpen(Panels::Id::macros) != (macros_ != nullptr)) {
+    if (macros_ == nullptr) {
+      macros_ = std::make_unique<MacroStrip>(services_);
+      addChildComponent(*macros_, getIndexOfChildComponent(&bench_) + 1);
+      lastRow_ = Panels::Id::macros;
+    } else {
+      macros_.reset();
+    }
+  }
   if (panels.isOpen(Panels::Id::tray) != (tray_ != nullptr)) {
+    lastRow_ = Panels::Id::tray;
     if (tray_ == nullptr && services_.studio.available()) {
       tray_ = makePracticeTray(services_);
       addChildComponent(*tray_, getIndexOfChildComponent(&faceplate_));
@@ -755,10 +781,16 @@ void PluginRoot::libraryChanged() {
       services_.connection.requireConnection([this] { openAudioSearch(); });
     };
     library_->onPick = [this](const FxSpec& pedal) { services_.loadFlow.addPedal(pedal); };
-    library_->onCarry = [this](const FxSpec& pedal, const juce::MouseEvent& e) { carryPedal(pedal, e); };
+    library_->onCarry = [this](const FxSpec& pedal, const juce::MouseEvent& e) { carryGear({hardware::itemFor(pedal)}, e); };
     library_->onLetGo = [this](const FxSpec& pedal) {
       library_->setAlpha(1.0f);
       if (const auto spot = bench_.letGo()) services_.loadFlow.addPedal(pedal, spot->side, spot->index);
+    };
+    library_->onPickGroup = [this](const Groups::Group& group) { services_.loadFlow.addGroup(group.id, group.name); };
+    library_->onCarryGroup = [this](const Groups::Group& group, const juce::MouseEvent& e) { carryGear(group.gear, e); };
+    library_->onLetGoGroup = [this](const Groups::Group& group) {
+      library_->setAlpha(1.0f);
+      if (const auto spot = bench_.letGo()) services_.loadFlow.addGroup(group.id, group.name, spot->side, spot->index);
     };
     addChildComponent(*library_, getIndexOfChildComponent(&libraryEdge_));
   } else {
@@ -778,14 +810,14 @@ void PluginRoot::libraryChanged() {
   });
 }
 
-void PluginRoot::carryPedal(const FxSpec& pedal, const juce::MouseEvent& e) {
+void PluginRoot::carryGear(const std::vector<ChainItem>& gear, const juce::MouseEvent& e) {
   setTunerShown(false);
   const auto at = getLocalPoint(e.eventComponent, e.getPosition());
   // A floating library is off the bench as soon as the pedal is off it.
   const bool onLibrary = places_.library.contains(at);
   if (places_.libraryFloats && !onLibrary) library_->setAlpha(0.0f);
   const bool covered = (onLibrary && library_->getAlpha() > 0.0f) || (places_.inspectorFloats && places_.inspector.contains(at));
-  bench_.carry(pedal, e, places_.bench.contains(at) && !covered);
+  bench_.carry(gear, e, bench_.getBounds().contains(at) && !covered);
 }
 
 void PluginRoot::inspectorChanged() {
@@ -837,6 +869,8 @@ void PluginRoot::syncTakeovers() {
   if (inspector_) inspector_->setVisible(panels);
   libraryEdge_.setVisible(library_ != nullptr && panels);
   inspectorEdge_.setVisible(inspector_ != nullptr && panels);
+  if (macros_) macros_->setVisible(panels && !tuner);
+  hintBar_.setMacrosShown(macros_ != nullptr && rig);
   header_.setPanels(browserShown() && rig, inspectorShown() && rig);
   if (signIn_) signIn_->setVisible(!stage);
 }
@@ -909,7 +943,7 @@ void PluginRoot::resized() {
   room.height = getHeight();
   room.libraryOpen = browserShown();
   room.inspectorOpen = inspectorShown();
-  room.consoleOpen = panels.isOpen(Panels::Id::console);
+  room.consoleOpen = panels.isOpen(Panels::Id::console) && !(macros_ != nullptr && pageView_ == StudioView::rig && getHeight() < kLowWindow);
   room.libraryWidth = panels.width(Panels::Id::library);
   room.inspectorWidth = panels.width(Panels::Id::inspector);
   room.banner = banner_.isVisible();
@@ -934,7 +968,17 @@ void PluginRoot::resized() {
     });
   header_.setBounds(places_.rail);
   banner_.setBounds(places_.banner);
-  bench_.setBounds(places_.bench);
+  auto bench = places_.bench;
+  if (macros_ != nullptr) {
+    // With the tray up in a low window there is room for one of the two.
+    if (tray_ != nullptr && bench.getHeight() < MacroStrip::kHeight + kBenchOverMacros)
+      juce::MessageManager::callAsync([self = juce::Component::SafePointer<PluginRoot>(this)] {
+        if (self != nullptr && self->tray_ != nullptr && self->macros_ != nullptr)
+          self->services_.panels.setOpen(self->lastRow_ == Panels::Id::macros ? Panels::Id::tray : Panels::Id::macros, false);
+      });
+    macros_->setBounds(bench.removeFromBottom(MacroStrip::kHeight));
+  }
+  bench_.setBounds(bench);
   faceplate_.setFolded(places_.consoleFolded);
   faceplate_.setBounds(places_.console);
   if (page_) page_->setBounds(places_.page);
@@ -950,7 +994,7 @@ void PluginRoot::resized() {
   if (stage_) stage_->setBounds(getLocalBounds().withTrimmedTop(places_.banner.getHeight()));
   if (stage_ && banner_.isVisible()) banner_.setBounds(getLocalBounds().removeFromTop(AppBanner::kHeight));
 
-  toast_.setBottomOffset(getHeight() - (signIn_ ? places_.body.getBottom() : places_.page.getBottom()) + kToastGap);
+  toast_.setBottomOffset(getHeight() - (signIn_ ? places_.body.getBottom() : macros_ != nullptr && macros_->isVisible() ? bench.getBottom() : places_.page.getBottom()) + kToastGap);
 }
 
 }  // namespace t3k::ui

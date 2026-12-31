@@ -11,12 +11,14 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <vector>
 
 #include "studio/Transport.h"
 #include "studio/analysis/Microscope.h"
+#include "studio/practice/AuditionPlayer.h"
 #include "studio/practice/BackingPlayer.h"
 #include "studio/practice/DrumSequencer.h"
 #include "studio/practice/Looper.h"
@@ -77,6 +79,11 @@ public:
   juce::String takeNotice() { return std::exchange(notice, {}); }
   std::pair<float, float> takeTrackPeak(const juce::String& trackId) { return player.takePeak(trackId); }
 
+  // What the microscope looks at: the rig's output against what was played, or
+  // the guitar as it comes in. Starts it from a clean slate.
+  void watchInput(bool) noexcept;
+  bool isWatchingInput() const noexcept { return watchesInput.load(); }
+
   // Plays this instead of the session, round its own loop, until the next edit
   // or a null one. Shares the session's audio folder.
   void audition(std::shared_ptr<const SessionData>);
@@ -89,6 +96,8 @@ public:
   Looper looper;
   BackingPlayer backing;
   Microscope microscope;
+  AudioTap tap;  // the rig's output, with the guitar as it came in beside it. Two seconds, off until enabled.
+  AuditionPlayer comparison;
 
 private:
   void adopt(std::unique_ptr<Session>);
@@ -108,7 +117,8 @@ private:
   // Audio thread. Whole callbacks: what went into the rig, what came out of
   // it, and the session's mix.
   std::array<std::vector<float>, 2> dry, wet, mix;
-  int captured{0};
+  int captured{0}, capturedChannels{1};
+  std::atomic<bool> watchesInput{false};
 };
 
 }  // namespace resoniq

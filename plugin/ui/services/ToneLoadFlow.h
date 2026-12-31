@@ -17,6 +17,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "BrowserState.h"
@@ -45,6 +46,10 @@ public:
   // stereo the active side follows the tapped lane, the fallback for when
   // the slot id goes stale mid-flow.
   void select(ChainSide side, const std::string& targetId);
+  // A tone for one of a cabinet's microphones: `slot`, or a new one for -1.
+  void selectMic(const std::string& blockId, int slot);
+  // The engine would not take what was picked, and says why.
+  std::function<void(const juce::String& problem)> onRefused;
   // Abandon the pending target (browser closed without picking, logout,
   // preset load), and with it whatever was auditioning there.
   void clearPendingTargets();
@@ -61,6 +66,9 @@ public:
   // a place in a lane.
   void addPedal(const FxSpec& pedal);
   void addPedal(const FxSpec& pedal, ChainSide side, int index);
+  // A saved group, likewise.
+  void addGroup(const juce::String& id, const juce::String& name);
+  void addGroup(const juce::String& id, const juce::String& name, ChainSide side, int index);
 
 private:
   void addModel(ChainSide side, const std::string& insertBlockId);
@@ -76,6 +84,11 @@ private:
   BrowserState& browser_;
   std::string pendingSwapId_;
   std::string pendingInsertId_;
+  struct Mic {
+    std::string blockId;
+    int slot = -1;
+  };
+  std::optional<Mic> pendingMic_;
 };
 
 }  // namespace t3k::ui

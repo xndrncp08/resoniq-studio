@@ -23,6 +23,8 @@ void Workstation::prepare(double sampleRate, int maxBlock) {
   looper.prepare(sampleRate, maxBlock);
   backing.prepare(sampleRate, maxBlock);
   microscope.prepare(sampleRate);
+  tap.prepare(static_cast<int>(2.0 * sampleRate));
+  comparison.prepare(sampleRate);
   player.prepare(sampleRate, maxBlock);
   for (auto* buffers : {&dry, &wet, &mix})
     for (auto& b : *buffers) b.assign(static_cast<std::size_t>(std::max(1, maxBlock)), 0.0f);
@@ -36,6 +38,7 @@ void Workstation::captureInput(const float* const* in, int numChannels, int numS
   for (std::size_t c = 0; c < dry.size(); ++c)
     std::copy_n(in[numChannels > 1 ? c : 0], numSamples, dry[c].data());
   captured = numSamples;
+  capturedChannels = numChannels > 1 ? 2 : 1;
 }
 
 void Workstation::process(float* const* out, int numChannels, int numSamples) noexcept {
@@ -47,8 +50,14 @@ void Workstation::process(float* const* out, int numChannels, int numSamples) no
   }
   const float* const played[]{dry[0].data(), dry[1].data()};
   const float* const heard[]{wet[0].data(), wet[1].data()};
-  microscope.pushReference(played, 2, numSamples);
-  microscope.push(heard, 2, numSamples);
+  if (watchesInput.load()) {
+    microscope.push(played, capturedChannels, numSamples);
+  } else {
+    microscope.pushReference(played, capturedChannels, numSamples);
+    microscope.push(heard, 2, numSamples);
+  }
+  tap.pushReference(played, capturedChannels, numSamples);
+  tap.push(heard, 2, numSamples);
 
   std::array<RecordFeed, kMaxArmed> feeds;
   feeds.fill({{played[0], played[1]}, {heard[0], heard[1]}});
@@ -62,11 +71,18 @@ void Workstation::process(float* const* out, int numChannels, int numSamples) no
   });
   for (int i = 0; i < numSamples; ++i)
     practice::addFrame(out, numChannels, i, mix[0][static_cast<std::size_t>(i)], mix[1][static_cast<std::size_t>(i)]);
+  comparison.process(out, numChannels, numSamples);
+}
+
+void Workstation::watchInput(bool on) noexcept {
+  watchesInput.store(on);
+  microscope.setEnabled(microscope.isEnabled());
 }
 
 void Workstation::update() {
   if (prepared.exchange(false)) sync();
   player.update();
+  comparison.collect();
   const auto now = juce::Time::getMillisecondCounter();
   if (waitingToPlay && (player.isReady(transport.position()) || now - waitingSince > kLongestWaitMs)) {
     waitingToPlay = false;

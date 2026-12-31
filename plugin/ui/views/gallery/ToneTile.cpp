@@ -49,6 +49,7 @@ ToneTile::ToneTile(Services& services, const ChainItem& block, int size)
   addMouseListener(&hover_, true);
   services.pointer.addListener(this);
   services.identity.addListener(this);
+  services.health.addListener(this);
 
   setBlock(block);
   setHovered(false);
@@ -56,6 +57,7 @@ ToneTile::ToneTile(Services& services, const ChainItem& block, int size)
 }
 
 ToneTile::~ToneTile() {
+  services().health.removeListener(this);
   services().identity.removeListener(this);
   services().pointer.removeListener(this);
   removeMouseListener(&hover_);
@@ -66,7 +68,6 @@ void ToneTile::setBlock(const ChainItem& block) {
   block_ = services().identity.shown(block);
   enabled_ = block.params.enabled;
   const auto& tone = block_.tone;
-  setHelpText(help::toneTile(tone.title));
   setTitle(tone.title);
   power_.setTitle("Enable " + tone.title);
   swap_.setTitle("Replace " + tone.title);
@@ -74,6 +75,14 @@ void ToneTile::setBlock(const ChainItem& block) {
   remove_.setTitle("Remove " + tone.title);
   image_.setBlock(block_);
   syncState();
+  syncTrouble();
+}
+
+// The reason takes the place of the keys in the hint while there is one.
+void ToneTile::syncTrouble() {
+  trouble_ = services().health.of(block_.blockId);
+  setHelpText(trouble_ == BlockTrouble::none ? help::toneTile(block_.tone.title) : block_.tone.title + ": " + troubleReason(trouble_));
+  repaint();
 }
 
 void ToneTile::toneIdentityChanged() {
@@ -84,12 +93,14 @@ void ToneTile::toneIdentityChanged() {
 // (the previous model keeps playing, so `loaded` stays true) and `!loaded`
 // covers fresh blocks that have nothing to play yet.
 void ToneTile::syncState() {
-  const bool busy = block_.modelLoading || (!block_.loaded && !block_.loadFailed);
+  const bool failed = block_.loadFailed || block_.switchedOff();
+  const bool busy = block_.modelLoading || (!block_.loaded && !failed);
   const bool armed = dropArmed();
   image_.setVisible(!armed);
-  imageFade_.animateTo(enabled_ && !busy && !block_.loadFailed ? 1.0f : kDimmedImage, kImageFadeMs);
-  dots_.setVisible(!armed && busy && !block_.loadFailed);
-  retry_.setVisible(!armed && block_.loadFailed);
+  imageFade_.animateTo(enabled_ && !busy && !failed ? 1.0f : kDimmedImage, kImageFadeMs);
+  dots_.setVisible(!armed && busy && !failed);
+  retry_.setSwitchedOff(block_.switchedOff());
+  retry_.setVisible(!armed && failed);
   chrome_.setVisible(!armed);
   ledSlot_.setVisible(!armed);
   power_.setOn(enabled_);
@@ -114,7 +125,10 @@ std::vector<ContextMenu::Item> ToneTile::menuItems() {
   std::vector<ContextMenu::Item> items{
       {"Copy", Icon::Copy, help::Key::copyBlock,
        [this] { this->services().chain.copyBlock(blockId()); }},
+      {"Save as Group", Icon::Save, help::Key::groupSave, [this] { saveAsGroup(); }},
   };
+  if (trouble_ != BlockTrouble::none && trouble_ != BlockTrouble::off)
+    items.push_back({"Clear Warning", Icon::Check, help::Key::troubleClear, [this] { this->services().health.clear(blockId()); }});
   for (auto& item : localLoadItems()) items.push_back(std::move(item));
   return items;
 }
@@ -167,9 +181,10 @@ void ToneTile::paint(juce::Graphics& g) {
   g.setColour(enabled_ ? theme::kWhite : theme::kGray);
   g.setFont(Fonts::sans(kTitleSize, /*bold=*/true));
   g.drawText(block_.tone.title, caption.removeFromTop(16), juce::Justification::centred, true);
-  g.setColour(enabled_ ? theme::kTitanium : theme::kGray);
+  const bool unwell = trouble_ != BlockTrouble::none && enabled_;
+  g.setColour(unwell ? theme::kAlert : enabled_ ? theme::kTitanium : theme::kGray);
   g.setFont(Fonts::panel(kGearSize));
-  const auto gear = !enabled_ ? juce::String("Bypassed") : block_.fx ? juce::String("Pedal") : labels::gear(block_.tone.gear);
+  const auto gear = unwell ? troubleWord(trouble_) : !enabled_ ? juce::String("Bypassed") : block_.fx ? juce::String("Pedal") : labels::gear(block_.tone.gear);
   g.drawText(gear.toUpperCase(), caption.removeFromTop(11), juce::Justification::centred, true);
   if (!selected_) return;
   const auto lamp = juce::Rectangle<float>(static_cast<float>(getWidth()) * 0.42f, 2.0f)

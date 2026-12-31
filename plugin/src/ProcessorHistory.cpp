@@ -51,7 +51,24 @@ juce::ValueTree TONE3000Processor::captureChainSnapshot(bool includeModelData) c
   return snapshot;
 }
 
+void TONE3000Processor::asOneEdit(const std::function<void()>& edits) {
+  {
+    juce::ScopedLock lock(chainMutex);
+    pushChainHistory();
+    ++groupedEdits;
+  }
+  edits();
+  {
+    juce::ScopedLock lock(chainMutex);
+    --groupedEdits;
+  }
+  pendingParamBumpAt.store(0);  // the bump below covers what the edits put off
+  bumpChainRevision();
+}
+
 void TONE3000Processor::pushChainHistory(const juce::String& coalesceKey) {
+  if (groupedEdits > 0)
+    return;
   // Mid-gesture updates skip the (comparatively pricey) serialization
   // entirely; the entry on top of the stack already holds the pre-gesture
   // state, which is exactly what undo should restore.

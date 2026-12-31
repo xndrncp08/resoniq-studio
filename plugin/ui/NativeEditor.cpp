@@ -145,12 +145,14 @@ juce::Point<int> NativeEditor::startSize() const {
 }
 
 bool NativeEditor::canFillScreen() const {
-  return !kiosk_ && dynamic_cast<juce::DocumentWindow*>(getTopLevelComponent()) != nullptr;
+  return !kiosk_ && processor_.wrapperType == Wrapper::wrapperType_Standalone && getPeer() != nullptr &&
+         dynamic_cast<juce::DocumentWindow*>(getTopLevelComponent()) != nullptr;
 }
 
 void NativeEditor::toggleFillScreen() {
-  if (canFillScreen())
-    if (auto* peer = getPeer()) peer->setFullScreen(!peer->isFullScreen());
+  if (!canFillScreen()) return;
+  auto& window = *static_cast<juce::DocumentWindow*>(getTopLevelComponent());
+  window.setFullScreen(!window.isFullScreen());
 }
 
 void NativeEditor::paint(juce::Graphics& g) { g.fillAll(juce::Colours::black); }
@@ -210,7 +212,7 @@ void NativeEditor::visibilityChanged() { services_.clock.wake(); }
 void NativeEditor::parentHierarchyChanged() {
   services_.clock.wake();
   logPeerAttached();
-  if (kiosk_) return;  // the kiosk window has no title bar to flip
+  if (kiosk_ || processor_.wrapperType != Wrapper::wrapperType_Standalone) return;
   if (auto* window = dynamic_cast<juce::DocumentWindow*>(getTopLevelComponent())) {
     // Flipping the native title bar on relayouts the window's content split
     // and can briefly mis-size us; re-assert our exact size so JUCE's own

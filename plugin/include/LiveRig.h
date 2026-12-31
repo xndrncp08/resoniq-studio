@@ -3,7 +3,6 @@
 #pragma once
 
 #include <atomic>
-#include <functional>
 #include <memory>
 
 #include "studio/recording/Reamp.h"
@@ -27,8 +26,3 @@ private:
   juce::MidiBuffer noMidi;
   std::atomic<bool> cancelled{false};
 };
-
-// The rig that `change` makes of this one, worked out by an engine of its own,
-// so what is being played stays as it is. Message thread. Void, with `error`
-// set, if it could not be done.
-juce::var rigAfter(const juce::var& rig, const std::function<bool(TONE3000Processor&)>& change, juce::String& error);
