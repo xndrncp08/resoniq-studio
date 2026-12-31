@@ -16,6 +16,7 @@
 //
 //   RigBench [seconds per measurement, default 0.33]
 #include "Processor.h"
+#include "PresetFile.h"
 
 #include <juce_events/juce_events.h>
 
@@ -171,7 +172,7 @@ void restore(TONE3000Processor& proc, const Rig& rig) {
 
 bool rigIsReady(TONE3000Processor& proc) {
   const juce::var state = proc.getChainState(-1);
-  for (const char* key : {"chain", "chainRight"})
+  for (const char* key : {"chain", "chainRight", "chainHead", "chainTail"})
     if (const auto* lane = state[key].getArray())
       for (const auto& item : *lane)
         if (item["kind"].toString() == "tone" && !static_cast<bool>(item["loaded"]))
@@ -288,9 +289,64 @@ juce::var measureRig(const Rig& rig, double seconds, bool& realtime) {
                  {"buffers", rows}});
 }
 
+// Render a copy with all network locations removed, without touching the
+// preset store. Fail on missing embedded bytes, silence or a nonfinite sample.
+int checkOffline(const juce::File& file) {
+  const auto fail = [](const char* why) {
+    std::cerr << why << std::endl;
+    return 1;
+  };
+  auto preset = t3k::presetfile::read(file);
+  auto snapshot = preset.getChildWithName("ChainSnapshot");
+  int models = 0;
+  for (auto lane : snapshot) {
+    for (auto block : lane) {
+      if (!block.hasType("ChainBlock")) continue;
+      auto tone = juce::JSON::parse(block["toneJson"].toString());
+      if (!tone.isObject()) continue;
+      auto list = tone["models"];
+      if (auto* entries = list.getArray())
+        for (auto& entry : *entries)
+          if (auto* obj = entry.getDynamicObject()) obj->removeProperty("model_url");
+      block.setProperty("toneJson", juce::JSON::toString(tone, true), nullptr);
+      const auto active = block.getChildWithName("ModelCache").getChildWithProperty("modelId", block["activeModelId"]);
+      const auto* bytes = active["data"].getBinaryData();
+      if (!bytes || bytes->isEmpty()) return fail("Missing embedded model");
+      ++models;
+    }
+  }
+  if (!models) return fail("No models in preset");
+  const auto store = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile(juce::Uuid().toString());
+  if (store.createDirectory().failed()) return fail("Could not create temporary store");
+  const juce::ScopeGuard cleanup{[&] { store.deleteRecursively(); }};
+  if (!t3k::presetfile::write(store.getChildFile("Offline.t3kpreset"), preset)) return fail("Could not copy preset");
+  TONE3000Processor proc;
+  proc.setPlayConfigDetails(2, 2, kRate, 128);
+  proc.prepareToPlay(kRate, 128);
+  proc.setPresetStoreForTesting(store);
+  if (!proc.loadPreset("user:" + preset["id"].toString()) || !pumpUntil([&] { return rigIsReady(proc); })) return fail("Rig did not load");
+  juce::AudioBuffer<float> audio(2, 128);
+  juce::MidiBuffer midi;
+  float peak = 0.0f;
+  for (int i = 0; i < 375; ++i) {
+    for (int j = 0; j < 128; ++j)
+      for (int c = 0; c < 2; ++c)
+        audio.setSample(c, j, 0.1f * std::sin(juce::MathConstants<float>::twoPi * (i * 128 + j) / 192.0f));
+    proc.processBlock(audio, midi);
+    for (int c = 0; c < 2; ++c)
+      for (int j = 0; j < 128; ++j) {
+        const float x = audio.getSample(c, j);
+        if (!std::isfinite(x)) return fail("Nonfinite output");
+        if (i > 180) peak = std::max(peak, std::abs(x));
+      }
+  }
+  std::cout << "Embedded models: " << models << ", peak: " << peak << std::endl;
+  return peak > 1.0e-6f ? 0 : 1;
+}
+
 // Two amp + cab presets that share no model, switched back and forth while
-// audio runs. `readyMs`: request to the new rig sounding. `mutedMs`: how long
-// the output was silent for it.
+// audio runs. `readyMs`: request to a ready rig. `mutedMs` includes the
+// fade down and ends at release, not necessarily sample-level silence.
 juce::var measurePresetSwitch() {
   const juce::File store = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                .getChildFile("rig-bench-" + juce::Uuid().toString());
@@ -335,6 +391,12 @@ juce::var measurePresetSwitch() {
 int main(int argc, char** argv) {
   juce::ScopedJuceInitialiser_GUI juceInit;
   TONE3000Processor::disableMachineDefaultParametersForTesting();
+  if (argc == 3 && juce::String(argv[1]) == "--offline")
+    return checkOffline(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]));
+  if (argc == 2 && juce::String(argv[1]) == "--switch") {
+    std::cout << juce::JSON::toString(measurePresetSwitch()) << std::endl;
+    return 0;
+  }
   const double seconds = argc > 1 ? juce::jlimit(0.05, 60.0, juce::String(argv[1]).getDoubleValue())
                                   : 0.33;
 

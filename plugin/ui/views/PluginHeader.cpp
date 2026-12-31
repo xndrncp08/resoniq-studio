@@ -2,6 +2,7 @@
 
 #include "core/Brand.h"
 #include "core/CustomIcons.h"
+#include "core/Fonts.h"
 #include "core/Help.h"
 #include "core/Paint.h"
 #include "core/Theme.h"
@@ -14,6 +15,7 @@ constexpr int kGroupGap = 14;   // between header items
 constexpr int kTight = 840;     // a rail narrower than this closes its gaps
 constexpr int kPairGap = 2;     // tight pairs (undo/redo)
 constexpr int kMarkSize = 24;
+constexpr int kWordmark = 110;
 constexpr int kWindowPad = 6, kWindowGap = 10;  // inside the program window
 constexpr int kWindowMargin = 16;               // and around it
 }  // namespace
@@ -135,7 +137,19 @@ void PluginHeader::paint(juce::Graphics& g) {
   g.setGradientFill(juce::ColourGradient::vertical(theme::kSurfaceRaised, 0, theme::kSurface, box.getBottom()));
   g.fillRect(box);
   paint::hairlineH(g, 0, box.getRight(), box.getBottom() - 1, theme::kBlack);
-  if (!mark_.isEmpty()) Brand::drawStudioMark(g, mark_.toFloat(), theme::kWhite);
+  if (!mark_.isEmpty()) {
+    auto brand = mark_;
+    Brand::drawStudioMark(g, brand.removeFromLeft(kMarkSize).toFloat(), theme::kAmber);
+    if (!brand.isEmpty()) {
+      brand.removeFromLeft(8);
+      g.setFont(Fonts::panel(11.5f));
+      g.setColour(theme::kWhite);
+      g.drawText("RESONIQ", brand.removeFromTop(14), juce::Justification::centredLeft, false);
+      g.setFont(Fonts::mono(9.0f));
+      g.setColour(theme::kTitanium);
+      g.drawText("S T U D I O", brand, juce::Justification::centredLeft, false);
+    }
+  }
 
   // The program window: glass let into the metal.
   const auto window = window_.toFloat();
@@ -185,11 +199,14 @@ void PluginHeader::resized() {
   int pill = PresetBar::kPillWidth;
   // The app has more tabs, and a menu bar for what it leaves out here.
   bool tight = false, history = true, newKey = true;
-  const auto start = [&] { return left + (mark ? kMarkSize + 6 : 0) + views_.widthFor(tight); };
+  int brandWidth = kMarkSize;
+  const auto start = [&] { return left + (mark ? brandWidth + 6 : 0) + views_.widthFor(tight); };
   const auto wanted = [&] {
     return 2 * kWindowPad + PresetBar::widthFor(pill, newKey) + kWindowGap + snapshots_.widthFor(!names);
   };
   const auto over = [&] { return wanted() - (right - start() - 2 * margin); };
+  if (start() + kWordmark + margin <= (getWidth() - wanted()) / 2)
+    brandWidth += kWordmark;
   if (over() > 0) names = false;
   if (over() > 0) pill = juce::jmax(PresetBar::kPillLeast, pill - over());
   if (over() > 0) mark = false;
@@ -201,7 +218,7 @@ void PluginHeader::resized() {
   if (over() > 0 && services_.studio.available()) newKey = false;
   if (over() < 0) pill = juce::jmin(PresetBar::kPillWidth, pill - over());
 
-  mark_ = mark ? juce::Rectangle<int>(left, cy - kMarkSize / 2, kMarkSize, kMarkSize) : juce::Rectangle<int>();
+  mark_ = mark ? juce::Rectangle<int>(left, cy - kMarkSize / 2, brandWidth, kMarkSize) : juce::Rectangle<int>();
   undo_.setVisible(history);
   redo_.setVisible(history);
   tools_.fitToChildren();

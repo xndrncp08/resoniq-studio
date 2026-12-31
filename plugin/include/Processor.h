@@ -103,6 +103,7 @@ public:
 
   void getStateInformation(juce::MemoryBlock& destData) override;
   void setStateInformation(const void* data, int sizeInBytes) override;
+  bool loadStateChecked(const void* data, int sizeInBytes);
 
   juce::AudioProcessorValueTreeState parameters;
 
@@ -463,10 +464,8 @@ public:
       waiter runs on) block until the rig is actually audible again. */
   bool isChainEditFadeHeld() const { return chainEditFadePending.load(); }
   /** The mute of the last whole-chain restore (preset switch, undo/redo,
-      project restore): how long the output was held silent, request to
-      release (-1 before the first one), and whether it was held for models
-      loading under it. Each restore logs it as "[ChainEdit] Output muted
-      for N ms". */
+      project restore): fade request to release, including the downward ramp
+      (-1 before the first one), and whether models were loaded under it. */
   struct ChainEditMute {
     int ms = -1;
     bool waitedOnLoads = false;
@@ -954,6 +953,7 @@ private:
       shouldn't hold the rig silent), then glides back in on the ready rig.
       Called via ChainEditFade::releaseWhenChainLoadsSettle. */
   void releaseChainEditFadeWhenLoadsSettle();
+  void finishChainEditFade(int generation, bool waited);
 
   /** RAII wrapper for the chain-edit fade: fades the chain output to silence
       on construction, lets it glide back on scope exit (after the mutation,

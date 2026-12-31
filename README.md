@@ -81,6 +81,13 @@ cmake --build build --target TONE3000_Standalone TONE3000_VST3 TONE3000_AU TONE3
 ./script/validate-plugin.sh       # pluginval, auval and clap-validator
 ```
 
+To check a local preset offline, build the RigBench target and run
+`build/test/bench/RigBench_artefacts/Release/RigBench --offline "/path/to/file.t3kpreset"`.
+It removes network locations from a temporary copy and checks for finite audio
+from embedded models. The original preset stays untouched. Use `--switch` for
+six staged switches. The reported mute time includes the fade down and ends
+when the upward ramp is released.
+
 The interface has its own testbed, which draws every screen to a picture and
 tests it: see [plugin/ui/README.md](plugin/ui/README.md).
 

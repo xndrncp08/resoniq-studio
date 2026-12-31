@@ -42,6 +42,7 @@ void TrackHead::sync(const resoniq::Track& t) {
   a11y::makeGroup(*this, t.name);
   kind_ = t.kind;
   arm_.setVisible(t.kind != resoniq::TrackKind::bus);
+  if (arm_.getToggleState() != t.arm) repaint();
   arm_.setLit(t.arm, theme::kAlert);
   mute_.setLit(t.mute);
   solo_.setLit(t.solo);
@@ -75,6 +76,10 @@ void TrackHead::paint(juce::Graphics& g) {
   panel.closeSubPath();
   g.setGradientFill(juce::ColourGradient::vertical(theme::kSurfaceRaised.brighter(0.04f), 0, theme::kSurface, b.getBottom()));
   g.fillPath(panel);
+  if (arm_.isVisible() && arm_.getToggleState()) {
+    g.setColour(theme::kAlert);
+    g.fillRect(0, 1, 3, getHeight() - 2);
+  }
   g.setColour(theme::kWhite.withAlpha(0.08f));
   g.fillRect(b.withHeight(1.0f));
   g.setColour(theme::kBlack);
@@ -97,7 +102,7 @@ void TrackHead::paint(juce::Graphics& g) {
       const float right = b.getRight() - 6.0f - tape::kSlant * middle / b.getHeight();
       paint::capText(g, word, {right - 40.0f, middle - 6.0f, 40.0f, 12.0f}, Fonts::panel(7.0f), 7.0f, colour, juce::Justification::centredRight);
     };
-    name("DRY", std::max(40.0f, top + half * 0.5f), tape::kDry.withAlpha(0.55f));
+    name("DRY", std::max(40.0f, top + half * 0.5f), tape::kDry.withAlpha(0.80f));
     name("RIG", top + half * 1.5f, tape::kWet);
   }
 }

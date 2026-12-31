@@ -2,9 +2,11 @@
 
 #include <atomic>
 #include <cstring>
+#include <limits>
 
 #include "AppData.h"
 #include "LegacyParamIds.h"
+#include "StudioClapState.h"
 
 // #############################
 // STATE PERSISTENCE
@@ -379,22 +381,34 @@ void TONE3000Processor::getStateInformation(juce::MemoryBlock& destData) {
   DBG("Plugin state saved successfully");
 }
 
+// JUCE exposes a void setter. CLAP needs the result of the very same restore.
+bool loadStudioClapState(juce::AudioProcessor& processor, const void* data, size_t size) {
+  if (size > static_cast<size_t>(std::numeric_limits<int>::max())) return false;
+  return static_cast<TONE3000Processor&>(processor).loadStateChecked(data, static_cast<int>(size));
+}
+
 void TONE3000Processor::setStateInformation(const void* data, int sizeInBytes) {
+  loadStateChecked(data, sizeInBytes);
+}
+
+bool TONE3000Processor::loadStateChecked(const void* data, int sizeInBytes) {
   juce::ValueTree state;
-  if (sizeInBytes > static_cast<int>(sizeof(kStateMagic)) &&
+  if (data != nullptr && sizeInBytes > static_cast<int>(sizeof(kStateMagic)) &&
       std::memcmp(data, kStateMagic, sizeof(kStateMagic)) == 0) {
     state = juce::ValueTree::readFromData(
         static_cast<const char*>(data) + sizeof(kStateMagic),
         static_cast<size_t>(sizeInBytes) - sizeof(kStateMagic));
   }
 
-  if (!state.isValid()) {
-    juce::Logger::writeToLog("[Restore] Failed to parse plugin state (" +
+  if (!state.hasType("TONE3000State") ||
+      static_cast<int>(state.getProperty("schemaVersion", 1)) > kStateSchemaVersion) {
+    juce::Logger::writeToLog("[Restore] Invalid or unsupported plugin state (" +
                              juce::String(sizeInBytes) + " bytes)");
-    return;
+    return false;
   }
   juce::Logger::writeToLog("[Restore] Restoring state (" + juce::String(sizeInBytes) + " bytes)");
   restoreState(state);
+  return true;
 }
 
 void TONE3000Processor::restoreState(juce::ValueTree state) {

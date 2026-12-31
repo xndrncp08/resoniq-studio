@@ -263,7 +263,10 @@ juce::Rectangle<int> StageView::tunerArea() const {
 
 void StageView::paint(juce::Graphics& g) {
   g.fillAll(theme::kBlack);
-  Brand::drawStudioMark(g, juce::Rectangle<float>(26, 26).withPosition(kPad, (kTopHeight - 26) / 2.0f), theme::kWhite);
+  Brand::drawStudioMark(g, juce::Rectangle<float>(26, 26).withPosition(kPad, (kTopHeight - 26) / 2.0f), theme::kAmber);
+  g.setFont(Fonts::panel(12.0f));
+  g.setColour(theme::kWhite);
+  g.drawText("STAGE", kPad + 36, 0, 90, kTopHeight, juce::Justification::centredLeft, false);
 
   const auto floor = getLocalBounds().removeFromBottom(kFloorHeight).toFloat();
   equipment::draw(g, "panel", floor);

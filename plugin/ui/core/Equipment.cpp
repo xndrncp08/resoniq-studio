@@ -13,6 +13,7 @@ namespace t3k::ui::equipment {
 namespace {
 
 constexpr size_t kMaxEntries = 96;
+constexpr int64_t kPixelBudget = 12 * 1024 * 1024;  // 48 MiB of ARGB at Retina sizes
 
 // Binary data by its file name, whatever symbol the generator gave it.
 juce::MemoryInputStream* resource(const juce::String& file) {
@@ -82,7 +83,7 @@ juce::Rectangle<float> fit(const juce::String& name, juce::Rectangle<float> area
 
 namespace {
 // The render `w` device px wide (and `h` tall, or its own shape for 0).
-const juce::Image* fetch(const juce::String& name, int w, int h) {
+const juce::Image* fetch(const juce::String& name, int w, int h, juce::Image image = {}) {
   Hold cache;
   auto& entries = cache->entries;
   auto it = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.width == w && e.height == h && e.name == name; });
@@ -92,14 +93,20 @@ const juce::Image* fetch(const juce::String& name, int w, int h) {
     if (near != entries.end() && near->name == name) it = near;
   }
   if (it == entries.end()) {
-    auto image = decode(name);
+    if (!image.isValid()) image = decode(name);
     if (!image.isValid()) return nullptr;
     const int requestedHeight = h;
     if (h == 0) h = juce::roundToInt(static_cast<float>(w) * image.getHeight() / image.getWidth());
     if (image.getWidth() > w) image = bitmap::cover(image, w, std::max(1, h), 1.0f);
-    if (entries.size() >= kMaxEntries)
-      entries.erase(std::min_element(entries.begin(), entries.end(),
-                                     [](const auto& a, const auto& b) { return a.lastUse < b.lastUse; }));
+    const auto pixels = [](const juce::Image& img) { return int64_t(img.getWidth()) * img.getHeight(); };
+    auto total = pixels(image);
+    for (const auto& entry : entries) total += pixels(entry.image);
+    while (!entries.empty() && (entries.size() >= kMaxEntries || total > kPixelBudget)) {
+      const auto oldest = std::min_element(entries.begin(), entries.end(),
+                                           [](const auto& a, const auto& b) { return a.lastUse < b.lastUse; });
+      total -= pixels(oldest->image);
+      entries.erase(oldest);
+    }
     entries.push_back({name, w, requestedHeight, std::move(image)});
     it = std::prev(entries.end());
   }
@@ -109,7 +116,7 @@ const juce::Image* fetch(const juce::String& name, int w, int h) {
 }  // namespace
 
 void draw(juce::Graphics& g, const juce::String& name, juce::Rectangle<float> box, float opacity) {
-  if (box.isEmpty() || opacity <= 0.0f) return;
+  if (box.isEmpty() || opacity <= 0.0f || !g.clipRegionIntersects(box.getSmallestIntegerContainer())) return;
   const float scale = bitmap::pixelScale(g);
   const auto* image = fetch(name, std::max(1, static_cast<int>(std::ceil(box.getWidth() * scale))),
                             std::max(1, juce::roundToInt(box.getHeight() * scale)));
@@ -122,13 +129,17 @@ void draw(juce::Graphics& g, const juce::String& name, juce::Rectangle<float> bo
 void tile(juce::Graphics& g, const juce::String& name, juce::Rectangle<float> area, float height) {
   static std::map<juce::String, float> aspects;  // of the pictures, which finish.py may have trimmed
   auto& aspect = aspects[name];
-  if (aspect == 0.0f)
-    if (const auto image = decode(name); image.isValid()) aspect = static_cast<float>(image.getWidth()) / image.getHeight();
-  if (aspect == 0.0f || area.isEmpty()) return;
+  if (area.isEmpty() || height <= 0.0f || !g.clipRegionIntersects(area.getSmallestIntegerContainer())) return;
+  juce::Image source;
+  if (aspect == 0.0f) {
+    source = decode(name);
+    if (!source.isValid()) return;
+    aspect = static_cast<float>(source.getWidth()) / source.getHeight();
+  }
   const float scale = bitmap::pixelScale(g);
   // Whole device pixels, so that neighbours meet without a seam.
   const float w = std::max(1.0f, std::round(height * aspect * scale)) / scale;
-  const auto* image = fetch(name, juce::roundToInt(w * scale), 0);
+  const auto* image = fetch(name, juce::roundToInt(w * scale), 0, std::move(source));
   if (image == nullptr) return;
   juce::Graphics::ScopedSaveState state(g);
   g.reduceClipRegion(area.getSmallestIntegerContainer());

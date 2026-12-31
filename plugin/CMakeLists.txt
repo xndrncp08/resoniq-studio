@@ -682,6 +682,7 @@ if (NOT HEADLESS AND BUILD_CLAP)
         SOURCE_DIR ${LIB_DIR}/clap-juce-extensions
         EXCLUDE_FROM_ALL YES
     )
+    include(cmake/StudioClapState.cmake)
     clap_juce_extensions_plugin(TARGET ${PROJECT_NAME}
         CLAP_ID "com.resoniq.studio"
         CLAP_FEATURES audio-effect distortion)

@@ -32,7 +32,8 @@ HintBar::CpuReadout::~CpuReadout() { meters_.removeListener(this); }
 
 void HintBar::CpuReadout::paint(juce::Graphics& g) {
   const auto font = Fonts::sans(11);
-  const auto value = juce::String(meters_.cpuPercent(), 1) + "%";
+  const auto load = meters_.cpuPercent();
+  const auto value = juce::String(load, 1) + "%";
   const float wLabel = Fonts::width(font, "CPU");
   const float wValue = Fonts::width(font, value);
   const float x0 = getWidth() / 2.0f - (wLabel + kCpuGap + wValue) / 2;
@@ -41,7 +42,7 @@ void HintBar::CpuReadout::paint(juce::Graphics& g) {
               theme::kMuted);
   paint::text(g, value,
               row.withX(juce::roundToInt(x0 + wLabel + kCpuGap)).withWidth(juce::roundToInt(wValue) + 2),
-              font, theme::kMuted);
+              font, load >= 100 ? theme::kAlert : load >= 80 ? theme::kAmber : theme::kTitanium);
 }
 
 std::unique_ptr<juce::AccessibilityHandler> HintBar::CpuReadout::createAccessibilityHandler() {

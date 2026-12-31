@@ -4,15 +4,26 @@
 BlockSpectrum::BlockSpectrum() {
   ring.resize(kRingSize, 0.0f);
   ring1.resize(kRingSize, 0.0f);
-  fftData.resize(kFftSize * 2, 0.0f);
-  fftData1.resize(kFftSize * 2, 0.0f);
   smoothedDb.resize(kNumBins, kMinDb);
+}
 
-  windowTable.resize(kFftSize);
-  for (int i = 0; i < kFftSize; ++i)
-    windowTable[static_cast<size_t>(i)] =
-        0.5f * (1.0f - std::cos(2.0f * juce::MathConstants<float>::pi * static_cast<float>(i) /
-                                static_cast<float>(kFftSize - 1)));
+// UI requests are synchronous. Every block on a given thread can reuse one
+// plan and pair of work buffers, including across switches and empty slots.
+struct BlockSpectrum::Analysis {
+  juce::dsp::FFT fft{kFftOrder};
+  std::vector<float> windowTable, fftData, fftData1;
+
+  Analysis() : windowTable(kFftSize), fftData(2 * kFftSize), fftData1(2 * kFftSize) {
+    for (int i = 0; i < kFftSize; ++i)
+      windowTable[static_cast<size_t>(i)] =
+          0.5f * (1.0f - std::cos(juce::MathConstants<float>::twoPi * static_cast<float>(i) /
+                                  static_cast<float>(kFftSize - 1)));
+  }
+};
+
+BlockSpectrum::Analysis& BlockSpectrum::analysis() {
+  static thread_local Analysis workspace;
+  return workspace;
 }
 
 void BlockSpectrum::prepare(double newSampleRate) {
@@ -56,16 +67,19 @@ juce::var BlockSpectrum::getSpectrum() {
 
 void BlockSpectrum::transformRing(const std::vector<float>& source, int endPos,
                                   std::vector<float>& data) {
+  auto& work = analysis();
   // Copy the most recent kFftSize samples out of the ring, windowed.
   const int start = (endPos - kFftSize) & (kRingSize - 1);
   for (int i = 0; i < kFftSize; ++i)
     data[static_cast<size_t>(i)] = source[static_cast<size_t>((start + i) & (kRingSize - 1))] *
-                                   windowTable[static_cast<size_t>(i)];
+                                   work.windowTable[static_cast<size_t>(i)];
   std::fill(data.begin() + kFftSize, data.end(), 0.0f);
-  fft.performRealOnlyForwardTransform(data.data());
+  work.fft.performRealOnlyForwardTransform(data.data());
 }
 
 void BlockSpectrum::analyze() {
+  auto& fftData = analysis().fftData;
+  auto& fftData1 = analysis().fftData1;
   const int endPos = writePos.load(std::memory_order_acquire);
   const bool independent = independentChannels.load(std::memory_order_relaxed);
   transformRing(ring, endPos, fftData);

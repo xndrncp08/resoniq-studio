@@ -1,0 +1,35 @@
+name: Studio
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  modules:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: 9.0.7
+          path: libs/juce
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: google/googletest
+          ref: v1.15.2
+          path: libs/googletest
+          persist-credentials: false
+      - name: Build and test the standalone Studio modules
+        run: |
+          command -v ninja || brew install ninja
+          bash script/test-studio.sh

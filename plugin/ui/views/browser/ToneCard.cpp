@@ -158,7 +158,7 @@ void ToneCard::resized() {
   // What it is ellipsises first; the format keeps its width.
   const auto gear = labels::gear(tone_.gear).toUpperCase();
   const float labelMax = colW - static_cast<float>(badge_.getWidth() + kGearGap);
-  const float labelW = gear.isEmpty() ? 0.0f : std::min(Fonts::width(Fonts::panel(kGearPx), gear), labelMax) + kGearGap;
+  const float labelW = gear.isEmpty() ? 0.0f : std::min(std::ceil(Fonts::width(Fonts::panel(kGearPx), gear)) + 2.0f, labelMax) + kGearGap;
   badge_.setTopLeftPosition(design::snap(x + labelW), design::snap(gearRow_.getY()));
   if (busy_) busy_->setBounds(getLocalBounds());
 }

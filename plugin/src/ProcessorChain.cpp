@@ -2196,6 +2196,7 @@ bool TONE3000Processor::setBlockSpectrumEnabled(const std::string& blockId, bool
 }
 
 juce::var TONE3000Processor::getBlockSpectrum(const std::string& blockId) {
+  BlockSpectrum::analysis();  // first-use setup outside the audio lock
   // getSpectrum does the FFT on this (message) thread over a lock-free ring,
   // so the chain lock is only held for the block lookup + analysis.
   juce::ScopedLock lock(chainMutex);

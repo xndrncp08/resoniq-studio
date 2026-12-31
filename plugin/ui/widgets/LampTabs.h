@@ -66,11 +66,20 @@ private:
     void paintButton(juce::Graphics& g, bool over, bool) override {
       const bool on = getToggleState();
       const auto box = getLocalBounds().toFloat();
-      g.setColour(on || over ? theme::kWhite : theme::kGray);
+      if (on || over) {
+        const auto key = box.reduced(2.0f, 3.0f);
+        g.setColour(on ? theme::kBlack.withAlpha(0.55f) : theme::kWhite.withAlpha(0.05f));
+        g.fillRoundedRectangle(key, 4.0f);
+        if (on) {
+          g.setColour(theme::kWhite.withAlpha(0.09f));
+          g.drawRoundedRectangle(key, 4.0f, 1.0f);
+        }
+      }
+      g.setColour(on ? theme::kAmber : over ? theme::kWhite : theme::kTitanium);
       g.setFont(Fonts::panel(kFontPx));
       g.drawText(text, box, juce::Justification::centred, false);
       if (!on) return;
-      const auto lamp = juce::Rectangle<float>(16.0f, 2.0f).withCentre({box.getCentreX(), box.getBottom() - 4.0f});
+      const auto lamp = juce::Rectangle<float>(16.0f, 2.0f).withCentre({box.getCentreX(), box.getBottom() - 6.0f});
       g.setColour(theme::kAmber.withAlpha(0.25f));
       g.fillRoundedRectangle(lamp.expanded(3.0f, 2.5f), 3.5f);
       g.setColour(theme::kAmber);
