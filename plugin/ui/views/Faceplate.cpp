@@ -20,9 +20,9 @@ namespace {
 constexpr int kHeadingY = 9, kHeadingHeight = 14;
 constexpr int kFootPad = 10;
 constexpr int kModulePad = 18;  // each side of a module's controls, with room for everything
-constexpr int kLeastPad = 10;   // in a narrow window
+constexpr int kLeastPad = 6;    // in a narrow window
 constexpr int kMostPad = 44;    // at the most: past it the modules keep to the middle
-constexpr float kLeastScale = 0.8f;  // narrower still the plate shrinks to this, and only then scrolls
+constexpr float kLeastScale = 0.72f;  // narrower still the plate shrinks to this, and only then scrolls
 constexpr int kGroupGap = 10;   // knob ↔ companion within a group
 constexpr int kToneGap = 18;    // between the three tone knobs
 constexpr int kLadderHeight = 74, kLadderGap = 14;

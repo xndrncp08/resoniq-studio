@@ -2,6 +2,30 @@
 
 Compact working record. Read this first in a new session. Update it with every milestone.
 
+## Takeover from Codex, 2026-12-31 (late)
+
+Picked up at 7c121e7, clean and pushed.
+
+- **Reviewed** the merged Lab and Rig work (a2ae1e5), 9fb1982, 763d72c and 7c121e7: outward calls, file deletion, thread hand-offs, and everything on the audio thread. Nothing to fix. The UI files were scanned and looked at in captures, not read line by line.
+- **Fixed** the console at 720 px with two chains: the output meter was pushed out of sight. Modules now close up to 6 px and the plate may shrink to 72 %. One chain keeps full size. `Window layout` checks every knob and meter in the console, where it only checked the Output knob.
+- **Checks on this build:** DspTests 785 passed (five shards), StudioTests 275 passed, pluginval strictness 10 on the VST3, auval on the installed AU, clap-validator 35 passed, 0 warnings, 9 skipped. The console, layout, zoom and workspace UI suites pass; the full suite is running.
+- **Installed** the app and the three plug-ins (ad-hoc signed). The app restored its rig and painted at 1710 x 1033. macOS asks for the microphone again after every install, and the audio device stays closed until someone answers.
+- **Benchmark** (RigBench 0.33, one run in use and one idle): 0 late of 27,870 callbacks in both, preset ready 34 and 43 ms, muted 8 and 8 ms. The heaviest rig, a1Standard, read 39 to 42 % median where the table below says 28 %. The 29 December binary reads the same tonight, run in turn with this one, so it is the machine's state and not the code. Compare builds only side by side.
+
+### GX-1: what is known
+
+| Question | Answer | Evidence |
+| --- | --- | --- |
+| USB audio | 4 in, 4 out, 48 kHz | CoreAudio; no gaps in 12 s with both MIDI ports open |
+| USB MIDI ports | GX-1 and GX-1 DAW CTRL, both ways | CoreMIDI |
+| Does it send over USB MIDI at all | Yes, when asked | The standard identity request is answered on both: `F0 7E 10 06 02 41 0D 06 01 00 00 00 00 00 F7` (41 is Roland) |
+| Do the switches or the pedal send | None seen, **not yet tested** | Nobody has confirmed pressing them while a monitor ran |
+| What BOSS says | Nothing | The [Parameter Guide](https://static.roland.com/assets/media/pdf/GX-1_Parameter_eng01_W.pdf) never mentions MIDI; switch and ASSIGN targets are internal. No MIDI implementation is published |
+| Bluetooth "GX-1 MIDI" | For BOSS TONE STUDIO, one device at a time | [Reference Manual](https://static.roland.com/assets/media/pdf/GX-1_Reference_eng03_W.pdf). Not tried from the Mac |
+| Which channels are dry, round trip | Unknown | Needs someone to play, and a loopback cable |
+
+Expect that the switches send nothing. If so, Studio needs another controller for hands-free changes; its mapping works with any that sends CC, notes or program changes. Do not send the GX-1 undocumented SysEx to find out.
+
 ## Precision and GX-1, 2026-12-31
 
 - Continued from a2ae1e5 on feat/unbound-studio. PR #1 targets main. The first Precision push 9fb1982 passed the macOS Studio modules workflow.

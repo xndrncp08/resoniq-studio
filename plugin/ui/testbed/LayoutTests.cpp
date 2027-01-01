@@ -21,6 +21,7 @@
 #include "views/gallery/ChainView.h"
 #include "views/gallery/ToneTile.h"
 #include "widgets/Clickable.h"
+#include "widgets/DbMeter.h"
 #include "widgets/Divider.h"
 #include "widgets/Knob.h"
 
@@ -255,8 +256,11 @@ struct WindowTests : juce::UnitTest {
             }
             // The console fits without scrolling, with the modules it has at first.
             if (auto* console = findView<Faceplate>(root))
-              if (auto* output = drive::find(*console, [](juce::Component& c) { return dynamic_cast<Knob*>(&c) != nullptr && c.getTitle() == "Output"; }))
-                expect(root.getLocalBounds().contains(root.getLocalArea(output, output->getLocalBounds())), where + ": the output level is out of sight");
+              if (auto* hidden = drive::find(*console, [&root](juce::Component& c) {
+                    return (dynamic_cast<Knob*>(&c) != nullptr || dynamic_cast<DbMeter*>(&c) != nullptr) &&
+                           !root.getLocalBounds().contains(root.getLocalArea(&c, c.getLocalBounds()));
+                  }))
+                expect(false, where + ": out of sight in the console: " + (hidden->getTitle().isNotEmpty() ? hidden->getTitle() : juce::String("a meter")));
           }
       }
     }

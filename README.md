@@ -37,6 +37,19 @@ made, endorsed or supported by TONE3000.
 - **A window that is a window.** Panels you drag and fold, fullscreen, and a zoom
   from 75 to 200 % that is separate from the window's size.
 
+### MIDI pedals
+
+Turn the controller on in Settings, Audio, MIDI Inputs. The monitor there shows
+what it sends. Then choose a control in Settings, Studio, MIDI Mapping and move
+the switch or pedal: control changes, notes and program changes can step through
+presets, pick one by name, switch effects, tap the tempo, open the tuner or sweep
+any knob. A map can be saved for each set of controllers.
+
+A BOSS GX-1 works as the audio interface. Its two USB MIDI ports open and answer
+an identity request, but BOSS's guides describe no MIDI messages for its switches
+or its pedal, and none has been seen from them so far. To check yours, run
+`swift script/monitor-gx1.swift` and press each switch.
+
 It runs as an app and as a VST3, AU or CLAP plugin; Track, Practice and Lab are the
 app's only. Sessions are folders in `~/Music/Resoniq Studio`. They, your presets and
 downloaded tones stay on your Mac. Nothing is sent anywhere except the TONE3000
