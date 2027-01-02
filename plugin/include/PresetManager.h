@@ -94,6 +94,10 @@ public:
   /** Full preset tree for an id, or an invalid tree when missing/corrupt. */
   juce::ValueTree load(const juce::String& id) const;
 
+  /** The file behind an id, or an invalid File. User Factory beats system
+      Factory for the same factory id. */
+  juce::File fileForId(const juce::String& id) const;
+
   /** Store a preset under `name`. A user preset with the same name is
       overwritten (same id); that's the "update" path, since the save
       popover is the only write UI. Returns the resulting Info, or an
@@ -145,9 +149,6 @@ private:
                              ScanState& state) const;
   /** The merged, section-ordered list with file paths (list() minus paths). */
   std::vector<Entry> entries() const;
-  /** The file behind an id, or an invalid File. User Factory beats system
-      Factory for the same factory id. */
-  juce::File fileForId(const juce::String& id) const;
   /** Write `preset` for a user preset whose canonical filename is
       sanitizeStem(name): in place when `current` already has that stem,
       otherwise to a fresh unique file with `current` removed after the

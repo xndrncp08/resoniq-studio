@@ -53,6 +53,17 @@ std::optional<BlockPowerTarget> blockPowerTarget(const juce::String& targetId);
 juce::String noteName(int note);
 // "CC 64" / "Note C2": the mapping row's source column.
 juce::String sourceLabel(const MidiMapping& mapping);
+// What a mapping can be told (Processor's MidiMapper::setMappingOptions
+// refuses the rest).
+struct MappingChoices {
+  bool any = false;        // a trigger only fires
+  bool follows = false;    // absolute: the control moves with the pedal
+  bool range = false;      // it has a travel to play a part of
+  bool highRes = false;    // CC 0 to 31 can pair with CC 32 to 63
+};
+MappingChoices choicesFor(const MidiMapping& mapping);
+// "absolute", "toggle", "momentary" or "trigger", as the engine plays it.
+juce::String modeOf(const MidiMapping& mapping);
 // How the pairing behaves, mirroring the native derivation: trigger targets
 // fire per press, toggle targets (and any note source) flip on/off,
 // everything else tracks the CC value absolutely.

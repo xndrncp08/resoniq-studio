@@ -11,6 +11,7 @@
 #include "core/Labels.h"
 #include "core/Paint.h"
 #include "core/Theme.h"
+#include "rig/MacroTargets.h"
 #include "widgets/Clickable.h"
 #include "widgets/Hardware.h"
 
@@ -23,6 +24,7 @@ constexpr int kFloorHeight = 236;
 constexpr int kMeterWidth = 232;
 constexpr int kStompSize = 104;
 constexpr int kArrowSize = 56;
+constexpr int kBand = 132, kBandFrom = 640, kMacroSize = 64;  // macros and morph, and the height they need
 constexpr float kNamePx = 50.0f, kNameMinPx = 26.0f;
 }  // namespace
 
@@ -111,7 +113,8 @@ StageView::StageView(Services& services)
       output_(services.meters, services.clock, MeterStore::mainId(false), "Output"),
       exit_(std::make_unique<Exit>()),
       prev_(std::make_unique<Arrow>(-1)),
-      next_(std::make_unique<Arrow>(1)) {
+      next_(std::make_unique<Arrow>(1)),
+      morph_(services, /*stage=*/true) {
   a11y::makeGroup(*this, "Stage");
   setOpaque(true);
   setWantsKeyboardFocus(true);
@@ -127,6 +130,7 @@ StageView::StageView(Services& services)
     stomp->onClick = [this, i] { press(i); };
     addChildComponent(*stomp);
   }
+  addChildComponent(morph_);
   tuner_.onChange = [this] { repaint(tunerArea()); };
   services_.chain.addListener(this);
   services_.presets.addListener(this);
@@ -169,7 +173,29 @@ void StageView::chainChanged(const ChainState& state) {
       stomps_[i]->set(services_.identity.shown(*blocks[at]).tone.title,
                       blocks[at]->fx ? juce::String() : labels::gear(blocks[at]->tone.gear), blocks[at]->params.enabled);
   }
+  syncMacros(state);
   repaint();
+}
+
+// The knobs carry their names, so a change of names is a new row of them.
+void StageView::syncMacros(const ChainState& state) {
+  juce::StringArray names;
+  for (int i = 0; i < kNumMacros; ++i) names.add(state.macros[static_cast<size_t>(i)].assignments.empty() ? juce::String() : macro::label(state, i));
+  if (names == macroNames_) return;
+  macroNames_ = names;
+  macros_.clear();
+  for (int i = 0; i < kNumMacros; ++i) {
+    if (names[i].isEmpty()) continue;
+    Knob::Options o;
+    o.label = names[i];
+    o.size = kMacroSize;
+    o.defaultValue = 0.0f;
+    o.help = help::Key::macroKnob;
+    o.labelBright = true;
+    macros_.push_back(std::make_unique<ParamKnob>(services_.backend, "macro" + juce::String(i + 1), o));
+    addChildComponent(*macros_.back());
+  }
+  resized();
 }
 
 void StageView::press(int index) {
@@ -208,6 +234,20 @@ void StageView::resized() {
     stomps_[static_cast<size_t>(i)]->setBounds(floor.getX() + i * pitch, floor.getY(), pitch, floor.getHeight());
 
   area.removeFromTop(kTopHeight);
+  const bool roomy = getHeight() >= kBandFrom;
+  morph_.setVisible(roomy);
+  for (auto& knob : macros_) knob->setVisible(roomy);
+  if (roomy) {
+    auto band = area.removeFromBottom(kBand).reduced(kPad, 0);
+    const int count = static_cast<int>(macros_.size()), bay = juce::jmin(420, band.getWidth() / 3);
+    const int pitch = count == 0 ? 0 : juce::jmin(128, (band.getWidth() - bay - 48) / count);
+    int x = band.getCentreX() - (count * pitch + (count > 0 ? 48 : 0) + bay) / 2;
+    for (auto& knob : macros_) {
+      knob->setBounds(x, band.getY() + 8, pitch, Knob::heightFor(kMacroSize));
+      x += pitch;
+    }
+    morph_.setBounds(x + (count > 0 ? 48 : 0), band.getY() + 4, bay, MorphBay::kStageHeight);
+  }
   area.reduce(kPad, 0);
   const auto meter = juce::Rectangle<int>(kMeterWidth, juce::roundToInt(kMeterWidth / 1.548f));
   input_.setBounds(meter.withCentre({area.getX() + kMeterWidth / 2, area.getCentreY()}));
@@ -223,7 +263,10 @@ juce::Rectangle<int> StageView::tunerArea() const {
 
 void StageView::paint(juce::Graphics& g) {
   g.fillAll(theme::kBlack);
-  Brand::drawStudioMark(g, juce::Rectangle<float>(26, 26).withPosition(kPad, (kTopHeight - 26) / 2.0f), theme::kWhite);
+  Brand::drawStudioMark(g, juce::Rectangle<float>(26, 26).withPosition(kPad, (kTopHeight - 26) / 2.0f), theme::kAmber);
+  g.setFont(Fonts::panel(12.0f));
+  g.setColour(theme::kWhite);
+  g.drawText("STAGE", kPad + 36, 0, 90, kTopHeight, juce::Justification::centredLeft, false);
 
   const auto floor = getLocalBounds().removeFromBottom(kFloorHeight).toFloat();
   equipment::draw(g, "panel", floor);

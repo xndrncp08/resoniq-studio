@@ -39,6 +39,7 @@
 #include "TunerDetector.h"
 
 class TONE3000Processor;
+class ToneShelf;
 
 namespace resoniq {
 class Workstation;
@@ -86,15 +87,23 @@ public:
   // keeps, so it can be played through the same rig again (see RigArchive.h).
   // Void, with `error` set, if its files could not be kept.
   juce::var captureRig(juce::String& error);
+  // The same, as it would be with that scene up, or that preset loaded; for an
+  // engine beside this one. Nothing changes here.
+  juce::var captureSceneRig(int scene, juce::String& error);
+  // The captures and cabinets held here (ToneShelf.h).
+  std::unique_ptr<ToneShelf> toneShelf();
+  juce::var capturePresetRig(const juce::String& presetId, juce::String& error);
   // Turns this rig into that one, as an undoable step like a preset. What
   // belongs to the interface and the machine stays: input mode, MIDI map,
   // oversampling, calibration.
   juce::Result applyRig(const juce::var& rig);
-  // All of it, for an engine that plays nothing else (LiveRig.h).
+  // All of it, and the scene it was captured with, for an engine that plays
+  // nothing else (LiveRig.h).
   juce::Result becomeRig(const juce::var& rig);
 
   void getStateInformation(juce::MemoryBlock& destData) override;
   void setStateInformation(const void* data, int sizeInBytes) override;
+  bool loadStateChecked(const void* data, int sizeInBytes);
 
   juce::AudioProcessorValueTreeState parameters;
 
@@ -135,6 +144,10 @@ public:
   // folder name. A single file must be .nam or .wav; title is the file
   // name. Same return contract as loadLocalTone.
   juce::var loadLocalTonePath(const juce::File& source, const std::string& targetInsertId = {});
+  // One .nam or .wav file as the JSON of a local tone, its bytes stashed, and
+  // the id its model gets there. `error` is set when it can't be.
+  static juce::String localTone(const juce::File& file, juce::MemoryOutputStream& bytes, juce::String& error);
+  static int localModelId(const void* data, size_t size);
 
   /** URL sibling of loadLocalTonePath, for the iOS document picker.
       Files chosen from the Files app live outside the app sandbox and are
@@ -224,7 +237,9 @@ public:
   // held meanwhile, no network). A whole-chain restore (preset, undo, DAW
   // state) drops an audition in passing. Each returns whether it applied;
   // the audition's block rides getChainState as `auditionBlockId`.
-  bool beginAudition(const juce::String& toneJsonString, const std::string& targetId);
+  // With `contents`, the bytes of its first model, nothing is fetched.
+  bool beginAudition(const juce::String& toneJsonString, const std::string& targetId,
+                     std::vector<uint8_t> contents = {});
   bool commitAudition();
   bool cancelAudition();
   // Best-effort tone metadata re-sync: merge a fresh /tones/{id} API payload
@@ -327,6 +342,13 @@ public:
   // "invert", "on", "solo", and the free texts "name" and "position".
   bool setCabMicParam(const std::string& blockId, int slot, const juce::String& param,
                       const juce::var& value);
+  // Delay (ms) and polarity of every microphone in one undo step: what
+  // aligning them found. One entry for each.
+  struct CabMicTiming {
+    double delayMs = 0.0;
+    bool invert = false;
+  };
+  bool setCabMicTimings(const std::string& blockId, const std::vector<CabMicTiming>& timings);
   // Every microphone's IR for analysis: 48 kHz, one or two channels, before
   // its settings, on a shared time line (sample 0 is the same moment in all of
   // them). Empty where a file is not here yet. Reads files; not for a repaint.
@@ -442,10 +464,8 @@ public:
       waiter runs on) block until the rig is actually audible again. */
   bool isChainEditFadeHeld() const { return chainEditFadePending.load(); }
   /** The mute of the last whole-chain restore (preset switch, undo/redo,
-      project restore): how long the output was held silent, request to
-      release (-1 before the first one), and whether it was held for models
-      loading under it. Each restore logs it as "[ChainEdit] Output muted
-      for N ms". */
+      project restore): fade request to release, including the downward ramp
+      (-1 before the first one), and whether models were loaded under it. */
   struct ChainEditMute {
     int ms = -1;
     bool waitedOnLoads = false;
@@ -671,6 +691,8 @@ public:
   // Both return false when there is nothing to undo/redo.
   bool undoChain();
   bool redoChain();
+  // The edits made in `edits` as one undo step (Match sets a whole EQ).
+  void asOneEdit(const std::function<void()>& edits);
 
   // Internal presets (ProcessorPresets.cpp).
   // A preset = chain snapshot (with embedded model bytes, so it loads
@@ -931,6 +953,7 @@ private:
       shouldn't hold the rig silent), then glides back in on the ready rig.
       Called via ChainEditFade::releaseWhenChainLoadsSettle. */
   void releaseChainEditFadeWhenLoadsSettle();
+  void finishChainEditFade(int generation, bool waited);
 
   /** RAII wrapper for the chain-edit fade: fades the chain output to silence
       on construction, lets it glide back on scope exit (after the mutation,
@@ -1315,6 +1338,7 @@ private:
   void queueActiveModelLoad(ChainBlock& block);
 
   ChainHistory chainHistory;
+  int groupedEdits{0};  // inside asOneEdit; guarded by chainMutex
 
   // Block clipboard (see copyChainBlock/pasteChainBlock). `settings` is a
   // serializeBlockSettings tree (invalid = nothing copied); the model bytes

@@ -101,6 +101,7 @@ void GuitarPassport::enter(Stage stage) {
   peaks.clear();
   history.clear();
   steady = 0;
+  ringingNow = -1;
   lastHz = 0.0f;
   // The player is still finishing what the last stage asked for.
   settling = static_cast<int>(std::lround(kSettleSeconds * 10.0));
@@ -135,6 +136,10 @@ float GuitarPassport::progress() const noexcept {
   return 1.0f;
 }
 
+float GuitarPassport::heardOf(std::size_t string) const noexcept {
+  return string < heard.size() ? std::min(1.0f, static_cast<float>(heard[string].hz.size()) / kReadingsPerString) : 0.0f;
+}
+
 juce::StringArray GuitarPassport::remainingStrings() const {
   juce::StringArray out;
   for (std::size_t i = 0; i < heard.size(); ++i)
@@ -164,7 +169,10 @@ void GuitarPassport::endBlock() {
     return;
   }
   // From here on only what stands clear of the noise is playing.
-  if (level < std::max(instrument.noiseDb + 12.0f, -70.0f)) return;
+  if (level < std::max(instrument.noiseDb + 12.0f, -70.0f)) {
+    ringingNow = -1;
+    return;
+  }
   if (now == Stage::strings) {
     history.insert(history.end(), x.begin(), x.end());
     const auto size = static_cast<std::size_t>(spectrum->size());
@@ -253,6 +261,7 @@ void GuitarPassport::hearString() {
   const auto h = findHarmonics(*spectrum, power.data(), rate, scratch.data());
   if (h.fundamentalHz <= 0.0f || h.clarity < 0.93f) {
     steady = 0;
+    ringingNow = -1;
     return;
   }
   const auto stretch = stretchOf(h);
@@ -269,7 +278,8 @@ void GuitarPassport::hearString() {
       away = cents;
       nearest = i;
     }
-  if (away > 150.0) return;  // a fretted note, or not this tuning
+  ringingNow = away > 150.0 ? -1 : static_cast<int>(nearest);
+  if (ringingNow < 0) return;  // a fretted note, or not this tuning
   auto& string = heard[nearest];
   if (string.hz.size() < kReadingsPerString) {
     string.hz.push_back(hz);

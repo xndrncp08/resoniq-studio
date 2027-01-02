@@ -22,8 +22,16 @@ RetryLoadBadge::RetryLoadBadge() : retry_("Retry", PillButton::Style::filled) {
 }
 
 void RetryLoadBadge::paint(juce::Graphics& g) {
-  paint::text(g, "Download failed", getLocalBounds().removeFromTop(kTextHeight), Fonts::sans(11),
+  paint::text(g, reason_, getLocalBounds().removeFromTop(kTextHeight), Fonts::sans(11),
               theme::kWhite.withAlpha(0.9f), juce::Justification::centred);
+}
+
+void RetryLoadBadge::setSwitchedOff(bool off) {
+  const juce::String reason = off ? "" : "Download failed";
+  if (reason == reason_) return;
+  reason_ = reason;
+  retry_.setHelpText(help::text(off ? help::Key::troubleRetry : help::Key::retryLoad));
+  repaint();
 }
 
 void RetryLoadBadge::resized() {

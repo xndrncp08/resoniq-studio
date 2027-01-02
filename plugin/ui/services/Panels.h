@@ -15,7 +15,7 @@ public:
     virtual ~Listener() = default;
     virtual void panelsChanged() = 0;
   };
-  enum class Id { library, inspector, console, tray };
+  enum class Id { library, inspector, console, tray, macros };
 
   explicit Panels(UiPrefs& prefs)
       : prefs_(prefs),
@@ -24,7 +24,8 @@ public:
         inspector_{"studio.inspector", prefs.getBool("studio.inspector", false),
                    prefs.get("studio.inspectorWidth").getIntValue(), workspace::kInspector},
         console_{"studio.console", prefs.getBool("studio.console", true), 0, {}},
-        tray_{"studio.tray", prefs.getBool("studio.tray", false), 0, {}} {}
+        tray_{"studio.tray", prefs.getBool("studio.tray", false), 0, {}},
+        macros_{"studio.macros", prefs.getBool("studio.macros", false), 0, {}} {}
 
   bool isOpen(Id id) const { return get(id).open; }
   int width(Id id) const { return get(id).width; }
@@ -65,7 +66,7 @@ private:
     workspace::Panel limits;
   };
   const State& get(Id id) const {
-    return id == Id::library ? library_ : id == Id::inspector ? inspector_ : id == Id::console ? console_ : tray_;
+    return id == Id::library ? library_ : id == Id::inspector ? inspector_ : id == Id::console ? console_ : id == Id::tray ? tray_ : macros_;
   }
   State& get(Id id) { return const_cast<State&>(std::as_const(*this).get(id)); }
   void changed() {
@@ -73,7 +74,7 @@ private:
   }
 
   UiPrefs& prefs_;
-  State library_, inspector_, console_, tray_;
+  State library_, inspector_, console_, tray_, macros_;
   juce::ListenerList<Listener> listeners_;
 };
 

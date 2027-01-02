@@ -1,5 +1,7 @@
 #include "BlockCard.h"
 
+#include "views/rig/MacroTargets.h"
+
 #include "widgets/Accessible.h"
 
 #include <algorithm>
@@ -128,6 +130,7 @@ BlockCard::BlockCard(Services& services, const ChainItem& block, bool namDownstr
   services_.session.addListener(this);
   services_.prefs.addListener(this);
   services_.identity.addListener(this);
+  services_.macroLearn.addListener(this);
 
   // Optimistic control values start from the block; native converges.
   enabled_ = block_.params.enabled;
@@ -145,6 +148,7 @@ BlockCard::BlockCard(Services& services, const ChainItem& block, bool namDownstr
 }
 
 BlockCard::~BlockCard() {
+  services_.macroLearn.removeListener(this);
   services_.identity.removeListener(this);
   services_.prefs.removeListener(this);
   services_.session.removeListener(this);
@@ -216,6 +220,7 @@ void BlockCard::toggleEnabled() {
   power_.setOn(enabled_);
   if (isPedal()) pedal_->setOn(enabled_);  // its lamp says so; the knobs stay in reach
   else body_.setOff(!enabled_);
+  if (reduction_ != nullptr) reduction_->setOn(enabled_);
 }
 
 void BlockCard::buildBody() {
@@ -229,6 +234,10 @@ void BlockCard::buildBody() {
     };
     pedal_->onToggle = [this] { toggleEnabled(); };
     body_.addAndMakeVisible(*pedal_);
+    if (ReductionMeter::fits(block_.fx->spec->id)) {
+      reduction_ = std::make_unique<ReductionMeter>(services_.meters, block_.blockId);
+      body_.addAndMakeVisible(*reduction_);
+    }
     swap_.setVisible(false);  // the engine swaps captures, not pedals
   }
 
@@ -366,10 +375,10 @@ void BlockCard::syncFromBlock() {
   outMeterR_.setVisible(stereoOut);
 
   image_.setTone(block_.tone.artwork(), block_.tone.gear, block_.tone.local);
-  const bool busy = modelBusy() || block_.loadFailed;
+  const bool busy = modelBusy() || modelFailed();
   image_.setAlpha(busy ? kImageBusyOpacity : 1.0f);
-  loading_.setVisible(busy && !block_.loadFailed);
-  retry_.setVisible(block_.loadFailed);
+  loading_.setVisible(busy && !modelFailed());
+  retry_.setVisible(block_.loadFailed);  // a switched-off one has its key at the inspector's foot
 
   if (eqEditor_) {
     eqEditor_->setBands(block_.params.eq.bands);
@@ -380,7 +389,37 @@ void BlockCard::syncFromBlock() {
   syncHeader();
   syncMeta();
   syncModelSelect();
+  syncLab();
+  syncMarks();
   resized();
+}
+
+void BlockCard::syncMarks() {
+  const auto& state = services_.chain.state();
+  const bool wanted = services_.macroLearn.armed() >= 0;
+  const auto mark = [&](Knob& knob, const char* target) { knob.setMacroMark(macro::marks(state, block_.blockId, target), wanted); };
+  mark(in_, "inputGain");
+  mark(out_, "outputGain");
+  mark(mix_, "mix");
+  if (isPedal())
+    pedal_->setMacroMarks([&](const char* param) { return macro::marks(state, block_.blockId, "fx." + juce::String(param)); }, wanted);
+}
+
+// A swap can turn a cabinet into something without microphones, or back.
+void BlockCard::syncLab() {
+  const int before = lab_ != nullptr ? lab_->heightFor(getWidth()) : 0;
+  if (!CabLab::fits(block_)) {
+    lab_.reset();
+  } else if (lab_ == nullptr) {
+    lab_ = std::make_unique<CabLab>(services_, block_);
+    lab_->onHeightChanged = [this] { heightChanged(); };
+    lab_->onSwitchModel = [this](const juce::String& id) { switchModel(id); };
+    body_.addAndMakeVisible(*lab_);
+  } else {
+    lab_->setBlock(block_);
+  }
+  if (lab_ != nullptr) lab_->setModels(models_);
+  if ((lab_ != nullptr ? lab_->heightFor(getWidth()) : 0) != before) heightChanged();
 }
 
 void BlockCard::syncHeader() {
@@ -598,6 +637,7 @@ int BlockCard::layOut(int width, bool place) {
 
   if (isPedal()) {
     row(*pedal_, pedal_->heightFor(inner));
+    if (reduction_ != nullptr) row(*reduction_, ReductionMeter::kHeight);
   } else {
     if (place) {
       imageFrame_.setBounds(kPad, y, kImageSize, kImageSize);
@@ -634,6 +674,11 @@ int BlockCard::layOut(int width, bool place) {
   }
   y += kTrims + kGap;
 
+  if (lab_ != nullptr) {
+    const int height = lab_->heightFor(width);
+    if (place) lab_->setBounds(0, y, width, height);
+    y += height;
+  }
   if (place) {
     eqTop_ = kTools + y;
     layOutEqBar({kPad, eqTop_, inner, kEqBar});
@@ -735,6 +780,7 @@ void BlockCard::fetchModels() {
           // No error UI: the picker keeps the stored model and opening it retries.
           juce::Logger::writeToLog("Failed to load models: " + result.error);
         syncModelSelect();
+        if (lab_ != nullptr) lab_->setModels(models_);
       }));
 }
 

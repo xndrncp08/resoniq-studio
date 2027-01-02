@@ -51,27 +51,35 @@ void MidiMapper::processMidi(const juce::MidiBuffer& midi) {
 
   const int channel = channelFilter.load(std::memory_order_relaxed);
 
+  const auto sourceOf = [](const auto& msg) {
+    return msg.isProgramChange() ? Source::program : msg.isController() ? Source::cc : Source::note;
+  };
+  const auto numberOf = [](const auto& msg) {
+    return msg.isProgramChange() ? msg.getProgramChangeNumber()
+                                : msg.isController() ? msg.getControllerNumber() : msg.getNoteNumber();
+  };
   if (learnArmed.load(std::memory_order_relaxed)) {
     // Learn mode: capture the first eligible event and drive nothing. The
     // control being wiggled may already be mapped elsewhere, and jerking that
     // target mid-learn would be hostile.
     for (const auto metadata : midi) {
+      if (metadata.numBytes > 3) continue;
       const auto msg = metadata.getMessage();
       if (channel != 0 && msg.getChannel() != channel)
         continue;
-      if (!msg.isController() && !msg.isNoteOn())
+      if (!msg.isController() && !msg.isNoteOn() && !msg.isProgramChange())
         continue;
       if (!learnArmed.exchange(false))
         break;  // another callback captured first
-      const int number = msg.isController() ? msg.getControllerNumber() : msg.getNoteNumber();
+      const int number = numberOf(msg);
       // A 14-bit control sends its fine half right behind.
       bool fine = false;
       if (msg.isController() && number < kFineOffset)
         for (const auto other : midi)
-          fine = fine || (other.getMessage().isControllerOfType(number + kFineOffset) &&
+          fine = fine || (other.numBytes <= 3 && other.getMessage().isControllerOfType(number + kFineOffset) &&
                           other.getMessage().getChannel() == msg.getChannel());
       capturedHighRes.store(fine);
-      capturedSource.store(static_cast<int>(msg.isController() ? Source::cc : Source::note));
+      capturedSource.store(static_cast<int>(sourceOf(msg)));
       capturedNumber.store(number);
       triggerAsyncUpdate();
       break;
@@ -84,26 +92,27 @@ void MidiMapper::processMidi(const juce::MidiBuffer& midi) {
     return;  // rare contended edit: drop one buffer of MIDI, never block audio
 
   for (const auto metadata : midi) {
+    if (metadata.numBytes > 3) continue;
     const auto msg = metadata.getMessage();
     if (channel != 0 && msg.getChannel() != channel)
       continue;
 
-    // Program changes switch presets: always live, no mapping needed.
-    if (msg.isProgramChange()) {
-      pendingProgram.store(msg.getProgramChangeNumber());
-      triggerAsyncUpdate();
+    if (!msg.isController() && !msg.isNoteOnOrOff() && !msg.isProgramChange())
       continue;
-    }
-
-    if (!msg.isController() && !msg.isNoteOnOrOff())
-      continue;
-    const auto source = msg.isController() ? Source::cc : Source::note;
-    const int number = msg.isController() ? msg.getControllerNumber() : msg.getNoteNumber();
+    const auto source = sourceOf(msg);
+    const int number = numberOf(msg);
+    bool matched = false;
     for (auto& mapping : mappings)
       if (mapping.source == source &&
           (mapping.number == number ||
-           (mapping.highRes && mapping.number + kFineOffset == number)))
+           (mapping.highRes && mapping.number + kFineOffset == number))) {
+        matched = true;
         applyEvent(mapping, msg);
+      }
+    if (!matched && msg.isProgramChange()) {
+      pendingProgram.store(number);
+      triggerAsyncUpdate();
+    }
   }
 }
 
@@ -172,7 +181,7 @@ void MidiMapper::applyEvent(Mapping& mapping, const juce::MidiMessage& msg) {
     // common programmable-pedal setup) fire on every message instead of
     // being silently dropped by a plain ≥ 64 gate.
     if (!msg.isController()) {
-      if (!msg.isNoteOn())
+      if (!msg.isNoteOn() && !msg.isProgramChange())
         return;
     } else {
       const bool press = value >= 64 || mapping.lastCcValue < 64;
@@ -197,6 +206,10 @@ void MidiMapper::applyEvent(Mapping& mapping, const juce::MidiMessage& msg) {
         return;
       case Kind::tuner:
         pendingTunerToggles.fetch_add(1);
+        triggerAsyncUpdate();
+        return;
+      case Kind::preset:
+        pendingProgram.store(kDirect + 128 * static_cast<int>(mapping.source) + mapping.number);
         triggerAsyncUpdate();
         return;
       case Kind::presetStep:
@@ -362,7 +375,7 @@ bool MidiMapper::readOptions(Mapping& mapping, const Options& from) {
 
   const auto usual = defaultMode(out);
   if ((out.mode == Mode::absolute && usual != Mode::absolute) ||
-      (out.mode != usual && out.isTrigger()) ||
+      (out.mode != usual && (out.isTrigger() || out.source == Source::program)) ||
       (out.highRes && (out.source != Source::cc || out.number >= kFineOffset ||
                        usual != Mode::absolute)))
     return false;
@@ -380,7 +393,8 @@ MidiMapper::Mapping MidiMapper::makeMapping(const juce::String& targetId, Source
                         : targetId == kPresetPrevTarget || targetId == kScenePrevTarget ? -1
                                                                                         : 0;
   const int scene = sceneTargetFor(targetId), studio = studioTargetFor(targetId);
-  const Kind kind = sceneStep                   ? Kind::sceneStep
+  const Kind kind = targetId.startsWith("preset:") ? Kind::preset
+                    : sceneStep                   ? Kind::sceneStep
                     : stepDelta != 0            ? Kind::presetStep
                     : targetId == kTapTarget    ? Kind::tapTempo
                     : scene >= 0                ? Kind::scene
@@ -420,8 +434,18 @@ void MidiMapper::handleAsyncUpdate() {
 
   // 2. Deliver deferred performance events (presets, block powers).
   const int program = pendingProgram.exchange(-1);
-  if (program >= 0 && onProgramChange)
+  if (program >= kDirect) {
+    juce::String id;
+    {
+      const juce::SpinLock::ScopedLockType lock(mapLock);
+      for (const auto& m : mappings)
+        if (m.kind == Kind::preset && program == kDirect + 128 * static_cast<int>(m.source) + m.number)
+          id = m.targetId.substring(7);
+    }
+    if (id.isNotEmpty() && onPresetSelect) onPresetSelect(id);
+  } else if (program >= 0 && onProgramChange) {
     onProgramChange(program);
+  }
 
   auto toggles = pendingBlockToggles.exchange(0);
   for (int index = 0; toggles != 0; ++index, toggles >>= 1)
@@ -515,11 +539,12 @@ void MidiMapper::restoreFromValueTree(const juce::ValueTree& tree) {
       if (!child.hasType("Mapping"))
         continue;
       const auto targetId = child.getProperty("targetId").toString();
-      if (!isValidTarget(targetId))
+      const int number = child.getProperty("number", -1);
+      if (number < 0 || number > 127 || !isValidTarget(targetId))
         continue;  // unknown/renamed target in an old project: drop it
       restored.push_back(makeMapping(targetId,
                                      sourceFromString(child.getProperty("source").toString()),
-                                     static_cast<int>(child.getProperty("number", 0))));
+                                     number));
       readOptions(restored.back(), child);  // options that don't fit: the defaults
     }
   }

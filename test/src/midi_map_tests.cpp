@@ -279,6 +279,36 @@ TEST(MidiMapperTest, StudioControlsArriveOncePerPressAndSurviveARoundTrip) {
   EXPECT_EQ(state["mappings"][0]["targetId"].toString(), "looperSwitch");
 }
 
+TEST(MidiMapperTest, LearnedPresetUsesStableIdAndOverridesProgramOnlyWhenMapped) {
+  TONE3000Processor proc;
+  auto& mapper = proc.midiMapper;
+  juce::StringArray selected;
+  mapper.onPresetSelect = [&](const juce::String& id) { selected.add(id); };
+  int program = -1;
+  mapper.onProgramChange = [&](int n) { program = n; };
+  juce::MidiBuffer pc;
+  pc.addEvent(juce::MidiMessage::programChange(1, 42), 0);
+  learn(proc, "preset:lead", pc);
+  learn(proc, "preset:clean", ccEvent(42, 127));
+  learn(proc, "preset:drive", noteOnEvent(42));
+  EXPECT_TRUE(selected.isEmpty());
+  EXPECT_EQ(program, -1);
+  auto profile = mapper.toValueTree().toXmlString();
+  mapper.restoreFromValueTree({});
+  mapper.restoreFromValueTree(juce::ValueTree::fromXml(profile));
+  for (const auto& event : {pc, ccEvent(42, 127), ccEvent(42, 0), noteOnEvent(42)}) {
+    mapper.processMidi(event);
+    pumpMessages();
+  }
+  EXPECT_EQ(selected.joinIntoString(","), "lead,clean,drive");
+  EXPECT_EQ(program, -1);
+  pc.clear();
+  pc.addEvent(juce::MidiMessage::programChange(1, 43), 0);
+  mapper.processMidi(pc);
+  pumpMessages();
+  EXPECT_EQ(program, 43);
+}
+
 TEST(MidiMapperTest, ProgramChangeDeliversProgramNumber) {
   // Program changes need no mapping. Observe the delivery instead of loading
   // real presets (the processor's hook indexes the on-disk list; the

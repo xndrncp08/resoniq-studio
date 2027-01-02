@@ -15,7 +15,9 @@
 #include "services/Services.h"
 #include "services/TunerFeed.h"
 #include "widgets/AccessibleGroup.h"
+#include "rig/MorphBay.h"
 #include "widgets/NeedleMeter.h"
+#include "widgets/ParamControls.h"
 
 namespace t3k::ui {
 
@@ -43,6 +45,7 @@ private:
   void presetsChanged(const std::vector<PresetInfo>&) override { chainChanged(services_.chain.state()); }
   void press(int index);
   juce::Rectangle<int> tunerArea() const;
+  void syncMacros(const ChainState& state);
 
   Services& services_;
   TunerFeed tuner_;
@@ -52,6 +55,11 @@ private:
   std::array<std::unique_ptr<Stomp>, kSwitches> stomps_;
   std::array<std::string, kSwitches> blocks_;  // the block a switch bypasses
   juce::String preset_, place_;
+  // Over the floor, where the window has the height: the macros in use, and
+  // the slide between two snapshots.
+  std::vector<std::unique_ptr<ParamKnob>> macros_;
+  juce::StringArray macroNames_;
+  MorphBay morph_;
 };
 
 }  // namespace t3k::ui

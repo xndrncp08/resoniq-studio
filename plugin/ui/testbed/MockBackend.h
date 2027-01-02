@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 
+#include "studio/LabShelf.h"
 #include "MockSignal.h"
 #include "backend/Backend.h"
 
@@ -39,8 +40,11 @@ public:
 
   juce::var getChainState(int knownRevision) override;
   juce::uint32 chainRevision() override;
-  bool undoChain() override { return true; }
-  bool redoChain() override { return true; }
+  // Edits stored by remember() or asOneEdit() can really be taken back.
+  bool undoChain() override { return step(undo_, redo_); }
+  bool redoChain() override { return step(redo_, undo_); }
+  // In here gains and EQs are stored too, so its undo can be tested.
+  void asOneEdit(const std::function<void()>& edits) override;
   bool resetToDefault() override { return true; }
 
   std::string loadTone(const juce::String&, const std::string&) override { return {}; }
@@ -49,13 +53,17 @@ public:
   bool swapTone(const std::string&, const juce::String&) override { return true; }
   // The fixture chain never changes, so an audition never comes up.
   bool beginAudition(const juce::String&, const std::string&) override { return false; }
-  bool commitAudition() override { return false; }
-  bool cancelAudition() override { return false; }
+  // One off the Lab's shelf does take its place.
+  bool beginAudition(const ToneShelf::Contents&, const std::string& targetId) override;
+  bool commitAudition() override;
+  bool cancelAudition() override;
+  std::unique_ptr<ToneShelf> toneShelf() override { return makeLabShelf([this] { return chain_; }, shelf); }
+  const std::shared_ptr<ShelfOptions> shelf = std::make_shared<ShelfOptions>();
   bool refreshToneMetadata(const juce::String&) override { return true; }
-  bool switchModel(const std::string&, int, const juce::var&) override { return true; }
-  bool retryModelLoad(const std::string&) override { return true; }
-  bool removeChainBlock(const std::string&) override { return true; }
-  bool reorderChainBlocks(const std::vector<std::string>&) override { return true; }
+  bool switchModel(const std::string& blockId, int modelId, const juce::var& model) override;
+  bool retryModelLoad(const std::string& blockId) override;
+  bool removeChainBlock(const std::string& blockId) override;
+  bool reorderChainBlocks(const std::vector<std::string>& order) override;
   // Moves the block between lanes like the processor, and records the call
   // so self-tests can check what a cross-lane drop asked for.
   bool moveBlockToChain(const std::string& blockId, const juce::String& side, int index) override;
@@ -71,6 +79,8 @@ public:
   bool swapChains() override { return true; }
   bool setChainBranch(const juce::String& side, const std::string& after) override;
   bool clearChainBranch() override;
+  bool setBranchMode(const juce::String& mode) override;
+  bool setBranchCrossover(double hz) override;
   bool setChainMerge(const juce::String& side, const std::string& after) override;
   bool clearChainMerge() override;
   void setStereoMode(bool enabled) override;
@@ -90,13 +100,38 @@ public:
   std::string addFxBlock(const juce::String& kind, const juce::String& side, int index) override;
   std::string insertFx(const juce::String& kind, juce::Array<juce::var>& lane, int index);
   bool setBlockFxParam(const std::string& blockId, const juce::String& param, double value) override;
+  juce::var loadCabMic(const std::string& blockId, int slot, const juce::String& toneJson) override;
+  juce::var loadCabMicFile(const std::string& blockId, int slot, const juce::File& file) override;
+  bool removeCabMic(const std::string& blockId, int slot) override;
+  bool setCabMicTimings(const std::string& blockId, const std::vector<std::pair<double, bool>>& delayMsAndInvert) override;
+  bool setCabMicParam(const std::string& blockId, int slot, const juce::String& param, const juce::var& value) override;
+  // Made-up speakers, each microphone 23 samples later than the one before.
+  std::vector<juce::AudioBuffer<float>> getCabMicIrs(const std::string& blockId) override;
+  juce::var getGroups() override;
+  juce::var saveGroup(const juce::String& name, const std::string& first, const std::string& last) override;
+  bool insertGroup(const juce::String& groupId, const juce::String& side, int index) override;
+  bool renameGroup(const juce::String& groupId, const juce::String& newName) override;
+  bool deleteGroup(const juce::String& groupId) override;
+  bool renameMacro(int index, const juce::String& name) override;
+  bool setMacroAssignment(int index, const std::string& blockId, const juce::String& target, double min, double max,
+                          const juce::String& curve) override;
+  bool removeMacroAssignment(int index, const std::string& blockId, const juce::String& target) override;
+  bool clearMacro(int index) override;
+  juce::var getMacroTargets() override;
+  bool startMorph(int from, int to) override;
+  bool stopMorph() override;
+  juce::var getMorphReport() override;
   bool selectSnapshot(int index) override;
   bool renameSnapshot(int index, const juce::String& name) override;
+  bool generateVariations(const VariationRequest& request) override;
+  bool auditionVariation(int index) override;
+  bool keepVariation(int index, int snapshot) override;
+  void discardVariations() override;
   bool setBlockSlimSize(const std::string& blockId, double slimSize) override;
   bool setBlockIrStereo(const std::string& blockId, bool stereo) override;
-  bool setBlockEqBand(const std::string&, int, const juce::var&) override { return true; }
-  bool setBlockEqEnabled(const std::string&, bool) override { return true; }
-  bool setBlockEqPre(const std::string&, bool) override { return true; }
+  bool setBlockEqBand(const std::string& blockId, int band, const juce::var& value) override;
+  bool setBlockEqEnabled(const std::string& blockId, bool enabled) override { return setBlockEq(blockId, "enabled", enabled); }
+  bool setBlockEqPre(const std::string& blockId, bool pre) override { return setBlockEq(blockId, "pre", pre); }
   bool resetBlockEq(const std::string&) override { return true; }
   bool setBlockSpectrumEnabled(const std::string&, bool) override { return true; }
   juce::var getBlockSpectrum(const std::string&) override;
@@ -138,6 +173,7 @@ public:
   void cancelMidiLearn() override;
   bool removeMidiMapping(const juce::String& targetId) override;
   bool setMidiCcMapping(const juce::String& targetId, int cc) override;
+  bool setMidiMappingOptions(const juce::String& targetId, const juce::var& options) override;
 
   juce::var getMeterLevels() override;
   // As the processor: closing the tuner clears the mute.
@@ -156,17 +192,28 @@ public:
 
   resoniq::Workstation* workstation() override;
   juce::File sessionsFolder() override;
+  juce::File labFolder() override { return sessionsFolder().getChildFile("Lab"); }
   juce::Result recordingSource(resoniq::Workstation::Source&) override;
   juce::var captureRig(juce::String& error) override;
   juce::Result applyRig(const juce::var& rig) override;
-  juce::var presetRig(const juce::String& presetId, juce::String& error) override;
-  juce::var snapshotRig(int index, juce::String& error) override;
+  juce::var captureSnapshotRig(int index, juce::String& error) override;
+  juce::var capturePresetRig(const juce::String& presetId, juce::String& error) override;
   juce::File rigFiles() override { return sessionsFolder().getChildFile("Rig files"); }
   bool keepRigFile(const juce::File& file) override { return rigFiles().createDirectory() && file.copyFileTo(rigFiles().getChildFile(file.getFileName())); }
   std::unique_ptr<resoniq::RigRenderer> makeRigRenderer() override;
   // Rigs take this long to load, for a view that is closed meanwhile.
   void slowRigs(int ms) { rigLoadMs_ = ms; }
+  void setMetrics(const juce::var& metrics) { metrics_ = metrics; }  // in place of the usual ones
+  void resetPerformanceMetrics() override { ++metricsResets_; }
+  int metricsResets() const { return metricsResets_; }
   juce::var getPerformanceMetrics() override;
+  void clearOutputRunaway() override { runaway_ = false; }
+  // As the engine cutting an output that ran away.
+  void setRunaway() { runaway_ = true; }
+  // As the engine silencing a block's broken signal, and giving up on it.
+  void setFaults(const std::string& blockId, int count) { faults_[blockId] = count; }
+  void switchOff(const std::string& blockId);
+  void setMeters(juce::var meters) { meters_ = std::move(meters); }
 
   // The workstation is the real one. This plays it `seconds` of a guitar at
   // once, as an audio device would over that time.
@@ -187,8 +234,15 @@ public:
 
 private:
   static juce::var okResult();
+  juce::DynamicObject* findBlock(const std::string& blockId);
+  juce::Array<juce::var>* mics(const std::string& blockId);
+  juce::DynamicObject* macro(int index);
+  void remember() { undo_.push_back(chain_.clone()); redo_.clear(); }
   void bumpChain();
   juce::DynamicObject& snapshots();
+  bool step(std::vector<juce::var>& from, std::vector<juce::var>& to);
+  juce::DynamicObject* paramsOf(const std::string& blockId);
+  bool setBlockEq(const std::string& blockId, const char* name, const juce::var& value);
   void notifyMidiMapChanged();
   // Set or clear the "branch" / "merge" routing.
   bool setRouting(const juce::String& routing, const juce::String& side, const std::string& after);
@@ -216,6 +270,19 @@ private:
   juce::int64 played_{0};
   juce::File sessions_;
   std::vector<juce::var> appliedRigs_;
+  std::vector<juce::var> undo_, redo_;
+  bool grouping_{false};
+  juce::var triedOver_;  // the chain without the tone under trial
+  juce::var bredFrom_;  // the lanes as they are without a variation
+  int metricsResets_{0};
+  juce::var metrics_;
+  bool runaway_ = false;
+  struct Group {
+    juce::String id, name;
+    juce::Array<juce::var> blocks;
+  };
+  std::vector<Group> groups_;
+  std::map<std::string, int> faults_;
   int rigLoadMs_ = 0;
 };
 

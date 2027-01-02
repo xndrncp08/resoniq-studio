@@ -11,7 +11,8 @@ namespace {
 using Severity = Finding::Severity;
 using Kind = Finding::Kind;
 
-juce::String text(double v, int decimals = 1) { return juce::String(v, decimals); }
+// juce::String(v, 0) writes every decimal there is.
+juce::String text(double v, int decimals = 1) { return decimals > 0 ? juce::String(v, decimals) : juce::String(juce::roundToInt(v)); }
 juce::String percent(double v) { return juce::String(juce::roundToInt(100.0 * v)) + "%"; }
 
 template <typename T>

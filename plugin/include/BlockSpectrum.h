@@ -27,6 +27,10 @@ public:
 
   BlockSpectrum();
 
+  // Called on the UI thread before taking the chain lock.
+  struct Analysis;
+  static Analysis& analysis();
+
   void prepare(double sampleRate);
 
   void setEnabled(bool shouldBeEnabled) { enabled.store(shouldBeEnabled); }
@@ -65,11 +69,7 @@ private:
   std::atomic<bool> enabled{false};
   double sampleRate = 48000.0;
 
-  // Message-thread scratch + smoothed output
-  juce::dsp::FFT fft{kFftOrder};
-  std::vector<float> windowTable;   // Hann
-  std::vector<float> fftData;       // 2 * kFftSize
-  std::vector<float> fftData1;      // 2 * kFftSize, channel 1 when independent
-  std::vector<float> smoothedDb;    // kNumBins
+  // Smoothing belongs to the block. FFT plans and analysis buffers do not.
+  std::vector<float> smoothedDb;
   juce::int64 lastAnalysisMs = 0;
 };

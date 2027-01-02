@@ -49,6 +49,7 @@ void ToneLoadFlow::select(ChainSide side, const std::string& targetId) {
 // e.g. undone away mid-flow.
 void ToneLoadFlow::addModel(ChainSide side, const std::string& insertBlockId) {
   pendingSwapId_.clear();
+  pendingMic_.reset();
   pendingInsertId_ = insertBlockId;
   if (chain_.state().severalLanes()) chain_.setActiveSide(side);
   if (onBrowse) onBrowse(false);
@@ -60,7 +61,19 @@ void ToneLoadFlow::addModel(ChainSide side, const std::string& insertBlockId) {
 void ToneLoadFlow::swapBlock(const std::string& blockId) {
   connection_.requireConnection([this, blockId] {
     pendingInsertId_.clear();
+    pendingMic_.reset();
     pendingSwapId_ = blockId;
+    if (const auto* block = chain_.state().findBlock(blockId))
+      if (const auto view = swapView(browser_, *block)) browser_.show(*view);
+    if (onBrowse) onBrowse(true);
+  });
+}
+
+// The library opens among cabinets, where the block's own tone came from.
+void ToneLoadFlow::selectMic(const std::string& blockId, int slot) {
+  connection_.requireConnection([this, blockId, slot] {
+    clearPendingTargets();
+    pendingMic_ = Mic{blockId, slot};
     if (const auto* block = chain_.state().findBlock(blockId))
       if (const auto view = swapView(browser_, *block)) browser_.show(*view);
     if (onBrowse) onBrowse(true);
@@ -83,6 +96,16 @@ void ToneLoadFlow::toneSelected(const Tone& tone) {
   const auto swapId = std::exchange(pendingSwapId_, {});
   const auto insertId = std::exchange(pendingInsertId_, {});
   const auto toneJson = tone.toJson();
+
+  if (const auto mic = std::exchange(pendingMic_, std::nullopt)) {
+    const auto problem = chain_.loadCabMic(mic->blockId, mic->slot, toneJson);
+    if (problem.isNotEmpty()) {
+      help::announce(problem);
+      if (onRefused) onRefused(problem);
+    }
+    if (onLanded) onLanded(mic->blockId);
+    return;
+  }
 
   if (!swapId.empty()) {
     if (chain_.swapTone(swapId, toneJson)) {
@@ -112,18 +135,39 @@ void ToneLoadFlow::addPedal(const FxSpec& pedal, ChainSide side, int index) {
   landed(chain_.addPedal(pedal.id, side, index), pedal.name);
 }
 
+void ToneLoadFlow::addGroup(const juce::String& id, const juce::String& name) {
+  const auto insertId = pendingInsertId_;
+  clearPendingTargets();
+  const auto side = chain_.state().sideOf(insertId).value_or(ChainSide::left);
+  const auto& lane = chain_.state().lane(side);
+  auto at = std::find_if(lane.begin(), lane.end(), [&](const ChainItem& i) { return i.blockId == insertId; });
+  if (at == lane.end()) at = std::find_if(lane.begin(), lane.end(), [](const ChainItem& i) { return i.isInsert; });
+  addGroup(id, name, side, static_cast<int>(at - lane.begin()));
+}
+
+void ToneLoadFlow::addGroup(const juce::String& id, const juce::String& name, ChainSide side, int index) {
+  clearPendingTargets();
+  const bool added = chain_.insertGroup(id, side, index);
+  const auto& lane = chain_.state().lane(side);
+  if (!added && onRefused) onRefused("Could not add " + name);
+  landed(added && juce::isPositiveAndBelow(index, static_cast<int>(lane.size())) ? lane[static_cast<size_t>(index)].blockId : std::string(), name);
+}
+
 void ToneLoadFlow::clearPendingTargets() {
   audition_.stop();
   pendingSwapId_.clear();
   pendingInsertId_.clear();
+  pendingMic_.reset();
 }
 
 void ToneLoadFlow::toggleAudition(const Tone& tone) {
+  // For a microphone it is heard in the cabinet's place.
   if (audition_.status(tone.id) != ToneAudition::Status::off) audition_.stop();
-  else audition_.start(tone, pendingSwapId_.empty() ? pendingInsertId_ : pendingSwapId_);
+  else audition_.start(tone, pendingMic_ ? pendingMic_->blockId : pendingSwapId_.empty() ? pendingInsertId_ : pendingSwapId_);
 }
 
 bool ToneLoadFlow::pickAuditioned(const Tone& tone) {
+  if (pendingMic_) return false;  // it was only heard in place of the cabinet
   const auto blockId = audition_.blockId(tone.id);  // kept under the same id
   if (!audition_.keep(tone.id)) return false;
   browser_.rememberOrigin(blockId, tone.id);

@@ -217,8 +217,7 @@ juce::var stashLocalBytes(const juce::String& filename, juce::MemoryOutputStream
   // own block (cache key, activeModelId), so collisions across different
   // files would be harmless anyway.
   juce::DynamicObject::Ptr model = new juce::DynamicObject();
-  model->setProperty("id", static_cast<int>(t3k::appdata::contentHash(decoded.getData(), decoded.getDataSize()) %
-                                            0x7ffffffe) + 1);
+  model->setProperty("id", TONE3000Processor::localModelId(decoded.getData(), decoded.getDataSize()));
   model->setProperty("name", filename.upToLastOccurrenceOf(".", false, false));
   model->setProperty("model_url", juce::URL(stash).toString(false));
   if (gear.isNotEmpty())
@@ -370,18 +369,34 @@ juce::var localToneError(const juce::String& title, const juce::String& message)
 
 }  // namespace
 
-juce::String TONE3000Processor::localIrTone(const juce::File& file, juce::String& error) {
-  if (!file.hasFileExtension("wav"))
-    error = "Only .wav files are impulse responses";
-  else if (file.getSize() > kMaxLocalFileBytes)
+int TONE3000Processor::localModelId(const void* data, size_t size) {
+  return static_cast<int>(t3k::appdata::contentHash(data, size) % 0x7ffffffe) + 1;
+}
+
+juce::String TONE3000Processor::localTone(const juce::File& file, juce::MemoryOutputStream& bytes, juce::String& error) {
+  if (bytes.getDataSize() > static_cast<size_t>(kMaxLocalFileBytes)) {
     error = "File is too large";
-  if (error.isNotEmpty())
     return {};
-  const juce::var model = stashLocalFileFromDisk(file, error);
+  }
+  const juce::var model = stashLocalBytes(file.getFileName(), bytes, error);
   if (!model.isObject())
     return {};
-  return juce::JSON::toString(
-      juce::var(makeLocalTone(file.getFileNameWithoutExtension(), false, {model}).get()));
+  return juce::JSON::toString(juce::var(
+      makeLocalTone(file.getFileNameWithoutExtension(), file.hasFileExtension("nam"), {model}).get()));
+}
+
+juce::String TONE3000Processor::localIrTone(const juce::File& file, juce::String& error) {
+  if (!file.hasFileExtension("wav")) {
+    error = "Only .wav files are impulse responses";
+    return {};
+  }
+  juce::FileInputStream in(file);
+  juce::MemoryOutputStream bytes;
+  if (!in.openedOk() || bytes.writeFromInputStream(in, kMaxLocalFileBytes + 1) <= 0) {
+    error = "Couldn't read the file";
+    return {};
+  }
+  return localTone(file, bytes, error);
 }
 
 float TONE3000Processor::computeIrNormalizationGain(const juce::File& irFile,
@@ -852,19 +867,22 @@ std::vector<uint8_t> TONE3000Processor::fetchModelFromUrl(const juce::String& mo
   if (!stream) {
     juce::Logger::writeToLog("[ModelLoader] Failed to open stream for model URL (network down or "
                              "unreachable, last HTTP status " + juce::String(statusCode) +
-                             "): " + modelUrl);
+                             "): " + url.getOrigin());
     return {};
   }
 
   if (statusCode < 200 || statusCode >= 300) {
     juce::Logger::writeToLog("[ModelLoader] Model URL returned HTTP " + juce::String(statusCode) +
-                             ": " + modelUrl);
+                             ": " + url.getOrigin());
     return {};
   }
 
-  juce::MemoryBlock memoryBlock;
+  std::vector<uint8_t> result;
+  const auto length = stream->getTotalLength();
+  if (length > 0 && length <= 16 * 1024 * 1024)
+    result.reserve(static_cast<size_t>(length));
   const size_t blockSize = 8192;
-  char buffer[blockSize];
+  uint8_t buffer[blockSize];
 
   // The connection timeout above only covers the connect; a stalled response
   // body would otherwise pin a loader thread forever (an eternal "loading"
@@ -873,26 +891,25 @@ std::vector<uint8_t> TONE3000Processor::fetchModelFromUrl(const juce::String& mo
 
   while (!stream->isExhausted()) {
     if (juce::Time::getMillisecondCounter() > readDeadline) {
-      juce::Logger::writeToLog("[ModelLoader] Model download timed out: " + modelUrl);
+      juce::Logger::writeToLog("[ModelLoader] Model download timed out: " + url.getOrigin());
       return {};
     }
-    int bytesRead = stream->read(buffer, blockSize);
+    const auto bytesRead = stream->read(buffer, blockSize);
     if (bytesRead > 0) {
-      memoryBlock.append(buffer, bytesRead);
+      result.insert(result.end(), buffer, buffer + bytesRead);
     } else {
       break;
     }
   }
 
-  if (memoryBlock.getSize() == 0) {
-    juce::Logger::writeToLog("[ModelLoader] Downloaded 0 bytes from model URL: " + modelUrl);
+  if (result.empty() || (length > 0 && result.size() < static_cast<size_t>(length))) {
+    juce::Logger::writeToLog("[ModelLoader] Incomplete model download from " + url.getOrigin());
     return {};
   }
 
-  DBG("Successfully downloaded " << memoryBlock.getSize() << " bytes");
-
-  std::vector<uint8_t> result(memoryBlock.getSize());
-  std::memcpy(result.data(), memoryBlock.getData(), memoryBlock.getSize());
+  juce::Logger::writeToLog("[ModelLoader] " + juce::String(extraHeaders.isNotEmpty() ? "Authorized" : "Public") +
+                           " download HTTP " + juce::String(statusCode) + ", " +
+                           juce::String(static_cast<juce::int64>(result.size())) + " bytes");
 
   return result;
 }
@@ -1264,7 +1281,7 @@ void TONE3000Processor::requestChainEditFadeAndWait() {
   // so a timed-out fade can't leave the chain muted.
   const juce::uint32 deadline = juce::Time::getMillisecondCounter() + 250;
   while (juce::Time::getMillisecondCounter() < deadline) {
-    juce::Thread::sleep(2);
+    juce::Thread::sleep(1);
     if (chainEditFadeDone.load())
       return;
   }
@@ -1303,14 +1320,18 @@ void TONE3000Processor::releaseChainEditFadeWhenLoadsSettle() {
           loadsQueued = true;
   }
 
+  // Staged engines enter fully wet. No worker dispatch, queueing behind
+  // unrelated model loads or post-load grace is needed for this path.
+  if (!loadsQueued) {
+    finishChainEditFade(generation, false);
+    return;
+  }
+
   struct ReleaseJob : public juce::ThreadPoolJob {
     TONE3000Processor& processor;
     const int generation;
-    const bool loadsQueued;
-
-    ReleaseJob(TONE3000Processor& p, int gen, bool loads)
-        : ThreadPoolJob("Chain Edit Fade Release"), processor(p), generation(gen),
-          loadsQueued(loads) {}
+    ReleaseJob(TONE3000Processor& p, int gen)
+        : ThreadPoolJob("Chain Edit Fade Release"), processor(p), generation(gen) {}
 
     JobStatus runJob() override {
       constexpr juce::uint32 kStallMs = 2000;
@@ -1344,35 +1365,34 @@ void TONE3000Processor::releaseChainEditFadeWhenLoadsSettle() {
                                        processor.chainEditFadeHoldDeadlineMs.load())
             break;
         }
-        juce::Thread::sleep(20);
+        juce::Thread::sleep(5);
       }
 
-      // A freshly applied block enters through its own ~25 ms splice-in fade
-      // *from dry* (wetFadeGain, the continuity-preserving entry for live
-      // loads). Let that finish under the mute, or a partial-dry sliver of
-      // the last block's entry overlaps the glide-in. Skipped when this
-      // restore queued nothing; a settings-only restore releases
-      // immediately.
-      if (loadsQueued)
-        juce::Thread::sleep(60);
-
-      juce::ScopedLock lock(processor.chainMutex);
-      if (processor.chainEditFadeHoldGeneration.load() == generation) {
-        processor.chainEditFadePending.store(false);
-        // Request-to-release time of this restore's mute (see
-        // getLastChainEditMute).
-        const int mutedMs = static_cast<int>(juce::Time::getMillisecondCounter() -
-                                             processor.chainEditFadeStartMs.load());
-        processor.lastChainEditMuteMs.store(mutedMs);
-        processor.lastChainEditMuteWaitedOnLoads.store(loadsQueued);
-        juce::Logger::writeToLog("[ChainEdit] Output muted for " + juce::String(mutedMs) +
-                                 " ms" + (loadsQueued ? " (waited on model loads)" : ""));
-      }
+      // Live loads enter from dry over kWetFadeSeconds. Give the last
+      // block that ramp and one device buffer before bringing up output.
+      const double rate = processor.getSampleRate();
+      const int bufferMs = rate > 0 ? static_cast<int>(std::ceil(1000.0 * processor.getBlockSize() / rate)) : 35;
+      juce::Thread::sleep(juce::roundToInt(1000.0 * kWetFadeSeconds) + bufferMs);
+      processor.finishChainEditFade(generation, true);
       return jobHasFinished;
     }
   };
 
-  loadingThreadPool.addJob(new ReleaseJob(*this, generation, loadsQueued), true);
+  loadingThreadPool.addJob(new ReleaseJob(*this, generation), true);
+}
+
+void TONE3000Processor::finishChainEditFade(int generation, bool waited) {
+  int elapsed;
+  {
+    juce::ScopedLock lock(chainMutex);
+    if (chainEditFadeHoldGeneration.load() != generation) return;
+    elapsed = static_cast<int>(juce::Time::getMillisecondCounter() - chainEditFadeStartMs.load());
+    lastChainEditMuteMs.store(elapsed);
+    lastChainEditMuteWaitedOnLoads.store(waited);
+    chainEditFadePending.store(false);
+  }
+  juce::Logger::writeToLog("[ChainEdit] Fade request to release: " + juce::String(elapsed) +
+                           " ms" + (waited ? " (waited on model loads)" : ""));
 }
 
 void TONE3000Processor::applyPreparedModelToChainBlock(ChainBlock& block, ChainBlockType newType,

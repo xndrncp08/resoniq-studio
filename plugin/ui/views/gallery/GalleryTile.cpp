@@ -155,6 +155,7 @@ void GalleryTile::mouseUp(const juce::MouseEvent& e) {
     closeMenu();
     return;
   }
+  if (auto* h = host(); h != nullptr && e.mods.isShiftDown()) return h->tileExtend(*this);
   open();
 }
 

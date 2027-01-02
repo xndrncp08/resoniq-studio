@@ -368,6 +368,22 @@ TEST(ProcessorTest, RestoredNamsBeforePrepareMatchNamsLoadedAtFourTimes) {
   EXPECT_LT(maxDiff, 1e-5f);
 }
 
+TEST(ProcessorTest, CheckedRestoreReportsTheActualResult) {
+  TONE3000Processor proc;
+  juce::MemoryBlock bytes;
+  proc.getStateInformation(bytes);
+  ASSERT_TRUE(proc.loadStateChecked(bytes.getData(), static_cast<int>(bytes.getSize())));
+  EXPECT_FALSE(proc.loadStateChecked(nullptr, 0));
+  EXPECT_FALSE(proc.loadStateChecked("random", 6));
+  bytes.reset();
+  {
+    juce::MemoryOutputStream stream(bytes, false);
+    stream.write("T3KB", 4);
+    juce::ValueTree("Unrelated").writeToStream(stream);
+  }
+  EXPECT_FALSE(proc.loadStateChecked(bytes.getData(), static_cast<int>(bytes.getSize())));
+}
+
 TEST(ProcessorTest, IgnoresGarbageLegacyAndNewerSchemaState) {
   // setStateInformation must leave the current state untouched for anything
   // it can't own: random bytes, the retired XML format (no T3KB magic), and

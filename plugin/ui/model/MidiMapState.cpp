@@ -12,8 +12,15 @@ MidiMapState MidiMapState::parse(const juce::var& v) {
   s.learnTargetId = str(v, "learnTargetId");
   s.mappings = list<MidiMapping>(v, "mappings", [](const juce::var& m) {
     return MidiMapping{str(m, "targetId"),
+                       str(m, "source", "cc") == "pc" ? MidiSource::program :
                        str(m, "source", "cc") == "note" ? MidiSource::note : MidiSource::cc,
-                       integer(m, "number")};
+                       integer(m, "number"),
+                       num(m, "min", 0),
+                       num(m, "max", 1),
+                       boolean(m, "invert"),
+                       str(m, "curve", "linear"),
+                       str(m, "mode", "absolute"),
+                       boolean(m, "highRes")};
   });
   return s;
 }

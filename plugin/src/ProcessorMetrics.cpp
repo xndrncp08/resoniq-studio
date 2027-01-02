@@ -3,12 +3,19 @@
 
 namespace {
 
-void addLoad(juce::DynamicObject& o, const LoadMeter& meter) {
-  o.setProperty("smoothedUs", meter.getSmoothedMicros());
-  o.setProperty("peakUs", meter.getPeakMicros());
-  o.setProperty("smoothedPercent", 100.0f * meter.getSmoothedLoad());
-  o.setProperty("peakPercent", 100.0f * meter.getPeakLoad());
-}
+struct LoadReading {
+  explicit LoadReading(const LoadMeter& meter)
+      : average(meter.getSmoothedMicros()), peak(meter.getPeakMicros()),
+        load(meter.getSmoothedLoad()), peakLoad(meter.getPeakLoad()) {}
+
+  void write(juce::DynamicObject& o) const {
+    o.setProperty("smoothedUs", average);
+    o.setProperty("peakUs", peak);
+    o.setProperty("smoothedPercent", 100.0f * load);
+    o.setProperty("peakPercent", 100.0f * peakLoad);
+  }
+  float average, peak, load, peakLoad;
+};
 
 }  // namespace
 
@@ -28,7 +35,7 @@ juce::var TONE3000Processor::getPerformanceMetrics() const {
   root->setProperty("budgetUs", 1.0e6 * maxBlockSize / hostSampleRate);
 
   juce::DynamicObject::Ptr callback = new juce::DynamicObject();
-  addLoad(*callback, callbackLoad.time);
+  LoadReading(callbackLoad.time).write(*callback);
   callback->setProperty("callbacks", static_cast<juce::int64>(callbackLoad.callbacks.load()));
   callback->setProperty("overBudget", static_cast<juce::int64>(callbackLoad.overBudget.load()));
   root->setProperty("callback", juce::var(callback.get()));
@@ -47,22 +54,35 @@ juce::var TONE3000Processor::getPerformanceMetrics() const {
   output->setProperty("nonFiniteEvents", static_cast<juce::int64>(outputGuard.getNonFiniteEvents()));
   root->setProperty("output", juce::var(output.get()));
 
-  juce::Array<juce::var> blocks;
+  // Build the UI payload after releasing the lock shared with the audio thread.
+  struct Reading {
+    std::string id;
+    ChainSide side;
+    LoadReading time;
+    juce::int64 inputClips, outputClips, faults;
+  };
+  std::vector<Reading> readings;
+  readings.reserve(32);
   {
     juce::ScopedLock lock(chainMutex);
     for (const ChainSide side : kChainSides)
       for (const auto& block : lane(side)) {
-        if (block->type == ChainBlockType::INSERT)
-          continue;
-        juce::DynamicObject::Ptr row = new juce::DynamicObject();
-        row->setProperty("blockId", juce::String(block->id));
-        row->setProperty("lane", chainSideName(side));
-        addLoad(*row, block->load.time);
-        row->setProperty("inputClips", static_cast<juce::int64>(block->load.inputClips.load()));
-        row->setProperty("outputClips", static_cast<juce::int64>(block->load.outputClips.load()));
-        row->setProperty("faults", static_cast<juce::int64>(block->load.faults.load()));
-        blocks.add(juce::var(row.get()));
+        if (block->type == ChainBlockType::INSERT) continue;
+        const auto& load = block->load;
+        readings.push_back({block->id, side, LoadReading(load.time), load.inputClips.load(),
+                            load.outputClips.load(), load.faults.load()});
       }
+  }
+  juce::Array<juce::var> blocks;
+  for (const auto& reading : readings) {
+    juce::DynamicObject::Ptr row = new juce::DynamicObject();
+    row->setProperty("blockId", juce::String(reading.id));
+    row->setProperty("lane", chainSideName(reading.side));
+    reading.time.write(*row);
+    row->setProperty("inputClips", reading.inputClips);
+    row->setProperty("outputClips", reading.outputClips);
+    row->setProperty("faults", reading.faults);
+    blocks.add(juce::var(row.get()));
   }
   root->setProperty("blocks", blocks);
   return root.get();

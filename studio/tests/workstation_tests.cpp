@@ -180,6 +180,47 @@ TEST(Workstation, RefusesToRecordAtTheWrongRate) {
   EXPECT_FALSE(studio.transport.isPlaying());
 }
 
+TEST(Workstation, TapsTheGuitarAndTheRigInLine) {
+  Workstation studio;
+  Device device(studio);
+  std::array<std::vector<float>, AudioTap::kChannels> got;
+  for (auto& c : got) c.resize(8192);
+  float* const to[]{got[0].data(), got[1].data(), got[2].data(), got[3].data()};
+  std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  EXPECT_EQ(studio.tap.read(to, 8192), 0) << "off until it is asked for";
+  studio.tap.setEnabled(true);
+  int have = 0;
+  device.until([&] {
+    float* const next[]{to[0] + have, to[1] + have, to[2] + have, to[3] + have};
+    return (have += studio.tap.read(next, 8192 - have)) == 8192;
+  });
+  device.stop();
+  int wrong = 0;
+  for (std::size_t i = Device::kRigLatency; i < 8192; ++i) wrong += got[0][i] != 0.5f * got[2][i - Device::kRigLatency];
+  EXPECT_EQ(wrong, 0);
+  EXPECT_EQ(device.heapCalls.load(), 0);
+}
+
+TEST(Workstation, LooksAtTheOutputOrAtTheInput) {
+  Workstation studio;
+  Device device(studio);
+  studio.microscope.setEnabled(true);
+  const auto level = [&] {
+    for (int i = 0; i < 4000; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      if (studio.microscope.update() && studio.microscope.reading().rmsDb) return *studio.microscope.reading().rmsDb;
+    }
+    return 0.0f;
+  };
+  const float out = level();
+  EXPECT_FALSE(studio.isWatchingInput());
+  studio.watchInput(true);
+  while (studio.microscope.update() && studio.microscope.reading().rmsDb) {}
+  EXPECT_NEAR(level() - out, 6.0f, 0.5f) << "the rig halves what comes in";
+  device.stop();
+  EXPECT_EQ(device.heapCalls.load(), 0);
+}
+
 TEST(Workstation, ShowsARecordingAsItGrows) {
   TempFolder temp;
   Workstation studio;

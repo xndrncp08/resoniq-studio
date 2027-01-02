@@ -123,6 +123,7 @@ public:
       settings page refreshes without polling. */
   std::function<void()> onChanged;
   /** Program change n arrived (post channel filter). */
+  std::function<void(const juce::String&)> onPresetSelect;
   std::function<void(int program)> onProgramChange;
   /** A mapped block-power control fired for the given chain position
       (rightLane = the Right lane's Nth tone block, stereo mode only). */
@@ -154,10 +155,10 @@ public:
                                                    "looperUndo",    "looperClear",     "backingPlay"};
 
 private:
-  enum class Source : int { cc = 0, note = 1 };
+  enum class Source : int { cc = 0, note = 1, program = 2 };
   enum class Mode : int { absolute = 0, toggle = 1, momentary = 2 };
   enum class Kind : int { parameter = 0, blockPower = 1, stereoMode = 2, presetStep = 3, tuner = 4, scene = 5,
-                            sceneStep = 6, tapTempo = 7, studio = 8 };
+                            sceneStep = 6, tapTempo = 7, studio = 8, preset = 9 };
 
   /** Virtual target id for the chain's stereo on/off (chain state, not an
       APVTS parameter; the UI catalog uses the same id). */
@@ -193,7 +194,7 @@ private:
     int lastCcValue = -1;
 
     bool isTrigger() const {
-      return kind == Kind::presetStep || kind == Kind::scene || kind == Kind::sceneStep ||
+      return kind == Kind::preset || kind == Kind::presetStep || kind == Kind::scene || kind == Kind::sceneStep ||
              kind == Kind::tapTempo || kind == Kind::studio;
     }
     // Where a control at `position` (0..1) puts the target.
@@ -209,9 +210,9 @@ private:
   static bool readOptions(Mapping& mapping, const Options& from);
 
   static Source sourceFromString(const juce::String& s) {
-    return s == "note" ? Source::note : Source::cc;
+    return s == "pc" ? Source::program : s == "note" ? Source::note : Source::cc;
   }
-  static const char* sourceToString(Source s) { return s == Source::note ? "note" : "cc"; }
+  static const char* sourceToString(Source s) { return s == Source::program ? "pc" : s == Source::note ? "note" : "cc"; }
 
   /** Parsed block-power target: index -1 for anything else. */
   struct BlockPowerTarget {
@@ -229,7 +230,8 @@ private:
   static int studioTargetFor(const juce::String& targetId);
 
   bool isValidTarget(const juce::String& targetId) const {
-    return blockPowerTargetFor(targetId).index >= 0 || targetId == kStereoTarget ||
+    return (targetId.startsWith("preset:") && targetId.length() > 7) ||
+           blockPowerTargetFor(targetId).index >= 0 || targetId == kStereoTarget ||
            sceneTargetFor(targetId) >= 0 || studioTargetFor(targetId) >= 0 ||
            targetId == kPresetPrevTarget || targetId == kPresetNextTarget ||
            targetId == kScenePrevTarget || targetId == kSceneNextTarget ||
@@ -265,7 +267,10 @@ private:
   juce::String learnTargetId;
 
   // Audio → message thread deliveries (see class comment).
-  std::atomic<int> pendingProgram{-1};  // last PC wins
+  // 0..127 select by bank order. Learned destinations stay in the locked
+  // map so the audio thread never needs to copy or release a preset ID.
+  static constexpr int kDirect = 128;
+  std::atomic<int> pendingProgram{-1};
   // XOR-coalesced block-power toggles, bit = block position, one mask per lane.
   std::atomic<juce::uint64> pendingBlockToggles{0};
   std::atomic<juce::uint64> pendingRightBlockToggles{0};

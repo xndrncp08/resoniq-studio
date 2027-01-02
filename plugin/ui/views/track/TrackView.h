@@ -60,6 +60,8 @@ private:
   void closeLowerSoon();
   void openSessionMenu();
   void openBackups();
+  void openRigTimeline(int offset = 0);
+  void saveOrRestoreRig(const juce::File& file, const juce::String& id);
   void choose(const juce::String& title, const juce::File& at, const juce::String& kinds, int flags, std::function<void(const juce::Array<juce::File>&)> then);
   void chooseSession();
   void chooseAudio(const juce::String& trackId);

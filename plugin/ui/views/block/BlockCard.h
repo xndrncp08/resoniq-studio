@@ -4,6 +4,7 @@
 //     info panel under them while it is open) over the model picker
 //   trims:  In, Mix and Out between their meters (Out carries NAM normalize
 //     or an IR's stereo/mono state)
+//   mics:   in front of a cabinet, under the trims (rig/CabLab.h)
 //   EQ:     its power, PRE and view, over BlockEqView
 // The owner scrolls it: heightFor() says how tall it is at a width.
 // Controls hold optimistic values and native converges via chain resyncs
@@ -40,13 +41,16 @@
 #include "widgets/AccessibleGroup.h"
 #include "widgets/SegmentedText.h"
 #include "widgets/ToneImage.h"
+#include "views/rig/CabLab.h"
+#include "views/rig/ReductionMeter.h"
 
 namespace t3k::ui {
 
 class BlockCard : public juce::Component,
                   private ToneSession::Listener,
                   private UiPrefs::Listener,
-                  private ToneIdentity::Listener {
+                  private ToneIdentity::Listener,
+                  private MacroLearn::Listener {
 public:
   static constexpr int kPad = 16;
 
@@ -75,6 +79,7 @@ private:
   void sessionChanged() override;
   void prefChanged(const juce::String& key) override;
   void toneIdentityChanged() override;
+  void macroLearnChanged() override { syncMarks(); }
 
   void buildHeader();
   void buildBody();
@@ -88,6 +93,8 @@ private:
   void syncHeader();
   void syncMeta();
   void syncModelSelect();
+  void syncLab();
+  void syncMarks();  // the macros that hold these knobs
   void setShowEq(bool show);
   void setShowInfo(bool show);
 
@@ -100,7 +107,8 @@ private:
   // The tone has a TONE3000 page: info, share and favorite apply.
   bool inCatalog() const { return block_.tone.inCatalog(); }
   bool authenticated() const { return services_.session.authenticated(); }
-  bool modelBusy() const { return block_.modelLoading || (!block_.loaded && !block_.loadFailed); }
+  bool modelFailed() const { return block_.loadFailed || block_.switchedOff(); }
+  bool modelBusy() const { return block_.modelLoading || (!block_.loaded && !modelFailed()); }
   bool showsNormalize() const;
   bool normalizeOverridden() const;
   bool showsIrImage() const;
@@ -149,6 +157,7 @@ private:
   ChromeIconButton normalize_{Icon::Equal, ChromeIconButton::Tone::power, help::Key::blockNormalize};
   std::unique_ptr<IrImageButton> irImage_;
   std::unique_ptr<PedalPanel> pedal_;  // in place of artwork, meta and picker
+  std::unique_ptr<ReductionMeter> reduction_;  // a compressor's or a limiter's
   juce::Component imageFrame_;
   int eqTop_ = 0;  // the EQ bar's top edge
   ToneImage image_;
@@ -159,6 +168,7 @@ private:
   ModelSelect select_;
   BusyOverlay infoBusy_{BusyOverlay::Align::centre};
   std::unique_ptr<BlockEqView> eqEditor_;
+  std::unique_ptr<CabLab> lab_;
 
   // Optimistic UI state
   bool enabled_ = true, normalizeOn_ = true, slimFull_ = false;

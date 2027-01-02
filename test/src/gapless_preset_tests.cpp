@@ -79,15 +79,23 @@ struct AudioRunner {
     const auto period = std::chrono::nanoseconds(static_cast<long long>(1e9 * kBlock / kFs));
     auto next = std::chrono::steady_clock::now();
     int offset = 0;
+    float previous = 0;
     while (!stop.load()) {
       buffer.copyFrom(0, 0, sine.data() + offset, kBlock);
       buffer.copyFrom(1, 0, sine.data() + offset, kBlock);
       offset = (offset + kBlock) % static_cast<int>(sine.size());
       proc.processBlock(buffer, midi);
       const float peak = buffer.getMagnitude(0, 0, kBlock);
+      float step = 0;
+      for (int i = 0; i < kBlock; ++i) {
+        const float sample = buffer.getSample(0, i);
+        step = std::isfinite(sample) ? std::max(step, std::abs(sample - previous)) : INFINITY;
+        previous = sample;
+      }
       {
         std::lock_guard<std::mutex> lock(mutex);
         peaks.push_back(peak);
+        steps.push_back(step);
       }
       next += period;
       std::this_thread::sleep_until(next);
@@ -106,7 +114,7 @@ struct AudioRunner {
 
   TONE3000Processor& proc;
   std::vector<float> sine;
-  std::vector<float> peaks;
+  std::vector<float> peaks, steps;
   std::mutex mutex;
   std::atomic<bool> stop{false};
   std::thread thread;
@@ -190,6 +198,16 @@ TEST(GaplessPresetTest, LiveSwitchMutesOnlyForTheSplice) {
   EXPECT_FALSE(mute.waitedOnLoads)
       << "output muted " << mute.ms << " ms (silent " << quietMs << " ms)\n"
       << logTail();
+
+  // A splice must not cut across the waveform. Include steps at buffer
+  // boundaries and compare to the louder of the two 250 Hz fixture rigs.
+  {
+    std::lock_guard<std::mutex> lock(audio.mutex);
+    const float largest = *std::max_element(audio.steps.begin() + static_cast<std::ptrdiff_t>(switchStart), audio.steps.end());
+    const float level = *std::max_element(audio.peaks.begin(), audio.peaks.end());
+    RecordProperty("largestStepPercent", static_cast<int>(100 * largest / level));
+    EXPECT_LT(largest, 0.20f * level);
+  }
 
   // B is live and sounding.
   const auto tail = audio.peaksFrom(audio.blockCount() - 20);

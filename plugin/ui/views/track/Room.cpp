@@ -313,7 +313,7 @@ void Room::addLive() {
 
 void Room::addSnapshot(int index) {
   juce::String error;
-  const auto rig = desk_.studio.backend().snapshotRig(index, error);
+  const auto rig = desk_.studio.backend().captureSnapshotRig(index, error);
   const auto& named = desk_.services.chain.state().snapshotNames[static_cast<std::size_t>(index)];
   const auto letter = juce::String::charToString(static_cast<juce::juce_wchar>('A' + index));
   add(rig, named.isNotEmpty() ? named : (rigName(rig) + " " + letter).trim(), error);
@@ -321,7 +321,7 @@ void Room::addSnapshot(int index) {
 
 void Room::addPreset(const juce::String& presetId, const juce::String& name) {
   juce::String error;
-  const auto rig = desk_.studio.backend().presetRig(presetId, error);
+  const auto rig = desk_.studio.backend().capturePresetRig(presetId, error);
   add(rig, name, error);
 }
 

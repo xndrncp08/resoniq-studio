@@ -133,6 +133,23 @@ bool TONE3000Processor::setCabMicParam(const std::string& blockId, int slot,
   return true;
 }
 
+bool TONE3000Processor::setCabMicTimings(const std::string& blockId,
+                                         const std::vector<CabMicTiming>& timings) {
+  juce::ScopedLock lock(chainMutex);
+  ChainBlock* block = findBlockById(blockId);
+  if (!isCabinet(block) || timings.size() != block->cab.mics.size())
+    return false;
+  auto next = block->cab.mics;
+  for (size_t i = 0; i < timings.size(); ++i)
+    if (!next[i].mic.set("delay", timings[i].delayMs) || !next[i].mic.set("invert", timings[i].invert))
+      return false;
+  pushChainHistory();
+  block->cab.mics = std::move(next);
+  cabChanged(*block);
+  bumpChainRevision();
+  return true;
+}
+
 std::vector<juce::AudioBuffer<float>> TONE3000Processor::getCabMicIrs(
     const std::string& blockId) const {
   CabRig cab;

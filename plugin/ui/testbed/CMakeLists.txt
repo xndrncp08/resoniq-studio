@@ -40,6 +40,8 @@ file(GLOB STUDIO_AREAS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/studio/*.c
 
 target_sources(UiTestbed PRIVATE
     ${FX_SOURCES}
+    # The cabinet lab draws the blend with the maths that plays it.
+    ../../src/CabBlend.cpp
     ${STUDIO_AREAS}
     Main.cpp
     Bench.h

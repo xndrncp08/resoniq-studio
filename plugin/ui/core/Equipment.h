@@ -26,7 +26,7 @@ struct Shot {
 struct Cache {
   struct Entry {
     juce::String name;
-    int width = 0;  // device px
+    int width = 0, height = 0;  // device px, zero height keeps the source aspect
     juce::Image image;
     juce::uint32 lastUse = 0;
   };

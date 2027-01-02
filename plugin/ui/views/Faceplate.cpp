@@ -9,6 +9,7 @@
 #include "core/Icons.h"
 #include "core/Paint.h"
 #include "core/Theme.h"
+#include "rig/MacroTargets.h"
 #include "widgets/Clickable.h"
 #include "widgets/Popover.h"
 
@@ -19,9 +20,9 @@ namespace {
 constexpr int kHeadingY = 9, kHeadingHeight = 14;
 constexpr int kFootPad = 10;
 constexpr int kModulePad = 18;  // each side of a module's controls, with room for everything
-constexpr int kLeastPad = 10;   // in a narrow window
+constexpr int kLeastPad = 6;    // in a narrow window
 constexpr int kMostPad = 44;    // at the most: past it the modules keep to the middle
-constexpr float kLeastScale = 0.8f;  // narrower still the plate shrinks to this, and only then scrolls
+constexpr float kLeastScale = 0.72f;  // narrower still the plate shrinks to this, and only then scrolls
 constexpr int kGroupGap = 10;   // knob ↔ companion within a group
 constexpr int kToneGap = 18;    // between the three tone knobs
 constexpr int kLadderHeight = 74, kLadderGap = 14;
@@ -359,16 +360,20 @@ Faceplate::Faceplate(Services& services)
   services_.prefs.addListener(this);
   services_.chain.addListener(this);
   services_.autoBalance.addListener(this);
+  services_.macroLearn.addListener(this);
   syncFlags();
 }
 
 Faceplate::~Faceplate() {
+  services_.macroLearn.removeListener(this);
   services_.autoBalance.removeListener(this);
   services_.chain.removeListener(this);
   services_.prefs.removeListener(this);
 }
 
 void Faceplate::autoMeasureChanged() { autoBalance_.setOn(services_.autoBalance.listening()); }
+
+void Faceplate::macroLearnChanged() { macro::markKnobs(*board_, services_.chain.state(), services_.macroLearn.armed() >= 0); }
 
 void Faceplate::prefChanged(const juce::String& key) {
   if (key == UiPrefs::kShowGateControl || key == UiPrefs::kShowPitchControl) syncFlags();
@@ -433,6 +438,7 @@ void Faceplate::syncFlags() {
   autoBalance_.setVisible(stereoChains || dualMono);
   autoBalance_.setOn(services_.autoBalance.listening());
   balance_.setVisible(balanceActive);
+  macroLearnChanged();
   if ((autoBalance_.isVisible() || balance_.isVisible()) != companions) layOutBoard();  // a narrow one gave their place away
   syncMeters();
 }

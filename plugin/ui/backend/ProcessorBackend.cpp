@@ -58,6 +58,7 @@ juce::uint32 ProcessorBackend::chainRevision() { return processor_.getCurrentCha
 bool ProcessorBackend::undoChain() { return processor_.undoChain(); }
 bool ProcessorBackend::redoChain() { return processor_.redoChain(); }
 bool ProcessorBackend::resetToDefault() { return processor_.resetToDefault(); }
+void ProcessorBackend::asOneEdit(const std::function<void()>& edits) { processor_.asOneEdit(edits); }
 
 // Chain mutations
 std::string ProcessorBackend::loadTone(const juce::String& toneJson,
@@ -78,6 +79,10 @@ bool ProcessorBackend::swapTone(const std::string& blockId, const juce::String& 
 bool ProcessorBackend::beginAudition(const juce::String& toneJson, const std::string& targetId) {
   return processor_.beginAudition(toneJson, targetId);
 }
+bool ProcessorBackend::beginAudition(const ToneShelf::Contents& contents, const std::string& targetId) {
+  return !contents.bytes.empty() && processor_.beginAudition(contents.tone, targetId, contents.bytes);
+}
+std::unique_ptr<ToneShelf> ProcessorBackend::toneShelf() { return processor_.toneShelf(); }
 bool ProcessorBackend::commitAudition() { return processor_.commitAudition(); }
 bool ProcessorBackend::cancelAudition() { return processor_.cancelAudition(); }
 bool ProcessorBackend::refreshToneMetadata(const juce::String& toneJson) {
@@ -114,6 +119,8 @@ bool ProcessorBackend::setChainBranch(const juce::String& side, const std::strin
   return processor_.setChainBranch(side, afterBlockId);
 }
 bool ProcessorBackend::clearChainBranch() { return processor_.clearChainBranch(); }
+bool ProcessorBackend::setBranchMode(const juce::String& mode) { return processor_.setBranchMode(mode); }
+bool ProcessorBackend::setBranchCrossover(double hz) { return processor_.setBranchCrossover(hz); }
 bool ProcessorBackend::setChainMerge(const juce::String& side, const std::string& afterBlockId) {
   return processor_.setChainMerge(side, afterBlockId);
 }
@@ -150,6 +157,14 @@ bool ProcessorBackend::selectSnapshot(int index) { return processor_.selectScene
 bool ProcessorBackend::renameSnapshot(int index, const juce::String& name) {
   return processor_.renameScene(index, name);
 }
+bool ProcessorBackend::generateVariations(const VariationRequest& r) {
+  static_assert(kMaxVariations == TONE3000Processor::kMaxVariations && kParentLive == TONE3000Processor::kParentLive &&
+                kParentNone == TONE3000Processor::kParentNone && kParentVariation == TONE3000Processor::kParentVariation);
+  return processor_.generateVariations({r.seed, r.amount, r.count, r.parentA, r.parentB, r.lockedBlocks, r.lockGains, r.lockEq, r.lockEffects});
+}
+bool ProcessorBackend::auditionVariation(int index) { return processor_.auditionVariation(index); }
+bool ProcessorBackend::keepVariation(int index, int snapshot) { return processor_.keepVariation(index, snapshot); }
+void ProcessorBackend::discardVariations() { processor_.discardVariations(); }
 
 // Per-block params / EQ / spectrum
 bool ProcessorBackend::setBlockParam(const std::string& blockId, const juce::String& param,
@@ -278,6 +293,12 @@ juce::var ProcessorBackend::openMicSettings() {
 juce::var ProcessorBackend::setMidiInputEnabled(const juce::String& id, bool enabled) {
   return withAudioSettings([&](auto& s) { return s.setMidiInputEnabled(id, enabled); });
 }
+juce::var ProcessorBackend::midiProfile(bool save) {
+  return withAudioSettings([&](auto& s) { return s.midiProfile(save); });
+}
+juce::String ProcessorBackend::midiMonitor() {
+  return audioSettings_ ? audioSettings_->midiMonitor() : juce::String();
+}
 juce::var ProcessorBackend::openBluetoothMidiPairing() {
   return withAudioSettings([](auto& s) { return s.openBluetoothMidiPairing(); });
 }
@@ -299,6 +320,9 @@ void ProcessorBackend::startMidiLearn(const juce::String& targetId) {
 void ProcessorBackend::cancelMidiLearn() { processor_.midiMapper.cancelLearn(); }
 bool ProcessorBackend::removeMidiMapping(const juce::String& targetId) {
   return processor_.midiMapper.removeMapping(targetId);
+}
+bool ProcessorBackend::setMidiMappingOptions(const juce::String& targetId, const juce::var& options) {
+  return processor_.midiMapper.setMappingOptions(targetId, options);
 }
 bool ProcessorBackend::setMidiCcMapping(const juce::String& targetId, int cc) {
   return processor_.midiMapper.setCcMapping(targetId, cc);
@@ -396,6 +420,7 @@ resoniq::Workstation* ProcessorBackend::workstation() { return processor_.workst
 juce::File ProcessorBackend::sessionsFolder() {
   return juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("Resoniq Studio");
 }
+juce::File ProcessorBackend::labFolder() { return appdata::root().getChildFile("Lab"); }
 
 juce::Result ProcessorBackend::recordingSource(resoniq::Workstation::Source& source) {
   source.roundTripSamples = audioSettings_ != nullptr ? audioSettings_->roundTripSamples() : 0;
@@ -407,13 +432,9 @@ juce::Result ProcessorBackend::recordingSource(resoniq::Workstation::Source& sou
 
 juce::var ProcessorBackend::captureRig(juce::String& error) { return processor_.captureRig(error); }
 juce::Result ProcessorBackend::applyRig(const juce::var& rig) { return processor_.applyRig(rig); }
-juce::var ProcessorBackend::presetRig(const juce::String& presetId, juce::String& error) {
-  const auto rig = processor_.captureRig(error);
-  return error.isNotEmpty() ? juce::var() : rigAfter(rig, [&](auto& engine) { return engine.loadPreset(presetId); }, error);
-}
-juce::var ProcessorBackend::snapshotRig(int index, juce::String& error) {
-  const auto rig = processor_.captureRig(error);
-  return error.isNotEmpty() ? juce::var() : rigAfter(rig, [&](auto& engine) { return engine.selectScene(index); }, error);
+juce::var ProcessorBackend::captureSnapshotRig(int index, juce::String& error) { return processor_.captureSceneRig(index, error); }
+juce::var ProcessorBackend::capturePresetRig(const juce::String& presetId, juce::String& error) {
+  return processor_.capturePresetRig(presetId, error);
 }
 juce::File ProcessorBackend::rigFiles() { return t3k::rig_archive::defaultStore(); }
 bool ProcessorBackend::keepRigFile(const juce::File& file) {
@@ -423,6 +444,57 @@ bool ProcessorBackend::keepRigFile(const juce::File& file) {
   return kept.existsAsFile() || (store.createDirectory() && kept.replaceWithData(bytes.getData(), bytes.getSize()));
 }
 std::unique_ptr<resoniq::RigRenderer> ProcessorBackend::makeRigRenderer() { return std::make_unique<LiveRig>(); }
+void ProcessorBackend::resetPerformanceMetrics() { processor_.resetPerformanceMetrics(); }
 juce::var ProcessorBackend::getPerformanceMetrics() { return processor_.getPerformanceMetrics(); }
+void ProcessorBackend::clearOutputRunaway() { processor_.clearOutputRunaway(); }
+
+// Cabinet microphones
+juce::var ProcessorBackend::loadCabMic(const std::string& blockId, int slot, const juce::String& toneJson) {
+  return processor_.loadCabMic(blockId, slot, toneJson);
+}
+juce::var ProcessorBackend::loadCabMicFile(const std::string& blockId, int slot, const juce::File& file) {
+  return processor_.loadCabMicFile(blockId, slot, file);
+}
+bool ProcessorBackend::removeCabMic(const std::string& blockId, int slot) { return processor_.removeCabMic(blockId, slot); }
+bool ProcessorBackend::setCabMicTimings(const std::string& blockId, const std::vector<std::pair<double, bool>>& delayMsAndInvert) {
+  std::vector<TONE3000Processor::CabMicTiming> timings;
+  for (const auto& [delay, invert] : delayMsAndInvert) timings.push_back({delay, invert});
+  return processor_.setCabMicTimings(blockId, timings);
+}
+
+bool ProcessorBackend::setCabMicParam(const std::string& blockId, int slot, const juce::String& param, const juce::var& value) {
+  return processor_.setCabMicParam(blockId, slot, param, value);
+}
+std::vector<juce::AudioBuffer<float>> ProcessorBackend::getCabMicIrs(const std::string& blockId) {
+  return processor_.getCabMicIrs(blockId);
+}
+
+// Groups
+juce::var ProcessorBackend::getGroups() { return processor_.getGroups(); }
+juce::var ProcessorBackend::saveGroup(const juce::String& name, const std::string& firstBlockId, const std::string& lastBlockId) {
+  return processor_.saveGroup(name, firstBlockId, lastBlockId);
+}
+bool ProcessorBackend::insertGroup(const juce::String& groupId, const juce::String& side, int index) {
+  return processor_.insertGroup(groupId, side, index);
+}
+bool ProcessorBackend::renameGroup(const juce::String& groupId, const juce::String& newName) {
+  return processor_.renameGroup(groupId, newName);
+}
+bool ProcessorBackend::deleteGroup(const juce::String& groupId) { return processor_.deleteGroup(groupId); }
+
+// Macros and morph
+bool ProcessorBackend::renameMacro(int index, const juce::String& name) { return processor_.renameMacro(index, name); }
+bool ProcessorBackend::setMacroAssignment(int index, const std::string& blockId, const juce::String& target, double min, double max,
+                                          const juce::String& curve) {
+  return processor_.setMacroAssignment(index, blockId, target, min, max, curve);
+}
+bool ProcessorBackend::removeMacroAssignment(int index, const std::string& blockId, const juce::String& target) {
+  return processor_.removeMacroAssignment(index, blockId, target);
+}
+bool ProcessorBackend::clearMacro(int index) { return processor_.clearMacro(index); }
+juce::var ProcessorBackend::getMacroTargets() { return processor_.getMacroTargets(); }
+bool ProcessorBackend::startMorph(int from, int to) { return processor_.startMorph(from, to); }
+bool ProcessorBackend::stopMorph() { return processor_.stopMorph(); }
+juce::var ProcessorBackend::getMorphReport() { return processor_.getMorphReport(); }
 
 }  // namespace t3k::ui

@@ -9,6 +9,7 @@
 #include "core/Help.h"
 #include "core/Paint.h"
 #include "core/Theme.h"
+#include "views/rig/GearRun.h"
 #include "widgets/Popover.h"
 
 namespace t3k::ui {
@@ -56,6 +57,23 @@ private:
   juce::Image image_;
 };
 
+// Gear in the hand: a pedal as it will stand, or a group's run of blocks.
+class CarriedGear : public juce::Component {
+public:
+  CarriedGear(std::vector<ChainItem> gear, int tile) : gear_(std::move(gear)) {
+    setInterceptsMouseClicks(false, false);
+    const int count = static_cast<int>(gear_.size());
+    setSize(juce::jlimit(1, 3, count) * tile, tile - gallery::kFoot);
+  }
+  void paint(juce::Graphics& g) override {
+    if (gear_.empty()) gallery::drawSocket(g, getLocalBounds().toFloat().withSizeKeepingCentre(48.0f, 48.0f), true);
+    gear_run::draw(g, gear_, getLocalBounds().toFloat().reduced(6.0f, 0), true);
+  }
+
+private:
+  const std::vector<ChainItem> gear_;
+};
+
 // What the scroller holds: the ledges, the lanes on them, and the cables that
 // meet at the branch and merge points, drawn with the same lines as the lanes'
 // own. On a single row (mono) the rows coincide and a point is a straight
@@ -69,7 +87,14 @@ public:
     bool operator==(const Ledge&) const = default;
   };
   std::vector<Ledge> ledges;
+  bool split = false;   // the chains part by frequency
   int promptAbove = 0;  // the top of the sockets of a rig with nothing in it, else 0
+  juce::Rectangle<int> marked;  // the marked run's tiles
+  std::function<void()> onBare;  // a click on the bench itself
+
+  void mouseUp(const juce::MouseEvent& e) override {
+    if (e.mouseWasClicked() && onBare) onBare();
+  }
 
   explicit Column(MeterStore& meters) : meters_(meters) {}
 
@@ -99,6 +124,17 @@ public:
       g.fillRect(under);
       equipment::tile(g, "ledge", board, kTall);
     }
+    if (!marked.isEmpty()) {
+      // A bracket under the ledge, from the first block to the last.
+      const auto under = marked.toFloat().withTop(static_cast<float>(marked.getBottom())).withHeight(6.0f).reduced(8.0f, 0);
+      juce::Path bracket;
+      bracket.startNewSubPath(under.getTopLeft());
+      bracket.lineTo(under.getBottomLeft());
+      bracket.lineTo(under.getBottomRight());
+      bracket.lineTo(under.getTopRight());
+      g.setColour(theme::kWhite);
+      g.strokePath(bracket, juce::PathStrokeType(1.5f));
+    }
     if (promptAbove > 0) {
       const auto prompt = juce::Rectangle<int>(0, promptAbove - 74, getWidth(), 56);
       paint::text(g, "Nothing plugged in yet", prompt.withHeight(30), Fonts::panel(19.0f), theme::kWhite, juce::Justification::centred);
@@ -126,6 +162,10 @@ public:
       path.startNewSubPath(shared, middle);
       path.lineTo(x, middle);
       gallery::drawCable(g, path, signals_[p][0].second->glow());
+      if (p == 0 && split)
+        for (const bool low : {true, false})
+          paint::text(g, low ? "LOW" : "HIGH", juce::Rectangle<float>(x - 74.0f, (low ? topRow : bottomRow) - 10.0f, 60.0f, 20.0f).toNearestInt(),
+                      Fonts::panel(10.0f), theme::kMuted, juce::Justification::centredRight);
       g.setColour(theme::kTitanium);
       g.fillEllipse(juce::Rectangle<float>(11, 11).withCentre({x, middle}));
       g.setColour(theme::kBlack);
@@ -142,7 +182,8 @@ ChainView::ChainView(Services& services)
     : services_(services),
       rail_(services),
       scroller_(std::make_unique<DragScroller>(DragScroller::Axis::both)),
-      column_(std::make_unique<Column>(services.meters)) {
+      column_(std::make_unique<Column>(services.meters)),
+      split_(services.chain) {
   a11y::makeGroup(*this, "Signal chain");
   setOpaque(true);
   scroller_->setViewedComponent(column_.get(), false);
@@ -157,7 +198,10 @@ ChainView::ChainView(Services& services)
   for (const auto side : kChainSides) {
     auto& l = *(laneViews_[static_cast<size_t>(side)] = std::make_unique<GalleryLane>(services_, side));
     column_->addChildComponent(l);
-    l.onOpen = [this](const std::string& id) { if (onOpenBlock) onOpenBlock(id); };
+    l.onOpen = [this](const std::string& id) {
+      mark({}, {});
+      if (onOpenBlock) onOpenBlock(id);
+    };
     l.onSwap = [this, side](const std::string& id) { if (onSelectTone) onSelectTone(side, id); };
     l.onAdd = [this, side](const std::string& id) { if (onSelectTone) onSelectTone(side, id); };
     l.onPaste = [this, side](int index) { services_.chain.pasteBlock(side, index); };
@@ -189,12 +233,17 @@ ChainView::ChainView(Services& services)
   });
   column_->addChildComponent(*branchPoint_.dot);
   column_->addChildComponent(*mergePoint_.dot);
+  column_->addChildComponent(split_);
   column_->points = {&branchPoint_, &mergePoint_};
+  column_->addChildComponent(saveRun_);
+  column_->onBare = [this] { mark({}, {}); };
+  saveRun_.setTitle("Save group");
+  saveRun_.onClick = [this] { openGroupDeck(); };
   // Tab walks the column in signal order.
   int order = 0;
   for (juce::Component* c : std::initializer_list<juce::Component*>{
-           &lane(ChainSide::head), branchPoint_.dot.get(), &lane(ChainSide::left), &lane(ChainSide::right),
-           mergePoint_.dot.get(), &lane(ChainSide::tail)})
+           &lane(ChainSide::head), branchPoint_.dot.get(), &split_, &lane(ChainSide::left), &lane(ChainSide::right),
+           mergePoint_.dot.get(), &lane(ChainSide::tail), &saveRun_})
     c->setExplicitFocusOrder(++order);
 
   services_.chain.addListener(this);
@@ -282,6 +331,10 @@ void ChainView::applyRouting(bool interactive) {
   const bool branched = live(ChainSide::head), merged = live(ChainSide::tail);
   for (const auto side : kChainSides) lane(side).setRouting(stereo(), on && !branched, on && !merged);
   branchPoint_.dot->setVisible(on && branched);
+  const auto& branch = services_.chain.state().branch;
+  split_.setVisible(stereo() && branched);
+  split_.setBranch(branch);
+  column_->split = stereo() && branch && branch->split;
   mergePoint_.dot->setVisible(on && merged);
 }
 
@@ -324,11 +377,11 @@ void ChainView::describeTiles() {
                           juce::String(static_cast<int>(items.size()));
       if (item.isTone()) {
         text << (item.params.enabled ? ", enabled" : ", bypassed")
-             << (item.loadFailed ? ", load failed" : item.modelLoading || !item.loaded ? ", loading" : ", loaded");
+             << (item.loadFailed ? ", load failed" : item.switchedOff() ? ", switched off by the engine" : item.modelLoading || !item.loaded ? ", loading" : ", loaded");
       } else {
         text << ", free slot";
       }
-      tile->setDescription(text + ". Enter opens, Space moves, Shift+F10 for more.");
+      tile->setDescription(text + ". Enter opens, Space moves, Shift with left or right marks a run, Shift+F10 for more.");
     }
   }
 }
@@ -450,6 +503,7 @@ void ChainView::layoutColumn() {
     head.setTopLeftPosition(x, middle);
     x += head.getWidth();
     place(branchPoint_, x + junction / 2, x, x + junction, x + junction);
+    split_.setTopLeftPosition(x + (junction - SplitKey::kWidth) / 2, middle + tile / 2 + 13);
     x += junction;
   }
   left.setTopLeftPosition(x, top);
@@ -484,6 +538,7 @@ void ChainView::layoutColumn() {
   column_->promptAbove = std::all_of(std::begin(kChainSides), std::end(kChainSides), isEmpty) && sockets > 74 ? sockets : 0;
   column_->repaint();
   placeRail();
+  placeRun();
 
   // Restore the persisted offset once the scroller has its size (an offset
   // past the end, the chain shrank, clamps on assignment).
@@ -492,6 +547,79 @@ void ChainView::layoutColumn() {
     const int saved = services_.prefs.session[UiPrefs::kChainScroll].getIntValue();
     if (saved > 0) scroller_->setViewPosition(saved, 0);
   }
+}
+
+// Marking a run to save as a group
+std::optional<ChainView::Run> ChainView::markedRun() const {
+  const auto side = lanes_.sideOf(runFrom_);
+  if (runFrom_.empty() || !side || lanes_.sideOf(runTo_) != side) return std::nullopt;
+  const auto ids = idsOf(lanes_.of(*side));
+  const auto at = [&](const std::string& id) { return static_cast<int>(std::find(ids.begin(), ids.end(), id) - ids.begin()); };
+  return Run{*side, std::min(at(runFrom_), at(runTo_)), std::max(at(runFrom_), at(runTo_))};
+}
+
+void ChainView::mark(const std::string& from, const std::string& to) {
+  if (from == runFrom_ && to == runTo_) return;
+  runFrom_ = from;
+  runTo_ = to;
+  placeRun();
+  if (const auto run = markedRun()) {
+    const auto& items = lanes_.of(run->side);
+    const auto count = std::count_if(items.begin() + run->first, items.begin() + run->last + 1, [](const ChainItem& i) { return i.isTone(); });
+    help::announce(juce::String(static_cast<int>(count)) + (count == 1 ? " block marked" : " blocks marked"));
+  }
+}
+
+void ChainView::placeRun() {
+  const auto run = dragging_ ? std::nullopt : markedRun();
+  if (!run && !dragging_) runFrom_ = runTo_ = {};
+  juce::Rectangle<int> marked;
+  if (run) {
+    auto& l = lane(run->side);
+    marked = juce::Rectangle<int>::leftTopRightBottom(l.getX() + l.slotSpan(run->first).getStart(), l.getY(),
+                                                      l.getX() + l.slotSpan(run->last).getEnd(), l.getBottom());
+    const int height = 22, width = saveRun_.widthFor();
+    saveRun_.setBounds(marked.getCentreX() - width / 2, juce::jmin(marked.getBottom() + 10, column_->getHeight() - height), width, height);
+  }
+  saveRun_.setVisible(run.has_value());
+  if (std::exchange(column_->marked, marked) != marked) column_->repaint();
+}
+
+void ChainView::tileExtend(GalleryTile& tile) {
+  const auto& id = tile.blockId();
+  const auto side = lanes_.sideOf(id);
+  if (dragging_ || !side || lanes_.find(*side, id)->isInsert) return;
+  // From where the marking began, else from the block the inspector is on.
+  const auto& from = !runFrom_.empty() ? runFrom_ : selected_;
+  mark(lanes_.sideOf(from) == side ? from : id, id);
+}
+
+void ChainView::tileSaveGroup(GalleryTile& tile) {
+  const auto side = lanes_.sideOf(tile.blockId());
+  const auto run = markedRun();
+  const int at = side ? lane(*side).indexOf(tile.blockId()) : -1;
+  if (!run || run->side != side || at < run->first || at > run->last) mark(tile.blockId(), tile.blockId());
+  // Once the menu that asked has gone.
+  juce::MessageManager::callAsync([self = juce::Component::SafePointer<ChainView>(this)] {
+    if (self != nullptr) self->openGroupDeck();
+  });
+}
+
+void ChainView::openGroupDeck() {
+  const auto run = markedRun();
+  if (!run) return;
+  std::vector<const ChainItem*> blocks;
+  for (int i = run->first; i <= run->last; ++i)
+    if (const auto& item = lanes_.of(run->side)[static_cast<size_t>(i)]; item.isTone()) blocks.push_back(&item);
+  const auto title = [this](const ChainItem* item) { return services_.identity.shown(*item).tone.title; };
+  const auto name = blocks.size() == 1 ? title(blocks.front()) : title(blocks.front()) + " to " + title(blocks.back());
+  scroller_->reveal(saveRun_, gallery::kBenchEnd);
+  deck_ = std::make_unique<GroupDeck>(services_, name, blocks.front()->blockId, blocks.back()->blockId);
+  deck_->onSaved = [this] { mark({}, {}); };
+  auto* window = getTopLevelComponent();
+  const bool right = window->getLocalPoint(&saveRun_, juce::Point<int>()).x + GroupDeck::kWidth > window->getWidth();
+  deck_->open(saveRun_, right ? Popover::Align::right : Popover::Align::left, 6);
+  deck_->focusName();
 }
 
 void ChainView::saveScroll() {
@@ -675,11 +803,12 @@ ChainView::Spot ChainView::spotAt(juce::Point<int> at) {
   return {side, hovered.isInsert || x < span.getStart() + span.getLength() / 2 ? index : index + 1};
 }
 
-void ChainView::carry(const FxSpec& pedal, const juce::MouseEvent& e, bool over) {
+void ChainView::carry(const std::vector<ChainItem>& gear, const juce::MouseEvent& e, bool over) {
   auto* host = findParentComponentOfClass<OverlayHost>();
   if (host == nullptr) return;
   auto& overlay = host->overlayLayer();
-  auto item = hardware::itemFor(pedal);
+  ChainItem item = gear.empty() ? ChainItem{} : gear.front();
+  item.isInsert = false;
   item.blockId = kCarriedId;
   if (activeId_ != kCarriedId) {
     if (dragging_) finishSort();
@@ -687,10 +816,14 @@ void ChainView::carry(const FxSpec& pedal, const juce::MouseEvent& e, bool over)
     activeId_ = kCarriedId;
     lanes_ = native_;
     applyRouting(false);
-    auto image = std::make_unique<HardwareImage>();
-    image->setBlock(item);
-    image->setSize(tile_, tile_ - gallery::kFoot);
-    ghost_ = std::move(image);
+    if (gear.size() == 1) {
+      auto image = std::make_unique<HardwareImage>();
+      image->setBlock(item);
+      image->setSize(tile_, tile_ - gallery::kFoot);
+      ghost_ = std::move(image);
+    } else {
+      ghost_ = std::make_unique<CarriedGear>(gear, tile_);
+    }
     overlay.addAndMakeVisible(*ghost_);
     beginDragAutoRepeat(kScrollRepeatMs);
   }
@@ -783,6 +916,21 @@ bool ChainView::tileKey(GalleryTile& tile, const juce::KeyPress& key) {
     return true;
   }
   if (!dragging_) {
+    if (const int step = key == juce::KeyPress(juce::KeyPress::leftKey, juce::ModifierKeys::shiftModifier, 0)    ? -1
+                         : key == juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0) ? 1
+                                                                                                                 : 0;
+        step != 0) {
+      const auto from = markedRun() ? runFrom_ : tile.blockId();
+      const auto side = lanes_.sideOf(from);
+      if (!side || lanes_.find(*side, from)->isInsert) return true;
+      const auto& items = lanes_.of(*side);
+      for (int at = lane(*side).indexOf(markedRun() ? runTo_ : from) + step; juce::isPositiveAndBelow(at, static_cast<int>(items.size())); at += step)
+        if (items[static_cast<size_t>(at)].isTone()) {
+          mark(from, items[static_cast<size_t>(at)].blockId);
+          break;
+        }
+      return true;
+    }
     if (!pick) return false;
     beginSort(tile, /*pointer=*/false);
     markActive();
@@ -831,6 +979,10 @@ bool ChainView::tileKey(GalleryTile& tile, const juce::KeyPress& key) {
 }
 
 bool ChainView::keyPressed(const juce::KeyPress& key) {
+  if (!dragging_ && markedRun() && key == juce::KeyPress::escapeKey) {
+    mark({}, {});
+    return true;
+  }
   if (dragging_ && key == juce::KeyPress::escapeKey) {
     finishSort();
     return true;

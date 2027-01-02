@@ -410,6 +410,23 @@ TEST(CabinetTest, RowsAndControls) {
   EXPECT_EQ(row["mics"][1]["name"].toString(), juce::String("Ribbon"));
 }
 
+// What aligning found goes in at once: one step to undo, or not at all.
+TEST(CabinetTest, TimingsAreOneStep) {
+  ChainTestProcessor proc;
+  loadCab(proc);
+  addMic(proc, "cab-ir-test-2.wav");
+  const auto mic = [&](int slot) { return cabRow(proc)["mics"][slot]; };
+  EXPECT_FALSE(proc.setCabMicTimings("cab", {{0.5, true}}));
+  EXPECT_FALSE(proc.setCabMicTimings("cab", {{0.5, true}, {std::nan(""), false}}));
+  EXPECT_DOUBLE_EQ(static_cast<double>(mic(0)["delay"]), 0.0);
+  ASSERT_TRUE(proc.setCabMicTimings("cab", {{0.5, false}, {0.0, true}}));
+  EXPECT_DOUBLE_EQ(static_cast<double>(mic(0)["delay"]), 0.5);
+  EXPECT_TRUE(static_cast<bool>(mic(1)["invert"]));
+  ASSERT_TRUE(proc.undoChain());
+  EXPECT_DOUBLE_EQ(static_cast<double>(mic(0)["delay"]), 0.0);
+  EXPECT_FALSE(static_cast<bool>(mic(1)["invert"]));
+}
+
 // Everything that carries a block carries its microphones: undo, projects
 // (with the files inside), presets switched while playing, copies, auditions.
 TEST(CabinetTest, TravelsWithTheBlock) {

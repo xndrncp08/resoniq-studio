@@ -23,6 +23,10 @@ public:
   void paint(juce::Graphics& g) override;
   void resized() override;
 
+  // The MACROS key: the strip belongs to the rig, so the root answers it.
+  std::function<void()> onToggleMacros;
+  void setMacrosShown(bool shown);
+
 private:
   // Audio-callback load, tabular in a fixed-width slot so the row doesn't
   // shimmy as digits change.
@@ -41,6 +45,7 @@ private:
   };
   // The zoom as a percentage; opens the menu of sizes.
   class ZoomLevel;
+  class MacrosKey;
 
   void hintChanged() override { repaint(); }
   void zoomChanged() override;
@@ -51,6 +56,7 @@ private:
   CpuReadout cpu_;
   IconButton out_, in_;
   std::unique_ptr<ZoomLevel> level_;
+  std::unique_ptr<MacrosKey> macros_;
   std::unique_ptr<ContextMenu> menu_;
 };
 

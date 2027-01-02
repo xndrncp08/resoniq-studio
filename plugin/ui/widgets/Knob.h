@@ -100,6 +100,9 @@ public:
   // Detents on or off at runtime (the pitch deck's STEP toggle). Applies to the
   // next emitted value; the owner snaps the current one if it wants to.
   void setSteps(std::optional<int> steps) { options_.steps = steps; }
+  // The macros that hold it, as a small tag at its shoulder ("3"), and while
+  // a macro waits for a control, a lit ring: this one would do.
+  void setMacroMark(const juce::String& numbers, bool wanted);
 
   // Every emitted value: drag steps, typed entries, resets.
   std::function<void(float)> onChange;
@@ -148,6 +151,7 @@ private:
   void endWheelBurst();
   // The nearest detent when Options::steps is set; otherwise `v` itself.
   float snapToStep(float v) const;
+  void paintMacroMark(juce::Graphics& g);
   void setReadoutVisible(bool show);
   void syncReadout();
   juce::Rectangle<int> labelBounds() const;
@@ -156,6 +160,8 @@ private:
   static constexpr int kLabelOverflow = 60;
 
   Options options_;
+  juce::String macros_;
+  bool wanted_ = false;
   float value_ = 0.0f;    // shown value
   float live_ = 0.0f;     // un-snapped drag accumulator
   float emitted_ = 0.0f;  // last value emitted (detent-snapped)

@@ -146,6 +146,20 @@ struct FxControls {
   FxValues values{};
 };
 
+// A microphone on a cabinet block: a recording of its own and what is done to
+// it (Processor.h, setCabMicParam). The first is the block's own tone.
+inline constexpr int kMaxCabMics = 4;
+struct CabMicState {
+  ToneSummary tone;
+  bool loaded = false, loading = false, failed = false;
+  juce::String name, position;  // as the player wrote them, empty until then
+  double level = 0;             // dB
+  double pan = 0.5;             // 0 left, 1 right
+  double delay = 0;             // ms
+  double lowCut = 0, highCut = 0;  // Hz, 0 for off
+  bool invert = false, on = true, solo = false;
+};
+
 struct ChainItem {
   std::string blockId;
   bool isInsert = true;
@@ -162,9 +176,13 @@ struct ChainItem {
   std::optional<double> outputLevelDbu;
   BlockParams params;
   std::optional<FxControls> fx;  // set for pedals only
+  std::vector<CabMicState> mics;  // cabinets only
+  bool micsBuilding = false;      // the blend heard is behind these settings
 
   // Any block that makes sound: a capture, an IR or a pedal.
   bool isTone() const { return !isInsert; }
+  // The engine took it out of the sound: its capture kept failing.
+  bool switchedOff() const { return isTone() && !loaded && !loadFailed && !modelLoading; }
 };
 
 struct PresetInfo {
@@ -183,9 +201,37 @@ struct ActivePreset {
 // blocks of `chainTail` on the result. `mono`: the chains are summed to one
 // signal at the merge (an amp in the tail, or a mono rig) instead of being
 // placed on a stereo bus by the pans.
-struct ChainBranch {};
+// `split`: Left hears what is below the crossover and Right what is above it.
+struct ChainBranch {
+  bool split = false;
+  double crossoverHz = 500;
+};
+inline constexpr double kMinCrossoverHz = 60, kMaxCrossoverHz = 6000;
+// The macro knobs of a preset, and what each one holds: a control of a block,
+// or with an empty blockId one of the console's, over a range in its own unit.
+inline constexpr int kNumMacros = 8, kMaxMacroTargets = 8;
+struct MacroAssignment {
+  std::string blockId;
+  juce::String target;
+  double min = 0, max = 1;  // the other way round turns it over
+  juce::String curve;       // "linear", "log" or "s"
+};
+struct MacroKnob {
+  juce::String name;
+  std::vector<MacroAssignment> assignments;
+};
+// The rig between two snapshots, at the parameter "morph".
+struct ChainMorph {
+  int from = 0, to = 1;
+};
 // Snapshots: settings of the same rig a preset holds ("scenes" in the engine).
 inline constexpr int kNumSnapshots = 4;
+// Where a variation came from (Processor.h, Tone Genetics).
+struct Lineage {
+  int seed = 0, index = 0;
+  double amount = 0;
+  juce::String parentA, parentB;
+};
 struct ChainMerge {
   bool mono = false;
 };
@@ -202,6 +248,13 @@ struct ChainState {
   std::optional<ActivePreset> preset;
   int activeSnapshot = 0;
   std::array<juce::String, kNumSnapshots> snapshotNames;  // empty until named
+  std::array<std::optional<Lineage>, kNumSnapshots> snapshotLineage;  // of those that were bred
+  // The candidates on the table, and the one that is heard in place of the
+  // rig, or -1.
+  std::vector<Lineage> variations;
+  int variationHeard = -1;
+  std::array<MacroKnob, kNumMacros> macros;
+  std::optional<ChainMorph> morph;
   bool stereoEnabled = false;
   ChainSide activeSide = ChainSide::left;
   bool stereoInput = false;
@@ -283,6 +336,7 @@ struct MeterLevels {
   std::vector<Block> blocks;
   float cpu = 0;
   float correlation = 1;
+  bool runaway = false;  // the output was cut: it kept rising by itself
 
   static MeterLevels parse(const juce::var& v);
 };

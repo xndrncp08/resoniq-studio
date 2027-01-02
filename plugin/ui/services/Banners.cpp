@@ -153,12 +153,17 @@ const BannerRule* bannerRuleById(const juce::String& id) {
   return nullptr;
 }
 
-BannerStore::BannerStore(AudioDeviceStore& devices, UiPrefs& prefs) : devices_(devices), prefs_(prefs) {
+BannerStore::BannerStore(AudioDeviceStore& devices, MeterStore& meters, UiPrefs& prefs)
+    : devices_(devices), meters_(meters), prefs_(prefs) {
   devices_.addListener(this);
+  meters_.addListener(this);
   evaluate();
 }
 
-BannerStore::~BannerStore() { devices_.removeListener(this); }
+BannerStore::~BannerStore() {
+  meters_.removeListener(this);
+  devices_.removeListener(this);
+}
 
 bool BannerStore::ignored(const juce::String& id) const {
   const auto map = prefs_.getJson(UiPrefs::kDismissedBanners);
@@ -176,7 +181,11 @@ void BannerStore::dismiss(const juce::String& id) {
 
 void BannerStore::evaluate() {
   std::optional<BannerSpec> next;
-  if (const auto& state = devices_.state()) {
+  if (meters_.runaway()) {
+    next = BannerSpec{"output-cut", AlertVariant::error,
+                      {bold("Output muted."), plain(" The level ran away. Turn down what fed it, then resume.")},
+                      "Resume", BannerAction::resumeOutput, false};
+  } else if (const auto& state = devices_.state()) {
     for (const auto& rule : bannerRules()) {
       if (!rule.when(*state) || (rule.dismissable && ignored(rule.id))) continue;
       next = BannerSpec{rule.id, rule.variant, rule.content(*state), rule.actionLabel, rule.action,

@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "core/Theme.h"
+#include "core/Workspace.h"
 #include "widgets/Accessible.h"
 
 namespace t3k::ui {
@@ -24,7 +25,7 @@ public:
     setTitle(name);
     setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
     setWantsKeyboardFocus(true);
-    setMouseClickGrabsKeyboardFocus(false);
+    setMouseClickGrabsKeyboardFocus(true);
   }
 
   std::function<int()> width;           // the panel's, now
@@ -68,7 +69,23 @@ public:
   std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override {
     a11y::Spec spec;
     spec.role = juce::AccessibilityRole::slider;
-    spec.value = [this] { return juce::String(width ? width() : 0) + " wide"; };
+    struct Width : juce::AccessibilityRangedNumericValueInterface {
+      explicit Width(Divider& d) : edge(d), limits(d.side_ > 0 ? workspace::kLibrary : workspace::kInspector) {}
+      bool isReadOnly() const override { return false; }
+      double getCurrentValue() const override { return edge.width ? edge.width() : 0; }
+      AccessibleValueRange getRange() const override {
+        return {{static_cast<double>(limits.least), static_cast<double>(limits.most)}, kStep};
+      }
+      void setValue(double next) override {
+        if (!edge.onDrag || !std::isfinite(next)) return;
+        edge.onDrag(juce::roundToInt(std::clamp(next, double(limits.least), double(limits.most))));
+        if (edge.onDone) edge.onDone();
+        a11y::valueChanged(edge);
+      }
+      Divider& edge;
+      workspace::Panel limits;
+    };
+    spec.interfaces.value = std::make_unique<Width>(*this);
     spec.title = [this] { return getTitle(); };
     spec.help = [this] { return getHelpText(); };
     return a11y::handler(*this, std::move(spec));

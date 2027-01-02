@@ -27,6 +27,10 @@ public:
   ChainStore(Backend& backend, UiClock& clock);
   ~ChainStore() override;
 
+  // A block's control is about to be written, by its name as a macro target
+  // (MacroLearn listens).
+  std::function<void(const std::string& blockId, const juce::String& target)> onTouched;
+
   const ChainState& state() const { return state_; }
   // A fresh pull; `force` ignores the known revision.
   void refresh(bool force = false);
@@ -58,7 +62,7 @@ public:
   bool switchModel(const std::string& blockId, int modelId, const juce::var& model);
   bool retryModelLoad(const std::string& blockId);
   void removeBlock(const std::string& blockId);
-  void reorderBlocks(const std::vector<std::string>& orderedIds);
+  bool reorderBlocks(const std::vector<std::string>& orderedIds);
   bool moveBlockToChain(const std::string& blockId, ChainSide side, int index);
   std::string duplicateBlock(const std::string& sourceBlockId, ChainSide side, int index);
   bool copyBlock(const std::string& blockId);
@@ -76,6 +80,8 @@ public:
   bool clearBranch();
   bool setMerge(ChainSide side, const std::string& afterBlockId);
   bool clearMerge();
+  bool setBranchSplit(bool split);
+  void setBranchCrossover(double hz);  // fire-and-forget, as setBlockParam
   // Fire-and-forget (safe at drag rates); no resync.
   void setBlockParam(const std::string& blockId, const juce::String& param, double value);
   void setBlockParam(const std::string& blockId, const juce::String& param, bool value) {
@@ -86,6 +92,21 @@ public:
   bool setBlockEqEnabled(const std::string& blockId, bool enabled);
   bool setBlockEqPre(const std::string& blockId, bool pre);
   bool resetBlockEq(const std::string& blockId);
+  // A cabinet's microphones. Loading returns what went wrong, or "".
+  juce::String loadCabMic(const std::string& blockId, int slot, const juce::String& toneJson);
+  juce::String loadCabMicFile(const std::string& blockId, int slot, const juce::File& file);
+  bool removeCabMic(const std::string& blockId, int slot);
+  bool setCabMicTimings(const std::string& blockId, const std::vector<std::pair<double, bool>>& delayMsAndInvert);
+  void setCabMicParam(const std::string& blockId, int slot, const juce::String& param, const juce::var& value);
+  // Macros and morph.
+  bool renameMacro(int index, const juce::String& name);
+  bool setMacroAssignment(int index, const MacroAssignment& assignment);
+  bool removeMacroAssignment(int index, const std::string& blockId, const juce::String& target);
+  bool clearMacro(int index);
+  bool startMorph(int from, int to);
+  bool stopMorph();
+  // A saved group, at a place in a lane.
+  bool insertGroup(const juce::String& groupId, ChainSide side, int index);
   bool undo();
   bool redo();
   bool resetToDefault();

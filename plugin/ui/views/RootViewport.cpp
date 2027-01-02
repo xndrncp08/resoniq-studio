@@ -5,8 +5,9 @@
 
 namespace t3k::ui {
 
-RootViewport::RootViewport(Zoom& zoom, juce::Component& root) : zoom_(zoom), root_(root) {
-  setWantsKeyboardFocus(false);
+RootViewport::RootViewport(Zoom& zoom, juce::Component& root) : DragScroller(Axis::both), zoom_(zoom), root_(root) {
+  setScrollBarsShown(true, true);
+  setScrollOnDragMode(ScrollOnDragMode::nonHover);
   setScrollBarThickness(10);
   for (auto* bar : {&getVerticalScrollBar(), &getHorizontalScrollBar()})
     bar->setColour(juce::ScrollBar::thumbColourId, theme::kTitanium.withAlpha(0.45f));
@@ -33,6 +34,7 @@ void RootViewport::zoomChanged() {
   layOut();
   setViewPosition(juce::roundToInt(was.x / w * sheet_.getWidth()) - getViewWidth() / 2,
                   juce::roundToInt(was.y / h * sheet_.getHeight()) - getViewHeight() / 2);
+  if (auto* focused = juce::Component::getCurrentlyFocusedComponent()) reveal(*focused, 2);
 }
 
 void RootViewport::layOut() {
@@ -54,6 +56,7 @@ void RootViewport::layOut() {
   root_.setBounds(0, 0, static_cast<int>(std::ceil(w / zoom)), static_cast<int>(std::ceil(h / zoom)));
   sheet_.setSize(w, h);
   juce::Viewport::resized();
+  if (auto* focused = juce::Component::getCurrentlyFocusedComponent()) reveal(*focused, 2);
 }
 
 }  // namespace t3k::ui

@@ -33,10 +33,11 @@ public:
   juce::String label() const { return juce::String(juce::roundToInt(factor_ * 100)) + "%"; }
 
   void set(double factor) {
+    const bool wasFitted = fits_;
     fits_ = false;
     chosen_ = limited(factor);
     save();
-    apply(chosen_);
+    apply(chosen_, wasFitted);
   }
   void actualSize() { set(1.0); }
   // To the next step up or down from what is on screen, whatever set it.
@@ -51,9 +52,10 @@ public:
     }
   }
   void fitWindow() {
+    const bool wasFitted = fits_;
     fits_ = true;
     save();
-    apply(fitted());
+    apply(fitted(), !wasFitted);
   }
 
   // The shell, whenever the window changes size.
@@ -78,8 +80,8 @@ private:
                               height_ / static_cast<double>(workspace::kFitHeight));
     return limited(std::floor(f * 100) / 100);
   }
-  void apply(double factor) {
-    if (juce::approximatelyEqual(factor, factor_)) return;
+  void apply(double factor, bool modeChanged = false) {
+    if (!modeChanged && juce::approximatelyEqual(factor, factor_)) return;
     factor_ = factor;
     listeners_.call([](Listener& l) { l.zoomChanged(); });
   }

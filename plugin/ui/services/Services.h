@@ -7,12 +7,16 @@
 #include "AudioDeviceStore.h"
 #include "AutoMeasure.h"
 #include "Banners.h"
+#include "BlockHealth.h"
 #include "BrowserState.h"
 #include "ChainStore.h"
 #include "ConnectionGate.h"
+#include "Groups.h"
 #include "HintBus.h"
 #include "ImageLoader.h"
+#include "Lab.h"
 #include "LocalFiles.h"
+#include "MacroLearn.h"
 #include "MeterStore.h"
 #include "MidiMapStore.h"
 #include "ModelLoads.h"
@@ -57,16 +61,19 @@ public:
         prefs(p),
         hints(prefs),
         chain(b, clock),
+        macroLearn(b, chain),
         meters(b, clock),
+        health(b, clock, chain, meters),
         presets(b, chain),
         audioDevice(b),
-        banners(audioDevice, prefs),
+        banners(audioDevice, meters, prefs),
         midiMap(b),
         autoBalance(b, toast, AutoMeasure::Kind::balance),
         autoAlign(b, toast, AutoMeasure::Kind::align),
         localFiles(chain, toast),
         modelLoads(chain, t),
         identity(chain, t),
+        groups(b, chain, identity, p),
         connection(t),
         audition(chain, t, toast),
         loadFlow(chain, connection, t, audition, browser),
@@ -83,7 +90,9 @@ public:
   UiClock clock;  // before the stores and feeds that subscribe to it
   HintBus hints;
   ChainStore chain;
+  MacroLearn macroLearn;  // which control a macro is to hold
   MeterStore meters;
+  BlockHealth health;  // what is wrong with a block
   PresetStore presets;
   AudioDeviceStore audioDevice;
   BannerStore banners;
@@ -96,6 +105,7 @@ public:
   LocalFiles localFiles;
   ModelLoads modelLoads;
   ToneIdentity identity;
+  Groups groups;  // saved runs of blocks
   ConnectionGate connection;
   ToneAudition audition;
   ToneLoadFlow loadFlow;
@@ -105,6 +115,9 @@ public:
   Pointer pointer;
   Studio studio;
   Practice practice;
+  Lab lab;
+  // The Settings screen, from any view (PluginRoot sets it).
+  std::function<void()> openSettings;
 };
 
 }  // namespace t3k::ui

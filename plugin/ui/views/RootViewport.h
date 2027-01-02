@@ -7,10 +7,11 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "services/Zoom.h"
+#include "widgets/DragScroller.h"
 
 namespace t3k::ui {
 
-class RootViewport : public juce::Viewport, private Zoom::Listener {
+class RootViewport : public DragScroller, private Zoom::Listener {
 public:
   RootViewport(Zoom& zoom, juce::Component& root);
   ~RootViewport() override;

@@ -28,6 +28,9 @@
 #include "services/Services.h"
 #include "widgets/DragScroller.h"
 #include "widgets/AccessibleGroup.h"
+#include "views/rig/GroupDeck.h"
+#include "views/rig/SplitKey.h"
+#include "views/rig/WordKey.h"
 
 namespace t3k::ui {
 
@@ -48,15 +51,15 @@ public:
   // Launch the Select flow: `insertBlockId` adds, a tone block's id swaps.
   std::function<void(ChainSide side, const std::string& targetBlockId)> onSelectTone;
 
-  // A pedal on its way in from the library's shelf, under the pointer: while
-  // it is `over` the bench the lanes part where it would land. letGo() ends
-  // it and says where that is, if anywhere; the caller adds the pedal.
+  // A pedal or a group on its way in from the library, under the pointer:
+  // while it is `over` the bench the lanes part where it would land. letGo()
+  // ends it and says where that is, if anywhere; the caller adds the gear.
   struct Spot {
     ChainSide side = ChainSide::left;
     int index = 0;
     bool operator==(const Spot&) const = default;
   };
-  void carry(const FxSpec& pedal, const juce::MouseEvent& e, bool over);
+  void carry(const std::vector<ChainItem>& gear, const juce::MouseEvent& e, bool over);
   std::optional<Spot> letGo();
 
   // Keyboard focus to a block's tile, or the first control if it is gone.
@@ -73,11 +76,18 @@ public:
   void tileDragStart(GalleryTile& tile, const juce::MouseEvent& e) override;
   void tileDragMove(const juce::MouseEvent& e) override;
   void tileDragEnd(const juce::MouseEvent& e) override;
+  void tileExtend(GalleryTile& tile) override;
+  void tileSaveGroup(GalleryTile& tile) override;
   bool tileKey(GalleryTile& tile, const juce::KeyPress& key) override;
 
 private:
   class Ghost;
   class Column;
+  // Blocks next to each other in a lane, by their places in it.
+  struct Run {
+    ChainSide side;
+    int first, last;
+  };
   // The items of every lane, indexed by ChainSide.
   struct Lanes {
     std::array<std::vector<ChainItem>, kNumLanes> items;
@@ -141,9 +151,16 @@ private:
   void finishSort();
   void saveScroll();
 
+  // The run marked to be saved as a group, if both its ends are still there.
+  std::optional<Run> markedRun() const;
+  void mark(const std::string& from, const std::string& to);
+  void placeRun();
+  void openGroupDeck();
+
   Services& services_;
   int tile_ = 0;
   std::string selected_;
+  std::string runFrom_, runTo_;  // where the marking began and where it is now
   Lanes native_, lanes_;
   bool dragging_ = false;
   std::string activeId_;
@@ -157,6 +174,9 @@ private:
   bool restorePending_ = true;
   std::array<std::unique_ptr<GalleryLane>, kNumLanes> laneViews_;  // by ChainSide
   Junction branchPoint_, mergePoint_;
+  SplitKey split_;  // in the cable, under the branch point
+  WordKey saveRun_{"SAVE GROUP", help::Key::groupSave};  // under the marked run
+  std::unique_ptr<GroupDeck> deck_;
   std::unique_ptr<juce::Component> ghost_;
   std::optional<Spot> spot_;  // of the carried pedal
   juce::Point<int> grabOffset_;

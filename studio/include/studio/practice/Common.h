@@ -75,9 +75,10 @@ public:
 
   // Message thread.
   void send(std::unique_ptr<const T> next) {
-    delete outgoing.exchange(nullptr);
+    collect();
     delete incoming.exchange(next.release());
   }
+  void collect() { delete outgoing.exchange(nullptr); }
   // Audio thread. The newest object, or nullptr before the first.
   const T* receive() noexcept {
     // While the last one waits to be collected there is no room to return another.

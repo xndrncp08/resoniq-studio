@@ -84,18 +84,3 @@ void LiveRig::process(juce::AudioBuffer<float>& block) {
   noMidi.clear();
   engine->processBlock(block, noMidi);
 }
-
-juce::var rigAfter(const juce::var& rig, const std::function<bool(TONE3000Processor&)>& change, juce::String& error) {
-  TONE3000Processor engine;
-  engine.setNonRealtime(true);
-  engine.setMultiCoreEnabled(false, /*persist=*/false);
-  if (const auto r = engine.becomeRig(rig); r.failed()) {
-    error = r.getErrorMessage();
-    return {};
-  }
-  if (!change(engine)) {
-    error = "It could not be loaded.";
-    return {};
-  }
-  return engine.captureRig(error);
-}

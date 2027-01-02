@@ -34,13 +34,27 @@ private:
   class InputRow;
   class Card;
 
-  void timerCallback() override { services_.audioDevice.refresh(); }
+  void timerCallback() override;
+  void profile(bool save);
+  int refreshTicks_ = 0;
   void syncPolling();
 
   Services& services_;
   std::unique_ptr<Card> card_;
   FormButton bluetooth_;
   FormBox bluetoothBox_;
+  juce::Label monitor_, status_;
+  FormBox monitorBox_{monitor_, 80}, statusBox_{status_, 40};
+  FormButton save_{"Save profile", FormButton::outlined()};
+  FormButton recall_{"Recall profile", FormButton::outlined()};
+  struct Actions : juce::Component {
+    void resized() override {
+      auto r = getLocalBounds();
+      getChildComponent(0)->setBounds(r.removeFromLeft(r.getWidth() / 2).withTrimmedRight(4));
+      getChildComponent(1)->setBounds(r.withTrimmedLeft(4));
+    }
+  } actions_;
+  FormBox actionsBox_{actions_, 36};
 };
 
 }  // namespace t3k::ui

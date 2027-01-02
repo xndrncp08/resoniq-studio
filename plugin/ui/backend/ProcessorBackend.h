@@ -26,6 +26,7 @@ public:
   bool undoChain() override;
   bool redoChain() override;
   bool resetToDefault() override;
+  void asOneEdit(const std::function<void()>& edits) override;
 
   std::string loadTone(const juce::String& toneJson, const std::string& targetInsertId) override;
   juce::var loadLocalTonePath(const juce::File& source, const std::string& targetInsertId) override;
@@ -33,6 +34,8 @@ public:
                               const std::string& targetInsertId) override;
   bool swapTone(const std::string& blockId, const juce::String& toneJson) override;
   bool beginAudition(const juce::String& toneJson, const std::string& targetId) override;
+  bool beginAudition(const ToneShelf::Contents& contents, const std::string& targetId) override;
+  std::unique_ptr<ToneShelf> toneShelf() override;
   bool commitAudition() override;
   bool cancelAudition() override;
   bool refreshToneMetadata(const juce::String& toneJson) override;
@@ -48,6 +51,8 @@ public:
   bool swapChains() override;
   bool setChainBranch(const juce::String& side, const std::string& afterBlockId) override;
   bool clearChainBranch() override;
+  bool setBranchMode(const juce::String& mode) override;
+  bool setBranchCrossover(double hz) override;
   bool setChainMerge(const juce::String& side, const std::string& afterBlockId) override;
   bool clearChainMerge() override;
   void setStereoMode(bool enabled) override;
@@ -61,8 +66,32 @@ public:
   std::string addFxBlock(const juce::String& kind, const std::string& targetInsertId) override;
   std::string addFxBlock(const juce::String& kind, const juce::String& side, int index) override;
   bool setBlockFxParam(const std::string& blockId, const juce::String& param, double value) override;
+  juce::var loadCabMic(const std::string& blockId, int slot, const juce::String& toneJson) override;
+  juce::var loadCabMicFile(const std::string& blockId, int slot, const juce::File& file) override;
+  bool removeCabMic(const std::string& blockId, int slot) override;
+  bool setCabMicTimings(const std::string& blockId, const std::vector<std::pair<double, bool>>& delayMsAndInvert) override;
+  bool setCabMicParam(const std::string& blockId, int slot, const juce::String& param, const juce::var& value) override;
+  std::vector<juce::AudioBuffer<float>> getCabMicIrs(const std::string& blockId) override;
+  juce::var getGroups() override;
+  juce::var saveGroup(const juce::String& name, const std::string& firstBlockId, const std::string& lastBlockId) override;
+  bool insertGroup(const juce::String& groupId, const juce::String& side, int index) override;
+  bool renameGroup(const juce::String& groupId, const juce::String& newName) override;
+  bool deleteGroup(const juce::String& groupId) override;
+  bool renameMacro(int index, const juce::String& name) override;
+  bool setMacroAssignment(int index, const std::string& blockId, const juce::String& target, double min, double max,
+                          const juce::String& curve) override;
+  bool removeMacroAssignment(int index, const std::string& blockId, const juce::String& target) override;
+  bool clearMacro(int index) override;
+  juce::var getMacroTargets() override;
+  bool startMorph(int from, int to) override;
+  bool stopMorph() override;
+  juce::var getMorphReport() override;
   bool selectSnapshot(int index) override;
   bool renameSnapshot(int index, const juce::String& name) override;
+  bool generateVariations(const VariationRequest& request) override;
+  bool auditionVariation(int index) override;
+  bool keepVariation(int index, int snapshot) override;
+  void discardVariations() override;
   bool setBlockParam(const std::string& blockId, const juce::String& param, double value) override;
   bool setBlockSlimSize(const std::string& blockId, double slimSize) override;
   bool setBlockIrStereo(const std::string& blockId, bool stereo) override;
@@ -96,6 +125,8 @@ public:
   juce::var restartAudioDevice() override;
   juce::var openMicSettings() override;
   juce::var setMidiInputEnabled(const juce::String& id, bool enabled) override;
+  juce::var midiProfile(bool save) override;
+  juce::String midiMonitor() override;
   juce::var openBluetoothMidiPairing() override;
   void setAudioInputMetering(bool enabled) override;
   juce::var getAudioInputLevels() override;
@@ -106,6 +137,7 @@ public:
   void cancelMidiLearn() override;
   bool removeMidiMapping(const juce::String& targetId) override;
   bool setMidiCcMapping(const juce::String& targetId, int cc) override;
+  bool setMidiMappingOptions(const juce::String& targetId, const juce::var& options) override;
 
   juce::var getMeterLevels() override;
   void setTunerEnabled(bool enabled) override;
@@ -120,15 +152,18 @@ public:
 
   resoniq::Workstation* workstation() override;
   juce::File sessionsFolder() override;
+  juce::File labFolder() override;
   juce::Result recordingSource(resoniq::Workstation::Source&) override;
   juce::var captureRig(juce::String& error) override;
   juce::Result applyRig(const juce::var& rig) override;
-  juce::var presetRig(const juce::String& presetId, juce::String& error) override;
-  juce::var snapshotRig(int index, juce::String& error) override;
+  juce::var captureSnapshotRig(int index, juce::String& error) override;
+  juce::var capturePresetRig(const juce::String& presetId, juce::String& error) override;
   juce::File rigFiles() override;
   bool keepRigFile(const juce::File&) override;
   std::unique_ptr<resoniq::RigRenderer> makeRigRenderer() override;
+  void resetPerformanceMetrics() override;
   juce::var getPerformanceMetrics() override;
+  void clearOutputRunaway() override;
 
   juce::String pluginVersion() override;
   juce::String uniqueDeviceId() override;

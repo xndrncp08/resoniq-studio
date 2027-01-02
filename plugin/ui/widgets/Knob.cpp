@@ -619,15 +619,46 @@ void Knob::resized() {
                            .expanded(0, kEditorOverflow));
 }
 
+void Knob::setMacroMark(const juce::String& numbers, bool wanted) {
+  if (macros_ == numbers && wanted_ == wanted) return;
+  macros_ = numbers;
+  wanted_ = wanted;
+  setDescription(numbers.isEmpty() ? juce::String() : "Held by macro " + numbers.replace("+", " and "));
+  repaint();
+}
+
+void Knob::paintMacroMark(juce::Graphics& g) {
+  const auto face = faceBounds().toFloat();
+  // The knob itself sits above the middle of a pedal's frame.
+  const bool pedal = options_.thumb == Thumb::pedal;
+  const auto centre = pedal ? juce::Point<float>(face.getCentreX(), face.getY() + face.getHeight() * 0.42f) : face.getCentre();
+  const float radius = face.getWidth() * (pedal ? 0.30f : 0.40f);
+  if (wanted_) {
+    g.setColour(theme::kAmber.withAlpha(0.85f));
+    g.drawEllipse(juce::Rectangle<float>(radius * 2, radius * 2).withCentre(centre), 1.5f);
+  }
+  if (macros_.isEmpty()) return;
+  g.setFont(Fonts::mono(9.0f));
+  const float width = juce::jmax(12.0f, juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), macros_) + 6.0f);
+  const auto tag = juce::Rectangle<float>(width, 12.0f).withCentre({centre.x + radius * 0.80f + width * 0.25f, centre.y - radius * 0.80f})
+                       .constrainedWithin(getLocalBounds().toFloat());  // a small knob has no room beside it
+  paint::fill(g, tag, 3.0f, theme::kBlack);
+  paint::border(g, tag, 3.0f, theme::kTitanium.withAlpha(0.6f));
+  g.setColour(theme::kWhite);
+  g.drawText(macros_, tag, juce::Justification::centred, false);
+}
+
 void Knob::paint(juce::Graphics& g) {
   if (options_.thumb == Thumb::pedal) {
     drawPedalKnob(g, faceBounds().toFloat(), angleFor(options_.variant, value_));
+    paintMacroMark(g);
     return;
   }
   drawKnobFace(g, faceBounds().toFloat(), angleFor(options_.variant, value_),
                arcFromFor(options_.variant), options_.thumb == Thumb::primary
                                                   ? KnobTone::primary
                                                   : KnobTone::secondary);
+  paintMacroMark(g);
   if (editor_ != nullptr || readout_ != nullptr) return;  // the slot is theirs
 
   // Idle labels are muted by default; pan-rail labels pass labelBright to
