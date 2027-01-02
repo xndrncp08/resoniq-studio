@@ -8,23 +8,25 @@ Picked up at 7c121e7, clean and pushed.
 
 - **Reviewed** the merged Lab and Rig work (a2ae1e5), 9fb1982, 763d72c and 7c121e7: outward calls, file deletion, thread hand-offs, and everything on the audio thread. Nothing to fix. The UI files were scanned and looked at in captures, not read line by line.
 - **Fixed** the console at 720 px with two chains: the output meter was pushed out of sight. Modules now close up to 6 px and the plate may shrink to 72 %. One chain keeps full size. `Window layout` checks every knob and meter in the console, where it only checked the Output knob.
-- **Checks on this build:** DspTests 785 passed (five shards), StudioTests 275 passed, pluginval strictness 10 on the VST3, auval on the installed AU, clap-validator 35 passed, 0 warnings, 9 skipped. all 77 classes pass on this build, in several runs: 52 without the keyboard, 25 with real focus once the Mac was idle. Preset reorder, and one check in Scroll surfaces, only passed after moving the test window: JUCE drops a pointer event where another app's window lies on top, and macOS dialogs were open mid-screen. So answer or close system dialogs before a UI run, and run classes that drag or click one at a time; six at once lost events.
+- **Checks on this build:** DspTests 787 passed (five shards), StudioTests 275 passed, pluginval strictness 10 on the VST3, auval on the installed AU, clap-validator 35 passed, 0 warnings, 9 skipped. all 77 classes pass on this build, in several runs: 52 without the keyboard, 25 with real focus once the Mac was idle. Preset reorder, and one check in Scroll surfaces, only passed after moving the test window: JUCE drops a pointer event where another app's window lies on top, and macOS dialogs were open mid-screen. So answer or close system dialogs before a UI run, and run classes that drag or click one at a time; six at once lost events.
 - **Installed** the app and the three plug-ins (ad-hoc signed). The app restored its rig and painted at 1710 x 1033. macOS asks for the microphone again after every install, and the audio device stays closed until someone answers.
 - **Benchmark** (RigBench 0.33, one run in use and one idle): 0 late of 27,870 callbacks in both, preset ready 34 and 43 ms, muted 8 and 8 ms. The heaviest rig, a1Standard, read 39 to 42 % median where the table below says 28 %. The 29 December binary reads the same tonight, run in turn with this one, so it is the machine's state and not the code. Compare builds only side by side.
 
-### GX-1: what is known
+### GX-1: what is known (1 January 2027)
 
 | Question | Answer | Evidence |
 | --- | --- | --- |
-| USB audio | 4 in, 4 out, 48 kHz | CoreAudio; no gaps in 12 s with both MIDI ports open |
-| USB MIDI ports | GX-1 and GX-1 DAW CTRL, both ways | CoreMIDI |
-| Does it send over USB MIDI at all | Yes, when asked | The standard identity request is answered on both: `F0 7E 10 06 02 41 0D 06 01 00 00 00 00 00 F7` (41 is Roland) |
-| Do the switches or the pedal send | None seen, **not yet tested** | Nobody has confirmed pressing them while a monitor ran |
-| What BOSS says | Nothing | The [Parameter Guide](https://static.roland.com/assets/media/pdf/GX-1_Parameter_eng01_W.pdf) never mentions MIDI; switch and ASSIGN targets are internal. No MIDI implementation is published |
-| Bluetooth "GX-1 MIDI" | For BOSS TONE STUDIO, one device at a time | [Reference Manual](https://static.roland.com/assets/media/pdf/GX-1_Reference_eng03_W.pdf). Not tried from the Mac |
-| Which channels are dry, round trip | Unknown | Needs someone to play, and a loopback cable |
+| USB audio | 4 in, 4 out, 48 kHz, unnamed channels | CoreAudio; no gaps in 12 s with both MIDI ports open |
+| Which inputs are dry | **3 and 4 are the dry guitar, 1 and 2 the processed sound** | At rest 1 and 2 carry the noise of 3 and 4, 27 dB louder and 0.48 ms later (coherence 0.93 over 30 s, chance 0.006; a known 2 ms shift read 2.00). BOSS lists EFX OUT and DRY OUT as separate USB levels |
+| Switches and pedal over USB MIDI | Nothing arrives | The player went through them on 1 January; the log is empty, and the unit answered an identity request on both ports before and after. They were not timed against the log or repeated. Once, at 18:00:34, the processed sound rose 10 dB and stayed there with the dry guitar unchanged, so something on the unit probably changed; neither USB nor the open Bluetooth link carried a message. What was touched is not known |
+| USB MIDI itself | Works both ways | Identity reply on both ports: `F0 7E 10 06 02 41 0D 06 01 00 00 00 00 00 F7` (41 is Roland) |
+| Bluetooth | Offers standard Bluetooth MIDI as "GX-1 MIDI 1". Connects, notifications turn on | Nothing came over it in 10 minutes, not even an identity reply, and macOS made no MIDI input of it. **The switches were not knowingly pressed while it was connected** |
+| What BOSS says | No MIDI for switches or pedal | The [Parameter Guide](https://static.roland.com/assets/media/pdf/GX-1_Parameter_eng01_W.pdf) has only internal targets, and no MIDI implementation is published. The Bluetooth link is for BOSS TONE STUDIO, one device at a time |
+| Computer sound through its effects | Not at the unit's present settings | Sweeps to outputs 1/2 (to -36 dBFS) and 3/4 (to -30 dBFS) came back on no input. So no round trip was measured; that needs a cable, or DRY TO EFX turned up |
 
-Expect that the switches send nothing. If so, Studio needs another controller for hands-free changes; its mapping works with any that sends CC, notes or program changes. Do not send the GX-1 undocumented SysEx to find out.
+So the GX-1 is Studio's interface, not its foot controller, and no preset navigation was built on it. Any controller that sends CC, notes or program changes works through MIDI Mapping. Do not send the GX-1 undocumented SysEx to look for more.
+
+**Fixed:** Studio took an interface's first input by default, so a GX-1 was played through its own effects and then through Studio's amp. `GuitarInput.h` starts it on 3 and names the four inputs. A setup that was already remembered keeps its channel; the one for GX-1 with the MacBook speakers was corrected by hand on this Mac (settings backed up beside the original). In the installed app the input meter at rest read about -20 dB on channel 1 and the bottom of the scale on 3.
 
 ## Precision and GX-1, 2026-12-31
 

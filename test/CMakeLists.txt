@@ -39,6 +39,7 @@ target_sources(DspTests PRIVATE
     src/fx_engine_tests.cpp
     src/genetics_tests.cpp
     src/gapless_preset_tests.cpp
+    src/guitar_input_tests.cpp
     src/gate_tests.cpp
     src/group_tests.cpp
     src/host_program_tests.cpp

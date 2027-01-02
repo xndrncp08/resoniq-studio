@@ -1,6 +1,7 @@
 #include "StandaloneAudioSettings.h"
 
 #include "AudioPermissions.h"
+#include "GuitarInput.h"
 #include "IosAudioRoute.h"
 #include "Processor.h"
 
@@ -217,7 +218,8 @@ juce::var StandaloneAudioSettings::getState() {
     for (int i = 0; i < names.size(); ++i) {
       auto* ch = new juce::DynamicObject();
       ch->setProperty("index", i);
-      ch->setProperty("name", names[i]);
+      ch->setProperty(
+          "name", t3k::guitar_input::name(setup.inputDeviceName, names.size(), i, names[i]));
       ch->setProperty("active", active[i]);
       inputChannels.add(juce::var(ch));
     }
@@ -877,7 +879,7 @@ void StandaloneAudioSettings::applyPreferredSetup() {
     changed = true;
   }
 
-  // Guitar-first default: one mono channel (the device's first input). Check
+  // Guitar-first default: one mono channel (see GuitarInput.h). Check
   // our own tracked request, not dm->getAudioDeviceSetup() or the device's
   // active-channel readback: on hardware whose channel-count floor is above
   // 1, both always report 2+ active inputs (see pinActiveChannels), so
@@ -888,7 +890,8 @@ void StandaloneAudioSettings::applyPreferredSetup() {
   if (device->getInputChannelNames().size() > 0 && !alreadySingleChannel) {
     setup.useDefaultInputChannels = false;
     setup.inputChannels.clear();
-    setup.inputChannels.setBit(0);
+    setup.inputChannels.setBit(
+        t3k::guitar_input::channel(setup.inputDeviceName, device->getInputChannelNames().size()));
     explicitInputChannels = setup.inputChannels;
     changed = true;
   }

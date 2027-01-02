@@ -45,10 +45,10 @@ the switch or pedal: control changes, notes and program changes can step through
 presets, pick one by name, switch effects, tap the tempo, open the tuner or sweep
 any knob. A map can be saved for each set of controllers.
 
-A BOSS GX-1 works as the audio interface. Its two USB MIDI ports open and answer
-an identity request, but BOSS's guides describe no MIDI messages for its switches
-or its pedal, and none has been seen from them so far. To check yours, run
-`swift script/monitor-gx1.swift` and press each switch.
+A BOSS GX-1 works as the audio interface: Studio takes its dry guitar, inputs 3
+and 4, and leaves its effects out. It is not a foot controller for Studio. Nothing
+arrived over USB MIDI from its switches or its pedal, and BOSS's guides describe
+no such messages. `swift script/monitor-gx1.swift` shows what yours sends.
 
 It runs as an app and as a VST3, AU or CLAP plugin; Track, Practice and Lab are the
 app's only. Sessions are folders in `~/Music/Resoniq Studio`. They, your presets and
