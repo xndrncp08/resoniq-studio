@@ -411,18 +411,25 @@ TEST(Looper, NoticesThatALoopChangedDuringAnExport) {
   juce::Result result = juce::Result::ok();
   std::atomic<bool> finished{false};
   std::thread exporter([&] { result = l.exportTrack(0, file.getFile()); finished = true; });
-  int changes = 0;
-  for (; !finished && changes < 100000; ++changes) {
+  std::vector<int> ends{48000 * 40};  // of every recording there has been
+  for (int changes = 0; !finished && changes < 100000; ++changes) {
     l.clear(0);
     l.record(0);
     rig.run(1024);
+    ends.push_back(rig.done);
     l.play(0);
     rig.run(1024);
   }
   exporter.join();
-  // Either it was done before the first change, or it says so. Never half of each.
+  // Either it is one whole loop, the first or a later one if the thread began
+  // late, or it says that it is not. Never half of each.
   if (result.wasOk()) {
-    EXPECT_EQ(error(readWav(file.getFile()), 0, 1000, noiseAt), 0.0f);
+    const auto track = readWav(file.getFile());
+    const auto size = static_cast<int>(track.size());
+    ASSERT_GT(size, 2 * kFade);
+    EXPECT_TRUE(std::any_of(ends.begin(), ends.end(), [&](int end) {
+      return error(track, 0, size - kFade, [&](int i) { return noiseAt(end - size + i); }) == 0.0f;
+    })) << size;
   } else {
     EXPECT_FALSE(file.getFile().existsAsFile());
   }
